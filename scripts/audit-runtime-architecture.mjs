@@ -15,6 +15,11 @@ const recipes=sandbox.window.TABLE_BOOK_RECIPES||[];
 if(!recipes.length) throw new Error('Recipe catalog is empty');
 
 const searchIndex=JSON.parse(fs.readFileSync(searchPath,'utf8'));
+const [terms,lists]=sandbox.window.TABLE_BOOK_SEARCH;
+recipes.forEach(({id},i)=>{
+  const unpacked=lists[i].map(index=>terms[index]);
+  if(JSON.stringify(unpacked)!==JSON.stringify(searchIndex[id])) throw new Error('Search index mismatch for '+id);
+});
 const ids=new Set();
 for(const recipe of recipes){
   if(!recipe?.id) throw new Error('Catalog entry without an ID');
@@ -57,8 +62,8 @@ if(catalogBytes>160_000) throw new Error(`Startup catalog grew to ${catalogBytes
 console.log(JSON.stringify({
   recipes:recipes.length,
   catalogBytes,
-  lazySearchIndexBytes:searchBytes,
+  fallbackSearchIndexBytes:searchBytes,
   lazyDetailFiles:recipes.length,
   normalizedUserRecipeStorage:true
 },null,2));
-console.log('OK: startup catalog is lightweight; recipe ingredients, steps and search data are loaded only for the active feature.');
+console.log('OK: startup catalog is lightweight; search terms match all detail records and are expanded on demand.');

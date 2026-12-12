@@ -31,9 +31,13 @@ await drag(-1);let back=await state()
 console.log(width,type,before,after,back)
 if(!(after[0]>before[0]+50&&after[1]!==before[1]&&back[0]<=2&&await g.isVisible()))process.exitCode=1
 if(width===1440){
+let extraSearchRequest=false
+page.on('request',req=>{if(req.url().includes('recipe-search-index.json')) extraSearchRequest=true})
 await page.fill('#pantryInput','лосось')
 let t=Date.now();await page.click('#pantryAdd');await page.locator('#pantryResults [data-open]').first().waitFor({timeout:4000})
 console.log('search ms',Date.now()-t,'results',await page.locator('#pantryResults [data-open]').count())
+assert.equal(extraSearchRequest,false)
+assert.equal(await page.locator('#pantryResults [data-open]').count(),6)
 const results=await page.evaluate(()=>{
 const check=l=>reconcileCustomRecipeNutrition({ingredients:l,weightEstimated:true,servings:2})
 const ingredients=['молоко — 100 мл','куриное яйцо — 1 шт.'];

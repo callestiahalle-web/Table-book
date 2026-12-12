@@ -388,6 +388,14 @@ async function loadBaseRecipeDetails(recipeId){
 async function ensureRecipeSearchIndex(){
   if(recipeSearchIndexLoaded) return true;
   if(recipeSearchIndexLoad) return recipeSearchIndexLoad;
+  const packed=window.TABLE_BOOK_SEARCH;
+  if(packed&&packed[1]?.length===recipes.length){
+    const [terms,lists]=packed;
+    recipes.forEach((recipe,i)=>{recipe.ingredientSearch=lists[i].map(index=>terms[index]);});
+    recipeSearchIndexLoaded=true;
+    invalidateCatalogRecipeCache();
+    return true;
+  }
   recipeSearchIndexLoad=(async()=>{
     const response=await fetch(`./data/recipe-search-index.json?v=${RECIPE_SEARCH_VERSION}`,{cache:'force-cache'});
     if(!response.ok) throw new Error(`Не удалось загрузить индекс ингредиентов (${response.status})`);
