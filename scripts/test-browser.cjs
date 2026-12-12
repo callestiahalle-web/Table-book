@@ -26,28 +26,37 @@ const readArt=()=>page.locator('#home img').evaluateAll(async images=>{
   return images.map(img=>img.currentSrc)
 })
 const art=await readArt()
+const logo=page.locator('#homeBrand .brand-watercolor')
+const mark=await logo.evaluate(async img=>{
+  await img.decode()
+  const box=img.getBoundingClientRect(),bar=img.closest('header').getBoundingClientRect()
+  return {src:img.currentSrc,inside:box.top>=bar.top&&box.bottom<=bar.bottom&&box.width>30}
+})
+assert(mark.inside&&mark.src.endsWith('/brand-book.webp'))
 if(width===390){
   const bytes=winterRequests.reduce((total,file)=>total+fs.statSync(file).size,0)
   assert(bytes<230000,'Cold mobile artwork exceeds budget: '+bytes)
   assert(art.every(url=>url.endsWith('.avif')))
-  assert(!winterRequests.some(file=>file.endsWith('.webp')),'Unused fallback artwork fetched')
+  assert(!winterRequests.some(file=>file.endsWith('.webp')&&!file.endsWith('/brand-book.webp')),'Unused fallback artwork fetched')
   assert.equal(winterRequests.length,new Set(winterRequests).size,'Duplicate artwork request')
 }
 assert.equal(new Set(art).size,9)
 assert(art.every(url=>url.includes('/assets/winter/')&&!url.includes('/nightbook')))
 assert(art.some(url=>url.includes('/winter/book'))&&art.some(url=>url.includes('/winter/fir')))
-const nightArt=art.map(url=>url.replace('/winter/book','/winter/nightbook'))
+const requestCount=winterRequests.length
 await page.click('#themeBtn')
-assert.deepEqual(await readArt(),nightArt)
+assert.deepEqual(await readArt(),art)
+assert.equal(await logo.evaluate(img=>img.currentSrc),mark.src)
+assert.equal(winterRequests.length,requestCount,'Switching themes fetched new artwork')
 if(width===390){
   const requests=[]
   const track=req=>{if(req.url().includes('/winter/'))requests.push(req.url())}
   page.on('request',track)
   await page.reload()
   assert(await page.evaluate(()=>document.body.classList.contains('dark')))
-  assert.deepEqual(await readArt(),nightArt)
+  assert.deepEqual(await readArt(),art)
   page.off('request',track)
-  assert(requests.length>0&&requests.every(url=>!url.includes('/winter/book'))&&requests.some(url=>url.includes('/winter/nightbook')))
+  assert(requests.every(url=>!url.includes('/winter/nightbook'))&&requests.some(url=>url.includes('/winter/book-')))
 }
 await page.click('#themeBtn')
 assert.deepEqual(await readArt(),art)

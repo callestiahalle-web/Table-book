@@ -37,12 +37,12 @@ const cuisineArt=new Map([
 ]);
 function countryImageHtml(country,cls='dish-painting'){
   const [file,,dish]=cuisineArt.get(country)||['book-small',country,'Книга рецептов'];
-  const {src,srcset}=watercolorSources(file,state.theme==='dark');
+  const {src,srcset}=watercolorSources(file);
   const sizes=cls==='dish-painting'?dishSizes:'80px';
   const variants=srcset?' srcset="'+srcset+'" sizes="'+sizes+'"':'';
   const image='<img class="'+cls+'" data-art="'+file+'" src="'+src+'"'+variants+' alt="'+esc(dish)+'" loading="lazy" decoding="async" draggable="false">';
   if(!srcset)return image;
-  return '<picture class="watercolor"><source type="image/avif" sizes="'+sizes+'" srcset="'+avifSet(file,false)+'">'+image+'</picture>';
+  return '<picture class="watercolor"><source type="image/avif" sizes="'+sizes+'" srcset="'+avifSet(file)+'">'+image+'</picture>';
 
 }
 
@@ -974,7 +974,6 @@ function setTheme(){
   const isDark=state.theme==='dark';
   document.body.classList.toggle('dark',isDark);
   document.documentElement.classList.toggle('dark',isDark);
-  updateWatercolors(isDark);
   const tb=$('#themeBtn');
   if(tb){
 

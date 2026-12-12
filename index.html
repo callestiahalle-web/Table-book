@@ -15,7 +15,7 @@
 <link rel="manifest" href="./site.webmanifest" />
 <link rel="preload" href="./css/style.css?v=20261212-drag" as="style" />
 <link rel="preload" href="./css/watercolor.css?v=1" as="style">
-<link rel="preload" href="./css/winter.css?v=20261212-winter5" as="style">
+<link rel="preload" href="./css/winter.css?v=20261212-winter6" as="style">
 <script src="./js/recipe-catalog.js?v=20261212-index" fetchpriority="high" defer></script>
 <script src="./js/product-tags.js?v=20261212-search" defer></script>
 <script src="./js/fodmap-reference.js?v=20260818-profile" defer></script>
@@ -23,9 +23,9 @@
 <script src="./js/product-portions.js?v=20261212-kbju1" defer></script>
 <script src="./js/chef-food-reference.js?v=20261212-kbju1" defer></script>
 <script src="./js/nutrition-additions.js?v=20261212-kbju1" defer></script>
-<script src="./js/app.js?v=20261212-winter5" fetchpriority="high" defer></script>
+<script src="./js/app.js?v=20261212-winter6" fetchpriority="high" defer></script>
 <script>
-  // Start the selected cover before the stylesheets and catalog finish loading.
+  // Both themes share the same watercolor files.
   const startsDark=(()=>{
     try {
       const {theme}=JSON.parse(localStorage.getItem('tableBookState')||localStorage.getItem('maisonState')||'{}');
@@ -34,18 +34,17 @@
   })();
   const bookSizes='(max-width: 700px) 89vw, (max-width: 1600px) 44vw, 704px';
   const dishSizes='(max-width: 700px) 30vw, (max-width: 960px) 20vw, (max-width: 1600px) 16vw, 256px';
-  function avifSet(file,dark){
+  function avifSet(file){
     const root='./assets/winter/';
     if(file==='lemon')return root+'fir-640.avif 640w, '+root+'fir.avif 1000w';
-    const name=dark&&file==='book'?'nightbook':file;
-    return (file==='book'?[720,1080,1536]:[360,512]).map(w=>root+name+'-'+w+'.avif '+w+'w').join(', ');
+    return (file==='book'?[720,1080,1536]:[360,512]).map(w=>root+file+'-'+w+'.avif '+w+'w').join(', ');
   }
   {
     for(const file of ['book','caucasus','chinese','japanese']){
       const link=document.createElement('link');
       link.rel='preload';link.as='image';link.type='image/avif';
       link.imageSizes=file==='book'?bookSizes:dishSizes;
-      link.imageSrcset=avifSet(file,startsDark);
+      link.imageSrcset=avifSet(file);
       link.fetchPriority=file==='book'?'high':'low';
       document.head.append(link);
     }
@@ -57,7 +56,7 @@
 </script>
 <link rel="stylesheet" href="./css/style.css?v=20261212-drag" />
 <link rel="stylesheet" href="./css/watercolor.css?v=1">
-<link rel="stylesheet" href="./css/winter.css?v=20261212-winter5">
+<link rel="stylesheet" href="./css/winter.css?v=20261212-winter6">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
@@ -71,10 +70,7 @@
 <header class="book-header">
   <div class="masthead">
     <button class="wordmark" id="homeBrand" type="button" aria-label="Table book — главная">
-      <svg viewBox="0 0 80 55" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <path d="M37 45Q28 33 8 36L14 10Q30 11 38 22L37 45Q43 37 63 35L62 22M10 16 4 41Q23 39 36 48H40Q50 40 68 39L67 22M4 23 1 46Q21 43 34 52H41Q57 44 73 43L71 28"/>
-        <path d="M40 40Q56 17 74 5"/><path fill="currentColor" stroke="none" d="M45 31Q49 7 78 1Q77 8 69 14L64 15L67 16L59 22L54 23L57 24L45 31Q58 14 71 7Q56 14 45 31Z"/>
-      </svg>Table book
+      <img class="brand-watercolor" width="180" height="180" src="./assets/winter/brand-book.webp" alt="" draggable="false">Table book
     </button>
     <nav class="book-nav" aria-label="Разделы сайта">
       <button id="navHome" type="button" class="phone-only" data-page="home"><svg viewBox="0 0 24 24"><path d="m3 10 9-8 9 8v11h-6v-8H9v8H3Z"/></svg>Главная</button>
@@ -108,34 +104,28 @@
       <h1 id="bookHeading">Что мы сегодня <em>приготовим?</em></h1>
       <picture class="watercolor"><source type="image/avif"><img class="journal" data-art="book" width="1536" height="1024" fetchpriority="high" alt="Раскрытая книга рецептов с золотым пером"></picture>
       <script>
-        // Start only the selected cover artwork before the catalog scripts load.
-        function watercolorSources(file,dark){
-          const base='./assets/winter/'+(file==='lemon'?'fir':dark&&file.startsWith('book')?'night'+file:file);
+        function watercolorSources(file){
+          const base='./assets/winter/'+(file==='lemon'?'fir':file);
           const src=base+'.webp';
           const srcset=file==='book' ? base+'-small.webp 800w, '+base+'-1200.webp 1200w, '+src+' 1536w'
             : file==='lemon' ? base+'-640.webp 640w, '+src+' 1000w'
             : file==='book-small' ? '' : base+'-320.webp 320w, '+src+' 600w';
           return {src,srcset};
         }
-        function updateWatercolors(dark){
-          document.querySelectorAll('img[data-art]').forEach(img=>{
-            const {src,srcset}=watercolorSources(img.dataset.art,dark);
-            if(img.getAttribute('src')===src) return;
+        (()=>{
+          document.documentElement.classList.toggle('dark',startsDark);
+          document.body.classList.toggle('dark',startsDark);
+          document.querySelectorAll('#home img[data-art]').forEach(img=>{
+            const {src,srcset}=watercolorSources(img.dataset.art);
             if(img.dataset.art==='book')img.sizes=bookSizes;
             const source=img.previousElementSibling;
             if(source){
               source.sizes=img.sizes;
-              source.srcset=avifSet(img.dataset.art,dark);
+              source.srcset=avifSet(img.dataset.art);
             }
             if(srcset) img.srcset=srcset;
             img.src=src;
           });
-        }
-        (()=>{
-          const dark=startsDark;
-          document.documentElement.classList.toggle('dark',dark);
-          document.body.classList.toggle('dark',dark);
-          updateWatercolors(dark);
         })();
       </script>
       <div class="book-search" role="search">

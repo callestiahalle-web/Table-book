@@ -41,7 +41,7 @@ body .shell{background:none!important}
 picture.watercolor{display:contents!important}
 picture.watercolor source{display:none!important}
 #homeBrand{font-size:clamp(29px,2.54vw,43px)!important;font-weight:500!important;letter-spacing:-.055em!important}
-#homeBrand svg{color:var(--tb-gold)!important}
+#homeBrand .brand-watercolor{width:1.55em;height:1.55em;flex:none;transform:translateY(.055em);pointer-events:none}
 .book-header,.book-nav{background:var(--tb-paper)!important}
 .book-header .book-nav{border-inline:none!important;font-size:clamp(15px,1.22vw,21px)!important}
 .book-header .book-nav button[aria-current]{color:var(--berry)!important}
@@ -249,7 +249,7 @@ body #country #countryHead{
  --garland:min(33%,410px);--pattern-ink:var(--tb-gold);--pattern-opacity:.20;
 }
 #countryHead[data-cuisine="japanese"]{--pattern:url("../assets/winter/patterns/japanese.svg?v=2");--pattern-size:64px}
-#countryHead[data-cuisine="chinese"]{--pattern:url("../assets/winter/patterns/chinese.svg?v=2");--pattern-size:112px}
+#countryHead[data-cuisine="chinese"]{--pattern:url("../assets/winter/patterns/chinese.svg?v=3");--pattern-size:88px}
 #countryHead[data-cuisine="korean"]{--pattern:url("../assets/winter/patterns/korean.svg?v=2");--pattern-size:80px}
 #countryHead[data-cuisine="thai"]{--pattern:url("../assets/winter/patterns/thai.svg?v=2");--pattern-size:80px}
 #countryHead[data-cuisine="russia"]{--pattern:url("../assets/winter/patterns/russia.svg?v=2");--pattern-size:88px}
