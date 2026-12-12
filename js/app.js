@@ -1099,8 +1099,15 @@ function setupCountryCarousel(previousCountry=''){
   const cards=[...g.querySelectorAll('.country-card')];
   // Align the leading card, with a final stop for the last full card on phones.
   const distances=()=>{
-    const offset=cards[0].offsetLeft+g.scrollLeft;
-    return cards.map(card=>card.offsetLeft-offset);
+    const start=cards[0].offsetLeft,left=g.scrollLeft,max=end();
+    // Include the partial last step just once, so a reverse swipe never skips a card.
+    const offsets=[];
+    for(const card of cards){
+      const x=card.offsetLeft-start;
+      if(x>=max-1){offsets.push(max-left);break;}
+      offsets.push(x-left);
+    }
+    return offsets;
   };
   const dots=$('#cuisineDots');
   const end=()=>Math.max(0,g.scrollWidth-g.clientWidth);
@@ -1125,7 +1132,7 @@ function setupCountryCarousel(previousCountry=''){
     const d=distances(),i=nearest(d);
     let at=(origin??i)+dir;
     if(origin!=null) at=dir>0?Math.max(i,at):dir<0?Math.min(i,at):i;
-    const delta=d[Math.max(0,Math.min(cards.length-1,at))];
+    const delta=d[Math.max(0,Math.min(d.length-1,at))];
     g.scrollTo({left:g.scrollLeft+delta,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
   };
   g._nearestCountry=()=>nearest(distances());
@@ -1140,13 +1147,15 @@ function setupCountryCarousel(previousCountry=''){
     g.addEventListener('pointerdown',e=>{
       if(!e.isPrimary||e.button!==0||drag) return;
       blockClick=false;
-      drag={id:e.pointerId,x:e.clientX,y:e.clientY,left:g.scrollLeft,origin:g._nearestCountry(),active:false};
+      const touch=e.pointerType==='touch';
+      drag={id:e.pointerId,x:e.clientX,y:e.clientY,left:g.scrollLeft,origin:g._nearestCountry(),active:false,
+        touch,threshold:touch?Math.min(24,g.clientWidth*.05):Math.min(45,g.clientWidth*.1)};
     });
     g.addEventListener('pointermove',e=>{
       if(!drag||drag.id!==e.pointerId) return;
       const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
       if(!drag.active){
-        if(Math.max(Math.abs(dx),Math.abs(dy))<6) return;
+        if(Math.max(Math.abs(dx),Math.abs(dy))<(drag.touch?5:6)) return;
         if(Math.abs(dy)>Math.abs(dx)){drag=null;return;}
         drag.active=true;
         blockClick=true;
@@ -1162,7 +1171,7 @@ function setupCountryCarousel(previousCountry=''){
       drag=null;
       if(!current.active) return;
       const dx=g.scrollLeft-current.left;
-      const direction=e.type==='pointerup'&&Math.abs(dx)>=Math.min(45,g.clientWidth*.1)?Math.sign(dx):0;
+      const direction=e.type==='pointerup'&&Math.abs(dx)>=current.threshold?Math.sign(dx):0;
       g.classList.remove('is-dragging');
       g._countryCarouselScrollByCard(direction,current.origin);
     };
@@ -1185,8 +1194,11 @@ function setupCountryCarousel(previousCountry=''){
     });
 
     g.addEventListener('scroll',()=>{
-      if(window.__countryScrollRaf) cancelAnimationFrame(window.__countryScrollRaf);
-      window.__countryScrollRaf=requestAnimationFrame(()=>g._countryCarouselUpdateFocus?.());
+      if(window.__countryScrollRaf) return;
+      window.__countryScrollRaf=requestAnimationFrame(()=>{
+        window.__countryScrollRaf=0;
+        g._countryCarouselUpdateFocus?.();
+      });
     },{passive:true});
     window.addEventListener('resize',()=>{
       if(window.__countryResizeRaf) cancelAnimationFrame(window.__countryResizeRaf);

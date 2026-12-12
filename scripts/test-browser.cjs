@@ -84,6 +84,10 @@ for(const [id,view] of [['myRecipesCard','myview'],['homeMealCalendarCard','meal
   if(width<=960&&['likedview','encyclopediaview'].includes(view))await page.click('#navMore')
   await page.click('#'+id)
   await checkGarland('#'+view+' .custom-head')
+  assert(await page.locator('#'+view+' .back-btn').evaluate(btn=>{
+    const b=btn.getBoundingClientRect(),p=btn.closest('.custom-head').getBoundingClientRect()
+    return Math.abs(b.left+b.right-p.left-p.right)<=2&&b.height>=44
+  }),view+' back alignment at '+width)
   if(view==='mealview')await checkGarland('#shoppingPanel')
 }
 await page.click('#homeBrand')
@@ -109,9 +113,9 @@ await g.scrollIntoViewIfNeeded()
 const coord=await g.boundingBox(),x=Math.round(coord.x+coord.width*.6),y=Math.round(coord.y+coord.height/2)
 const state=()=>g.evaluate(g=>[Math.round(g.scrollLeft),g.querySelector('.is-active')?.dataset.country,g.clientWidth,g.scrollWidth,g.offsetParent?.id])
 const cd=await page.context().newCDPSession(page)
-const drag=async(dir)=>{
+const drag=async(dir,travel=Math.min(190,width*.38))=>{
  for(let i=0;i<=12;i++){
- let xx=Math.round(x-dir*(Math.min(190,width*.38)*i/12))
+ let xx=Math.round(x-dir*(travel*i/12))
  if(type==='touch')await cd.send('Input.dispatchTouchEvent',{type:i===0?'touchStart':i===12?'touchEnd':'touchMove',touchPoints:i===12?[]:[{x:xx,y}]})
  else await cd.send('Input.dispatchMouseEvent',{type:i===0?'mousePressed':i===12?'mouseReleased':'mouseMoved',x:xx,y,button:'left',buttons:i===12?0:1,clickCount:i===0||i===12?1:0,pointerType:type})
  }
@@ -122,6 +126,14 @@ await drag(1);let after=await state()
 await drag(-1);let back=await state()
 console.log(width,type,before,after,back)
 if(!(after[0]>before[0]+50&&after[1]!==before[1]&&back[0]<=2&&await g.isVisible()))process.exitCode=1
+if(type==='touch'){
+  await drag(1,24)
+  assert.equal((await state())[1],'Китай','short phone swipe')
+  await drag(-1,24)
+  assert((await state())[0]<=2,'short reverse swipe')
+  await drag(1,12)
+  assert((await state())[0]<=2&&await g.isVisible(),'minor drag must settle without navigating')
+}
 if(width===1440){
 let extraSearchRequest=false
 page.on('request',req=>{if(req.url().includes('recipe-search-index.json')) extraSearchRequest=true})

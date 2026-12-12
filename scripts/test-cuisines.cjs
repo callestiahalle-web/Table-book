@@ -64,6 +64,7 @@ for(const dark of [false,true]){
      const rows=new Map(),errors=[]
      const rect=s=>document.querySelector(s).getBoundingClientRect()
      const head=rect('#countryHead'),back=rect('#backBtn'),layer=rect('.country-pattern')
+     if(Math.abs(back.left+back.right-head.left-head.right)>2||back.height<44)errors.push('back alignment or touch size')
      if(layer.width<head.width-3||layer.height<head.height-3)errors.push('pattern coverage')
      for(const sel of ['#cuisineArt img','#countryTitle','#countryNote','#countryMeta']){
        const box=rect(sel)
@@ -95,6 +96,10 @@ for(const dark of [false,true]){
   await page.locator('#categoryChoice button').first().click()
   assert.equal(await page.locator('#countryRecipes .cat-section').count(),1)
   assert(await page.isVisible('#clearCat'))
+  assert(await page.locator('#clearCat').evaluate(btn=>{
+    const b=btn.getBoundingClientRect(),p=btn.parentElement.getBoundingClientRect()
+    return Math.abs(b.left+b.right-p.left-p.right)<=2
+  }))
   await page.click('#backBtn')
  }
  assert.equal(patterns.size,countries.length)

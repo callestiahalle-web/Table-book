@@ -122,7 +122,14 @@ body main.page .custom-head{
  padding:16px 18px 22px!important;gap:12px!important;
 }
 body main.page .custom-head>div:first-of-type{width:100%;text-align:center}
-body main.page .custom-head .back-btn{margin:0 auto 9px!important}
+body main.page :is(.custom-head,#countryHead) .back-btn{
+ display:flex!important;width:fit-content!important;position:static!important;
+ margin:0 auto 9px!important;min-height:44px!important;padding:4px 14px 4px 9px!important;gap:4px!important;
+ background:var(--tb-field)!important;border:1px solid var(--tb-rule)!important;border-radius:24px!important
+}
+body #country #catControl{justify-content:center!important}
+body #mealPickerBack:not([hidden]){justify-self:center!important;margin-inline:auto!important;min-height:44px!important}
+body #mealPickerBack[hidden]{display:none!important}
 body main.page .custom-head h1{margin:0 auto!important;text-align:center!important}
 body main.page .custom-head p{text-align:center!important;text-wrap:balance;max-width:min(65%,600px)!important}
 body main.page .custom-head .country-meta{
@@ -244,7 +251,7 @@ body main.page :is(#countryHead,.custom-head){
 }
 body #country #countryHead{
  --garland:min(33%,410px);--pattern-opacity:.20;
- padding:12px 0 18px!important;gap:10px!important;
+ padding:10px 0 18px!important;gap:10px!important;
 }
 #countryHead[data-cuisine="japanese"]{--pattern:url("../assets/winter/patterns/japanese.svg?v=2");--pattern-size:64px}
 #countryHead[data-cuisine="chinese"]{--pattern:url("../assets/winter/patterns/chinese.svg?v=3");--pattern-size:88px}
@@ -271,10 +278,7 @@ body :is(#countryHead,.custom-head,.book-spread,#shoppingPanel,#dialogHead .dial
 body.dark :is(#countryHead,.custom-head,.book-spread,#shoppingPanel,#dialogHead .dialog-title)::before,
 body.dark :is(#countryHead,.custom-head,.book-spread,#shoppingPanel,#dialogHead .dialog-title)::after{filter:brightness(.88) saturate(.92)!important}
 body #countryHead>div:first-child{position:static!important;padding:0!important;width:62%!important;text-align:center!important}
-body #country #countryHead #backBtn{
- position:absolute!important;left:1.5%!important;bottom:10px!important;top:auto!important;margin:0!important;
- background:var(--tb-field)!important;border:1px solid var(--tb-rule)!important;border-radius:24px!important;padding:5px 14px 5px 8px!important
-}
+body #country #countryHead #backBtn{margin-bottom:3px!important}
 body #countryHead #cuisineArt{
  display:flex!important;position:static!important;transform:none!important;
  align-items:center;justify-content:center;gap:12px;margin:0 auto 2px;
@@ -299,7 +303,7 @@ body #country>.section-title{margin:24px auto 18px!important;padding:0!important
 body #country>.section-title h2{margin:0 auto!important}
 body #country>.section-title p{margin:5px auto 0!important}
 @media(max-width:760px){
- body #country #countryHead{--garland:min(39%,218px);gap:9px!important;padding:24px 6px 15px!important}
+ body #country #countryHead{--garland:min(36%,218px,calc(50% - 50px));gap:9px!important;padding:10px 6px 15px!important}
  body #countryHead>div:first-child{width:100%!important}
  body #countryHead #cuisineArt .cuisine-cover{width:66px!important}
  body main.page :is(#countryHead,.custom-head) :is(.country-pattern,.winter-snow){
@@ -310,13 +314,6 @@ body #country>.section-title p{margin:5px auto 0!important}
  body #countryHead #countryTitle{font-size:clamp(22px,6.5vw,28px)!important}
  body #country #countryHead #countryMeta .pill{font-size:13px!important;padding-inline:10px!important}
  body #country>.section-title{margin:17px auto 13px!important}
-}
-@media(max-width:599px){
- body #country #countryHead{--garland:min(39%,150px)}
- body #country #countryHead #backBtn{
-   top:48px!important;bottom:auto!important;left:2%!important;font-size:13px!important;
-   padding:4px 9px 4px 4px!important;min-height:40px!important;
- }
 }
 @media(max-width:359px){
  body #cuisineArt::before,body #cuisineArt::after{display:none}
@@ -375,7 +372,7 @@ body :is(.meal-type-card,.cat-tile,.meal-day,.btn,.recipe-card,.back-btn,.meal-a
 
 @media(max-width:760px){
  body main.page .custom-head{
-   --garland:min(36%,212px,calc(50% - 46px));--fir-top:-3px;
+   --garland:min(36%,212px,calc(50% - 50px));--fir-top:-3px;
    padding:10px 8px 16px!important;gap:10px!important;
  }
  body main.page .view :is(#countryHead,.custom-head) .winter-snow{
@@ -384,7 +381,7 @@ body :is(.meal-type-card,.cat-tile,.meal-day,.btn,.recipe-card,.back-btn,.meal-a
  body main.page .custom-head p{max-width:min(92%,460px)!important}
  body main.page .custom-head .country-meta{gap:7px!important}
  body main.page .custom-head h1{font-size:clamp(23px,6.6vw,28px)!important}
- body main.page .custom-head .back-btn{margin-bottom:6px!important}
+ body main.page .view .custom-head .back-btn{margin-bottom:6px!important}
  body main.page .custom-head #createMyRecipe{padding-inline:11px!important}
  body main.page :is(.custom-head,.country-head) p{max-width:96%!important;font-size:14px!important}
 
@@ -406,7 +403,6 @@ body .meal-calendar-grid{grid-template-rows:none!important;grid-auto-rows:minmax
 body .meal-calendar-panel{grid-template-rows:auto auto auto!important;align-content:start!important}
 body .view.active{animation:none!important;transform:none!important}
 body .view.active :is(.custom-head,.country-head) p{font-size:15px!important;font-weight:400!important;opacity:1!important}
-body .view.active .back-btn{border:0!important;background:none!important}
 body .view.active .country-meta .pill{background:var(--tb-field)!important;border-color:transparent!important}
 body .view.active .cat-tile{min-width:0!important}
 body .view.active .cat-tile strong{font-weight:500!important}
