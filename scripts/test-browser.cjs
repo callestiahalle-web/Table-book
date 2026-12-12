@@ -40,9 +40,10 @@ if(width===390){
   assert(!winterRequests.some(file=>file.endsWith('.webp')&&!file.endsWith('/brand-book.webp')),'Unused fallback artwork fetched')
   assert.equal(winterRequests.length,new Set(winterRequests).size,'Duplicate artwork request')
 }
-assert.equal(new Set(art).size,9)
+assert.equal(new Set(art).size,8)
 assert(art.every(url=>url.includes('/assets/winter/')&&!url.includes('/nightbook')))
-assert(art.some(url=>url.includes('/winter/book'))&&art.some(url=>url.includes('/winter/fir')))
+assert(art.some(url=>url.includes('/winter/book')))
+assert.equal(winterRequests.filter(url=>url.includes('/winter/fir-640')).length,1)
 const requestCount=winterRequests.length
 await page.click('#themeBtn')
 assert.deepEqual(await readArt(),art)
@@ -67,6 +68,25 @@ assert(await page.isVisible('#topCloudNickname'))
 await page.click('#topRegisterBtn')
 assert(await page.isVisible('#topPanelSignIn'))
 await page.click('#topAuthClose')
+const checkGarland=async selector=>{
+  const element=page.locator(selector)
+  await element.waitFor({state:'visible'})
+  assert(await element.evaluate(el=>{
+    const left=getComputedStyle(el,'::before'),right=getComputedStyle(el,'::after')
+    return left.backgroundImage.includes('fir-640.')&&left.backgroundImage===right.backgroundImage&&
+      left.width===right.width&&left.left===right.right&&left.top===right.top&&
+      new DOMMatrix(right.transform).a===-1&&left.pointerEvents==='none'&&right.pointerEvents==='none'
+  }),selector+' should have mirrored garlands at '+width)
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),width)
+}
+await checkGarland('.book-spread')
+for(const [id,view] of [['myRecipesCard','myview'],['homeMealCalendarCard','mealview'],['likedRecipesCard','likedview'],['encyclopediaCard','encyclopediaview']]){
+  if(width<=960&&['likedview','encyclopediaview'].includes(view))await page.click('#navMore')
+  await page.click('#'+id)
+  await checkGarland('#'+view+' .custom-head')
+  if(view==='mealview')await checkGarland('#shoppingPanel')
+}
+await page.click('#homeBrand')
 if(width===390){
   await page.click('#navMore')
   await page.click('#likedRecipesCard')
@@ -131,11 +151,15 @@ assert.equal(results.scaled,'булочка — 6 шт. по 60 г')
 }
 await g.locator('.country-card').first().click({timeout:3000})
 assert(await page.locator('#country').isVisible())
+await checkGarland('#countryHead')
 await page.click('#themeBtn')
 assert(await page.locator('#cuisineArt img').evaluate(async img=>{
   await img.decode()
   return img.currentSrc.includes('/winter/')&&getComputedStyle(img).filter.includes('brightness')
 }))
+await page.locator('#country [data-open]').first().click()
+await checkGarland('#dialogHead .dialog-title')
+await page.click('#closeModal')
 await page.close()
 }
 }finally{await browser.close()}

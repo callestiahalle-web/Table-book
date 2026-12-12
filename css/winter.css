@@ -26,14 +26,10 @@ body.dark{
   --halo:#768c9e24;--sky:#4f7f8240;--frost:#304657;--dust:.55;color-scheme:dark
 }
 body{
- --ornament:url("../assets/winter/ornament.webp");
- --spruce:url("../assets/winter/spruce.webp");
  --fir-640:url("../assets/winter/fir-640.webp");
 }
 @supports (background-image:image-set(url("a.avif") type("image/avif"))){
  body{
- --ornament:image-set(url("../assets/winter/ornament.avif") type("image/avif"),url("../assets/winter/ornament.webp") type("image/webp"));
- --spruce:image-set(url("../assets/winter/spruce.avif") type("image/avif"),url("../assets/winter/spruce.webp") type("image/webp"));
  --fir-640:image-set(url("../assets/winter/fir-640.avif") type("image/avif"),url("../assets/winter/fir-640.webp") type("image/webp"));
  }
 }
@@ -50,10 +46,8 @@ picture.watercolor source{display:none!important}
 .book-hero{background:radial-gradient(ellipse at 75% 52%,var(--halo),transparent 51%),radial-gradient(ellipse at 7% 0%,var(--sky),transparent 65%),var(--tb-paper)!important}
 .book-hero:before{opacity:.052!important}
 .book-hero:after{content:"";position:absolute;inset:0;pointer-events:none;background:url("../assets/winter/stars.svg") center/cover no-repeat;opacity:var(--dust);z-index:-1}
-.book-spread{grid-template-columns:46% 54%!important;padding:0 4% 0 6%!important;grid-template-rows:1fr auto auto 1fr!important}
-.book-spread .journal{width:93%!important;justify-self:center;max-height:clamp(320px,calc(100svh - 30vw),min(34vw,535px))!important}
-.book-spread .lemon{width:32%!important;top:0!important;left:-1%!important;transform:translateY(-21%);object-fit:contain}
-.book-spread:after{content:"";position:absolute;right:1.2%;top:-1%;width:6.4%;aspect-ratio:2/3;background:var(--ornament) no-repeat center/contain;pointer-events:none}
+.book-spread{--garland:20%;--fir-top:max(-1.6vw,-26px);isolation:isolate;grid-template-columns:46% 54%!important;padding:0 4% 0 6%!important;grid-template-rows:1fr auto auto 1fr!important}
+.book-spread .journal{width:93%!important;justify-self:center;max-height:clamp(280px,calc(100svh - 34.5vw),min(32vw,510px))!important}
 #home #bookHeading{font:400 min(4.23vw,68px)/1.14 var(--tb-serif)!important;letter-spacing:-.043em!important;margin:clamp(88px,7vw,114px) 0 0!important}
 #home #bookHeading em{font-size:1.09em!important;line-height:1.2!important;color:var(--berry)!important}
 .book-search{width:91%!important;margin-top:clamp(18px,2vw,33px)!important;gap:8px!important;font:400 clamp(16px,1.27vw,20px)/1.2 var(--ui)!important}
@@ -72,7 +66,6 @@ picture.watercolor source{display:none!important}
 #countryGrid [data-country="Средиземноморская"] .dish-name{font-size:8.55cqw!important}
 body.dark img[data-art],body.dark #countryGrid .dish-painting,body.dark #mealPickerGrid img[data-art]{filter:brightness(.81) saturate(.9)!important}
 body.dark img.journal{filter:brightness(.9)!important}
-body.dark .book-spread:after{opacity:.85}
 @media(min-width:961px) and (max-width:1130px){.book-header .book-nav{font-size:14px!important}}
 @media(max-width:960px){
  .book-header .book-nav button:not(.auth-popover *){font:500 clamp(12px,3.35vw,15px)/1 var(--ui)!important}
@@ -80,6 +73,7 @@ body.dark .book-spread:after{opacity:.85}
  .book-header .book-nav button{min-height:44px!important}
  #home #cuisineHeading{font-size:29px!important}
 }
+@media(min-width:701px){.book-spread .journal{margin-top:min(4.25vw,68px)}}
 @media(min-width:701px) and (max-width:960px){
  .book-spread .journal{width:88%!important;max-height:38vw!important;transform:translateX(-1vw)}
  .book-spread{padding:0 3% 3% 4%!important}
@@ -89,9 +83,7 @@ body.dark .book-spread:after{opacity:.85}
 @media(max-width:700px){
  #homeBrand{font-size:clamp(22px,6.1vw,29px)!important}
  .book-header #topAuth .profile-button{font-size:0!important}
- .book-spread{padding:0!important}
- .book-spread .lemon{width:65%!important;left:-3%!important;transform:translateY(-22%)}
- .book-spread:after{width:15%;right:4%}
+ .book-spread{--garland:43%;--fir-top:-1vw;padding:0!important}
  #home #bookHeading{margin:18vw auto 1vw!important;font-size:9.25vw!important;text-align:center!important;line-height:1.12!important}
  .book-spread .journal{width:89%!important;max-height:32svh!important}
  .book-search{margin:2.5vw 0 0!important;width:calc(100% - 2 * var(--tb-gutter))!important}
@@ -124,16 +116,18 @@ body :is(.custom-head,.country-head,.panel,.recipe-card,.encyclopedia-card,#topA
  color:var(--tb-ink)!important;background:var(--tb-field)!important;border:1px solid var(--tb-rule)!important;
  border-radius:17px!important;outline:0!important;transform:none!important;box-shadow:none!important
 }
-body main.page :is(.custom-head,.country-head){
- position:relative!important;overflow:hidden!important;padding:22px clamp(20px,4vw,70px)!important;
- background:linear-gradient(112deg,var(--tb-wash),var(--tb-paper) 50%,var(--sage))!important;
- border:0!important;min-height:145px!important;gap:12px!important
+body main.page .custom-head{
+ --garland:min(32%,380px,calc(50% - 48px));
+ --pattern:url("../assets/winter/patterns/snow.svg");--pattern-size:136px;--pattern-opacity:.30;
+ padding:16px 18px 22px!important;gap:12px!important;
 }
-body main.page :is(.custom-head,.country-head)::after{
- content:""!important;display:block!important;position:absolute!important;
- inset:auto 2.5% 11% auto!important;width:18%!important;height:76%!important;
- background:var(--spruce) center/contain no-repeat!important;
- border:0!important;box-shadow:none!important;pointer-events:none;opacity:.94!important;transform:none!important
+body main.page .custom-head>div:first-of-type{width:100%;text-align:center}
+body main.page .custom-head .back-btn{margin:0 auto 9px!important}
+body main.page .custom-head h1{margin:0 auto!important;text-align:center!important}
+body main.page .custom-head p{text-align:center!important;text-wrap:balance;max-width:min(65%,600px)!important}
+body main.page .custom-head .country-meta{
+ width:fit-content!important;max-width:100%;display:flex!important;align-items:center!important;
+ flex-wrap:wrap;justify-content:center!important;gap:12px!important;margin:0 auto!important;
 }
 body main.page :is(.custom-head,.country-head) h1{font-size:clamp(28px,2.65vw,43px)!important}
 body main.page :is(.custom-head,.country-head) p{max-width:min(53vw,600px)!important;color:var(--muted)!important;opacity:1!important;line-height:1.5!important;margin:6px auto 0!important}
@@ -241,12 +235,16 @@ body .meal-type-card .chapter-art{width:53px!important}
  body .category-choice .chapter-art{width:clamp(60px,17vw,74px)!important}
 }
 /* Let the paper show through behind the type. Both corners reuse the home garland. */
-body #country #countryHead{
+body main.page :is(#countryHead,.custom-head){
  display:flex!important;flex-direction:column!important;justify-content:center!important;align-items:center!important;
  position:relative!important;isolation:isolate;overflow:hidden!important;
- min-height:0!important;padding:12px 0 18px!important;gap:10px!important;
+ min-height:0!important;
  background:linear-gradient(90deg,var(--tb-wash),var(--tb-field) 43% 57%,var(--tb-wash))!important;
- --garland:min(33%,410px);--pattern-ink:var(--tb-gold);--pattern-opacity:.20;
+ --pattern-ink:var(--tb-gold);
+}
+body #country #countryHead{
+ --garland:min(33%,410px);--pattern-opacity:.20;
+ padding:12px 0 18px!important;gap:10px!important;
 }
 #countryHead[data-cuisine="japanese"]{--pattern:url("../assets/winter/patterns/japanese.svg?v=2");--pattern-size:64px}
 #countryHead[data-cuisine="chinese"]{--pattern:url("../assets/winter/patterns/chinese.svg?v=3");--pattern-size:88px}
@@ -255,21 +253,23 @@ body #country #countryHead{
 #countryHead[data-cuisine="russia"]{--pattern:url("../assets/winter/patterns/russia.svg?v=2");--pattern-size:88px}
 #countryHead[data-cuisine="caucasus"]{--pattern:url("../assets/winter/patterns/caucasus.svg?v=2");--pattern-size:96px}
 #countryHead[data-cuisine="mediterranean"]{--pattern:url("../assets/winter/patterns/mediterranean.svg?v=2");--pattern-size:80px}
-body #country #countryHead .country-pattern{
+body main.page :is(#countryHead,.custom-head) :is(.country-pattern,.winter-snow){
  position:absolute!important;inset:0;pointer-events:none;z-index:-2!important;
  background:linear-gradient(90deg,var(--pattern-ink),transparent 42% 58%,var(--pattern-ink));
  opacity:var(--pattern-opacity);
  mask:var(--pattern,none) center / var(--pattern-size,80px) auto repeat;
 }
-body #country #countryHead::before,body #country #countryHead::after{
+body :is(#countryHead,.custom-head,.book-spread,#shoppingPanel,#dialogHead .dialog-title)::before,
+body :is(#countryHead,.custom-head,.book-spread,#shoppingPanel,#dialogHead .dialog-title)::after{
  content:""!important;display:block!important;position:absolute!important;
- inset:-3% auto auto -1%!important;width:var(--garland)!important;height:auto!important;aspect-ratio:3/1;
+ inset:var(--fir-top,-6px) auto auto var(--fir-inset,-1%)!important;width:var(--garland)!important;height:auto!important;aspect-ratio:3/1;
  background:var(--fir-640) center top / 100% auto no-repeat!important;
  border:none!important;border-radius:0!important;box-shadow:none!important;
  pointer-events:none;opacity:1!important;filter:none!important;z-index:-1;
 }
-body #country #countryHead::after{left:auto!important;right:-1%!important;transform:scaleX(-1)!important}
-body.dark #country #countryHead::before,body.dark #country #countryHead::after{filter:brightness(.88) saturate(.92)!important}
+body :is(#countryHead,.custom-head,.book-spread,#shoppingPanel,#dialogHead .dialog-title)::after{left:auto!important;right:var(--fir-inset,-1%)!important;transform:scaleX(-1)!important}
+body.dark :is(#countryHead,.custom-head,.book-spread,#shoppingPanel,#dialogHead .dialog-title)::before,
+body.dark :is(#countryHead,.custom-head,.book-spread,#shoppingPanel,#dialogHead .dialog-title)::after{filter:brightness(.88) saturate(.92)!important}
 body #countryHead>div:first-child{position:static!important;padding:0!important;width:62%!important;text-align:center!important}
 body #country #countryHead #backBtn{
  position:absolute!important;left:1.5%!important;bottom:10px!important;top:auto!important;margin:0!important;
@@ -302,7 +302,7 @@ body #country>.section-title p{margin:5px auto 0!important}
  body #country #countryHead{--garland:min(39%,218px);gap:9px!important;padding:24px 6px 15px!important}
  body #countryHead>div:first-child{width:100%!important}
  body #countryHead #cuisineArt .cuisine-cover{width:66px!important}
- body #country #countryHead .country-pattern{
+ body main.page :is(#countryHead,.custom-head) :is(.country-pattern,.winter-snow){
    background:radial-gradient(ellipse 59% 84% at center 67%,transparent 45%,var(--pattern-ink));
    mask-size:calc(var(--pattern-size,80px)*.75) auto;
  }
@@ -374,9 +374,19 @@ body .meal-type-card :is(b,span){justify-self:start!important;text-align:left!im
 body :is(.meal-type-card,.cat-tile,.meal-day,.btn,.recipe-card,.back-btn,.meal-account-reminder,.step,.ingredients li,.encyclopedia-card,.panel,.meal-slot,.dialog,.meal-picker-dialog,.custom-head,.country-head){animation:none!important}
 
 @media(max-width:760px){
- body main.page :is(.custom-head,.country-head){padding:12px 8px 17px!important}
+ body main.page .custom-head{
+   --garland:min(36%,212px,calc(50% - 46px));--fir-top:-3px;
+   padding:10px 8px 16px!important;gap:10px!important;
+ }
+ body main.page .view :is(#countryHead,.custom-head) .winter-snow{
+   background:linear-gradient(90deg,var(--pattern-ink),transparent 16% 84%,var(--pattern-ink));opacity:.19;
+ }
+ body main.page .custom-head p{max-width:min(92%,460px)!important}
+ body main.page .custom-head .country-meta{gap:7px!important}
+ body main.page .custom-head h1{font-size:clamp(23px,6.6vw,28px)!important}
+ body main.page .custom-head .back-btn{margin-bottom:6px!important}
+ body main.page .custom-head #createMyRecipe{padding-inline:11px!important}
  body main.page :is(.custom-head,.country-head) p{max-width:96%!important;font-size:14px!important}
- body main.page :is(.custom-head,.country-head)::after{inset:5px 6px auto auto!important;width:23%!important;height:44px!important}
 
  body .meal-type-card{grid-template-columns:1fr!important;justify-items:center!important;gap:5px!important;padding:10px 4px!important}
  body .meal-type-card :is(b,span){justify-self:center!important;text-align:center!important}
@@ -395,7 +405,6 @@ body .meal-ring-center small{font-size:9px!important}
 body .meal-calendar-grid{grid-template-rows:none!important;grid-auto-rows:minmax(40px,auto)!important;min-height:0!important}
 body .meal-calendar-panel{grid-template-rows:auto auto auto!important;align-content:start!important}
 body .view.active{animation:none!important;transform:none!important}
-body .view.active :is(.custom-head,.country-head){background:linear-gradient(112deg,var(--tb-wash),var(--tb-paper) 50%,var(--sage))!important;border:none!important}
 body .view.active :is(.custom-head,.country-head) p{font-size:15px!important;font-weight:400!important;opacity:1!important}
 body .view.active .back-btn{border:0!important;background:none!important}
 body .view.active .country-meta .pill{background:var(--tb-field)!important;border-color:transparent!important}
@@ -419,7 +428,9 @@ body .dialog .ingredients li{line-height:1.45!important}
 
 }
 @layer winter{
-body #shoppingPanel{width:min(100%,944px)!important;max-width:944px!important;padding:clamp(14px,2.1vw,30px)!important}
+body #shoppingPanel{
+ --garland:min(29%,240px);position:relative!important;isolation:isolate;overflow:hidden!important;
+ width:min(100%,944px)!important;max-width:944px!important;padding:clamp(14px,2.1vw,30px)!important}
 body #shoppingPanel .shopping-group-items{gap:7px!important}
 body #shoppingPanel .shopping-list-split .shopping-group-items{grid-template-columns:1fr!important}
 body #shoppingPanel .shopping-item{display:flex!important;gap:12px!important;align-items:center!important;text-align:left!important}
@@ -428,7 +439,12 @@ body #shoppingPanel .shopping-item :is(b,small){text-align:left!important;displa
 body #shoppingPanel .shopping-item input{width:18px!important;height:18px!important;flex:none}
 body #shoppingPanel .shopping-item em{font-size:13px!important;font-weight:500!important;color:var(--berry)!important}
 body #shoppingPanel .shopping-group h4{font-size:17px!important;color:var(--pine)!important;text-align:left!important;margin:6px 0 11px!important;text-decoration:none!important}
-body #shoppingPanel .shopping-head{justify-content:space-between!important;gap:10px!important}
+body #shoppingPanel .shopping-head{
+ width:100%!important;display:flex!important;flex-direction:column!important;
+ align-items:center!important;justify-content:center!important;gap:10px!important;
+}
+body #shoppingPanel .shopping-head>div{flex:none!important;text-align:center!important}
+body #shoppingPanel .shopping-nav{display:flex!important;justify-content:center!important}
 body #shoppingPanel .shopping-disclaimer{font-size:13px!important;line-height:1.45!important}
 body #shoppingPanel .shopping-head h3{font-size:clamp(22px,2vw,29px)!important}
 body #shoppingPanel button{min-height:40px!important}
@@ -436,15 +452,33 @@ body #mealview .meal-day-energy :is(p,.meal-energy-title,small:not(.meal-ring-ce
 body #mealview .meal-slot-head .meal-slot-title{font-size:18px!important}
 body #mealview .meal-empty{font-size:14px!important}
 body #mealview .meal-day-panel{width:100%!important}
-body main.page .view.active>section:is(.custom-head,.country-head):first-child{border:1px solid var(--tb-rule)!important;background:linear-gradient(112deg,var(--tb-wash),var(--tb-paper) 50%,var(--sage))!important}
+/* Keep the dialog drag handle, title and close button clear of the sprigs. */
+body #dialogHead{--garland:min(19%,140px);--fir-inset:0%;--fir-top:-6px;isolation:isolate;overflow:hidden}
+body #dialogHead #closeModal{position:absolute!important;right:14px;top:44px}
+body #dialogHead .dialog-title>div{width:100%;display:grid;grid-template-columns:minmax(0,1fr)}
+body #dialogHead #modalTags{max-width:calc(100% - 84px);margin-inline:auto}
+body #dialogHead #modalTitle{max-width:100%;overflow-wrap:anywhere}
 body #modal .dialog-head .tags{gap:6px!important}
 body #modal .dialog-head .tags .tag{font-size:13px!important;padding:5px 9px!important}
 body #modal .recipe-timing>div{line-height:1.4!important}
-@media(min-width:761px){body #modal .dialog-head{background:var(--tb-wash) var(--spruce) left 3% center / 14% auto no-repeat!important}}
 @media(max-width:760px){
  body #shoppingPanel .shopping-list,body #shoppingPanel .shopping-group-items{grid-template-columns:1fr!important}
- body #shoppingPanel .shopping-head{flex-direction:column!important}
+ body #shoppingPanel{--garland:min(31%,180px);--fir-top:-3px}
+ body #shoppingPanel .shopping-head{padding-top:clamp(20px,7vw,40px)}
+
+ body #dialogHead{--garland:min(26%,90px);--fir-top:-3px}
+ body #dialogHead .dialog-title{display:grid!important;grid-template-columns:minmax(0,1fr) auto;gap:10px!important}
+ body #dialogHead .dialog-title>div{display:contents!important}
+ body #dialogHead #closeModal{position:static!important;grid-area:1/2}
+ body #dialogHead #modalTags{grid-area:1/1;max-width:100%;margin:0 auto}
+ body #dialogHead #modalTitle{grid-area:2/1/3/3;text-align:center;margin:0 auto!important}
  body #modal .dialog-head .tags .tag{font-size:12px!important;padding:4px 7px!important}
  body #modal .dialog-head .tags :is(.like-btn,.share-btn){width:34px!important;min-width:34px!important;height:34px!important}
+}
+@media(max-width:359px){
+ body #dialogHead #modalTags:has(>.like-btn:nth-child(3)+.share-btn:last-child){
+   display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr));justify-items:center;
+ }
+ body #dialogHead #modalTags .tag{white-space:normal!important;overflow-wrap:anywhere;max-width:100%;height:auto!important}
 }
 }
