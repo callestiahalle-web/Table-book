@@ -15,12 +15,28 @@ await page.goto('http://test.local/')
 page.setDefaultTimeout(5000)
 assert.equal(await page.locator('#countryGrid .dish-painting').count(),7)
 assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),width)
-const art=await page.locator('#home img').evaluateAll(async images=>{
+const readArt=()=>page.locator('#home img').evaluateAll(async images=>{
   await Promise.all(images.map(img=>img.decode()))
   return images.map(img=>img.currentSrc)
 })
+const art=await readArt()
 assert.equal(new Set(art).size,9)
-assert(art.every(url=>url.includes('/assets/watercolor/')))
+assert(art.every(url=>url.includes('/assets/watercolor/')&&!url.includes('/dark/')))
+const nightArt=art.map(url=>url.replace('/watercolor/','/watercolor/dark/'))
+await page.click('#themeBtn')
+assert.deepEqual(await readArt(),nightArt)
+if(width===390){
+  const requests=[]
+  const track=req=>{if(req.url().includes('/watercolor/'))requests.push(req.url())}
+  page.on('request',track)
+  await page.reload()
+  assert(await page.evaluate(()=>document.body.classList.contains('dark')))
+  assert.deepEqual(await readArt(),nightArt)
+  page.off('request',track)
+  assert(requests.length>0&&requests.every(url=>url.includes('/watercolor/dark/')))
+}
+await page.click('#themeBtn')
+assert.deepEqual(await readArt(),art)
 assert.equal(await page.isVisible('#navShopping'),width<=960)
 await page.click('#topLoginBtn')
 await page.click('#topRegisterBtn')
@@ -40,9 +56,6 @@ if(width===390){
   await page.click('#myRecipesCard')
   assert(await page.isVisible('#myLibrary'))
   await page.click('#navHome')
-  await page.click('#themeBtn')
-  assert(await page.evaluate(()=>document.body.classList.contains('dark')))
-  await page.click('#themeBtn')
   await page.click('#cuisineNext')
   await page.waitForFunction(()=>document.querySelector('#countryGrid').scrollLeft>100)
   await page.click('#cuisinePrev')
@@ -95,6 +108,11 @@ assert.equal(results.scaled,'булочка — 6 шт. по 60 г')
 }
 await g.locator('.country-card').first().click({timeout:3000})
 assert(await page.locator('#country').isVisible())
+await page.click('#themeBtn')
+assert(await page.locator('#cuisineArt img').evaluate(async img=>{
+  await img.decode()
+  return img.currentSrc.includes('/watercolor/dark/')
+}))
 await page.close()
 }
 }finally{await browser.close()}

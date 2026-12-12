@@ -54,9 +54,35 @@
 <div class="stats stats-hidden" hidden aria-hidden="true"><div class="stat"><b id="statRecipes">0</b><span>рецептов</span></div><div class="stat"><b id="statCountries">0</b><span>кухонь</span></div><div class="stat"><b id="statTypes">0</b><span>категорий</span></div><div class="stat"><b id="statHealthy">0</b><span>полезных</span></div></div>
   <section class="book-hero" id="pantryFinder" aria-labelledby="bookHeading">
     <div class="book-spread">
-      <img class="lemon" src="./assets/watercolor/lemon.webp" srcset="./assets/watercolor/lemon-640.webp 640w, ./assets/watercolor/lemon.webp 1000w" sizes="(max-width: 700px) 68vw, (max-width: 1600px) 43vw, 688px" width="1000" height="333" alt="">
+      <img class="lemon" data-art="lemon" sizes="(max-width: 700px) 68vw, (max-width: 1600px) 43vw, 688px" width="1000" height="333" alt="">
       <h1 id="bookHeading">Что мы сегодня <em>приготовим?</em></h1>
-      <img class="journal" src="./assets/watercolor/book.webp" srcset="./assets/watercolor/book-small.webp 800w, ./assets/watercolor/book-1200.webp 1200w, ./assets/watercolor/book.webp 1536w" sizes="(max-width: 700px) 96vw, (max-width: 1600px) 56vw, 896px" width="1536" height="1024" fetchpriority="high" alt="Раскрытая книга рецептов с золотым пером">
+      <img class="journal" data-art="book" sizes="(max-width: 700px) 96vw, (max-width: 1600px) 56vw, 896px" width="1536" height="1024" fetchpriority="high" alt="Раскрытая книга рецептов с золотым пером">
+      <script>
+        // Start only the selected cover artwork before the catalog scripts load.
+        function watercolorSources(file,dark){
+          const base='./assets/watercolor/'+(dark?'dark/':'')+file;
+          const src=base+'.webp';
+          const srcset=file==='book' ? base+'-small.webp 800w, '+base+'-1200.webp 1200w, '+src+' 1536w'
+            : file==='lemon' ? base+'-640.webp 640w, '+src+' 1000w'
+            : file==='book-small' ? '' : base+'-320.webp 320w, '+src+' 600w';
+          return {src,srcset};
+        }
+        function updateWatercolors(dark){
+          document.querySelectorAll('img[data-art]').forEach(img=>{
+            const {src,srcset}=watercolorSources(img.dataset.art,dark);
+            if(img.getAttribute('src')===src) return;
+            if(srcset) img.srcset=srcset;
+            img.src=src;
+          });
+        }
+        (()=>{
+          let dark=false;
+          try{dark=JSON.parse(localStorage.getItem('tableBookState')||localStorage.getItem('maisonState')||'{}').theme==='dark'}catch{}
+          document.documentElement.classList.toggle('dark',dark);
+          document.body.classList.toggle('dark',dark);
+          updateWatercolors(dark);
+        })();
+      </script>
       <div class="book-search" role="search">
         <label><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7.5"/><path d="m16 16 6 6"/></svg>
         <input id="pantryInput" aria-label="Поиск по продуктам" type="text" inputmode="search" autocomplete="off" spellcheck="false" placeholder="Введите продукты"></label>
@@ -101,6 +127,6 @@
 <script src="./js/product-portions.js?v=20261212-kbju1" defer></script>
 <script src="./js/chef-food-reference.js?v=20261212-kbju1" defer></script>
 <script src="./js/nutrition-additions.js?v=20261212-kbju1" defer></script>
-<script src="./js/app.js?v=20261212-art1" defer></script>
+<script src="./js/app.js?v=20261212-night1" defer></script>
 </body>
 </html>
