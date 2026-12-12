@@ -26,93 +26,22 @@ function initializeNavigationIcons(){
   const cue=$('#swipeCue');
   if(cue) cue.innerHTML=`<span class="nav-arrow-icon" aria-hidden="true">${iconSvg('arrowLeft')}</span><b>Назад</b>`;
 }
-const HOME_ACTION_ICON_VERSION='20260827-performance';
-function homeActionIconVariant(){return state.theme==='dark'?'dark':'light';}
-function homeActionIconSrc(name,variant=homeActionIconVariant()){return `./assets/icons/home-actions/${name}-${variant}.png?v=${HOME_ACTION_ICON_VERSION}`;}
-function homeActionIconHtml(name,label){return `<img class="home-action-icon" data-home-action-name="${name}" src="${homeActionIconSrc(name)}" alt="${label}" loading="lazy" decoding="async">`;}
-function setHomeActionIcon(id,name,label){const el=$('#'+id); if(el) el.innerHTML=homeActionIconHtml(name,label);}
-function updateHomeActionIcons(){$$('.home-action-icon[data-home-action-name]').forEach(img=>{const name=img.dataset.homeActionName; const src=homeActionIconSrc(name); if(img.getAttribute('src')!==src) img.setAttribute('src',src);});}
-function ambientThemeIcon(theme){
-  const on=theme==='dark';
-  return `<span class="room-switch ${on?'is-on':'is-off'}" aria-hidden="true"><span class="switch-plate"><span class="switch-rocker"></span><span class="switch-glow"></span></span></span>`;
-}
+const cuisineArt=new Map([
+  ['Кавказская',['caucasus','Кавказская','Аджарский хачапури']],
+  ['Китай',['chinese','Китайская','Баоцзы']],
+  ['Япония',['japanese','Японская','Онигири']],
+  ['Корея',['korean','Корейская','Пибимпап']],
+  ['Таиланд',['thai','Тайская','Том ям с креветками']],
+  ['Россия',['russia','Русская','Домашние пельмени']],
+  ['Средиземноморская',['mediterranean','Средиземноморская','Паэлья']]
+]);
+function countryImageHtml(country,cls='dish-painting'){
+  const [file,,dish]=cuisineArt.get(country)||['book-small',country,'Книга рецептов'];
+  const url='./assets/watercolor/'+file;
+  const sizes=cls==='meal-country-img'?'80px':'(max-width: 700px) 34vw, (max-width: 960px) 22vw, (max-width: 1600px) 18vw, 288px';
+  const variants=file==='book-small'?'':' srcset="'+url+'-320.webp 320w, '+url+'.webp 600w" sizes="'+sizes+'"';
+  return '<img class="'+cls+'" src="'+url+'.webp"'+variants+' alt="'+esc(dish)+'" loading="lazy" decoding="async" draggable="false">';
 
-
-const COUNTRY_IMAGE_VERSION='20260827-targeted-load';
-function countryImageWithVersion(src){
-  return String(src||'').startsWith('./assets/countries/') ? `${src}?v=${COUNTRY_IMAGE_VERSION}` : src;
-}
-function countryImageSrc(country){
-  const key=String(country||'').trim();
-  const m={
-    "Россия":"./assets/countries/country-russia.webp",
-    "Таиланд":"./assets/countries/country-thai.webp",
-    "Кавказская":"./assets/countries/country-caucasus.webp",
-    "Кавказ":"./assets/countries/country-caucasus.webp",
-    "Грузия":"./assets/countries/country-caucasus.webp",
-    "Армения":"./assets/countries/country-caucasus.webp",
-    "Азербайджан":"./assets/countries/country-caucasus.webp",
-    "Арцах":"./assets/countries/country-caucasus.webp",
-    "Средиземноморская":"./assets/countries/country-mediterranean.webp",
-    "Средиземноморская...":"./assets/countries/country-mediterranean.webp",
-    "Средиземноморье":"./assets/countries/country-mediterranean.webp",
-    "Италия":"./assets/countries/country-mediterranean.webp",
-    "Испания":"./assets/countries/country-mediterranean.webp",
-    "Греция":"./assets/countries/country-mediterranean.webp",
-    "Греция / Левант":"./assets/countries/country-mediterranean.webp",
-    "Левант":"./assets/countries/country-mediterranean.webp",
-    "Ливан":"./assets/countries/country-mediterranean.webp",
-    "Турция":"./assets/countries/country-mediterranean.webp",
-    "Франция":"./assets/countries/country-mediterranean.webp",
-    "Марокко":"./assets/countries/country-mediterranean.webp",
-    "Северная Африка":"./assets/countries/country-mediterranean.webp",
-    "Китай":"./assets/countries/country-chinese.webp",
-    "Япония":"./assets/countries/country-japanese.webp",
-    "Корея":"./assets/countries/country-korean.webp",
-    "Мои рецепты":"./assets/icons/icon-512.png",
-    "Каталог":"./assets/icons/icon-512.png"
-  };
-  return countryImageWithVersion(m[key]||"./assets/icons/icon-512.png");
-}
-function countryImageAlt(country){return `${country} — иллюстрация кухни`;}
-function countryImageDarkSrc(country){
-  const src=countryImageSrc(country);
-  if(src.startsWith('./assets/countries/')) return src.replace('./assets/countries/','./assets/countries/dark/');
-  return src;
-}
-function countryImageHtml(country,cls='country-art'){
-  const alt=esc(countryImageAlt(country));
-  const light=countryImageSrc(country), dark=countryImageDarkSrc(country);
-  const src=state.theme==='dark'?dark:light;
-  return `<img class="${cls} country-img-theme" src="${src}" data-country-light="${light}" data-country-dark="${dark}" data-country-theme="${state.theme==='dark'?'dark':'light'}" alt="${alt}" loading="lazy" decoding="async" fetchpriority="low">`;
-}
-const countryImageLoads=new Map();
-function loadCountryImage(src){
-  if(!src) return Promise.resolve(false);
-  if(countryImageLoads.has(src)) return countryImageLoads.get(src);
-  const task=new Promise(resolve=>{
-    const preload=new Image();
-    preload.decoding='async';
-    preload.onload=()=>resolve(true);
-    preload.onerror=()=>resolve(false);
-    preload.src=src;
-  });
-  countryImageLoads.set(src,task);
-  return task;
-}
-function updateCountryImages(){
-  const theme=state.theme==='dark'?'dark':'light';
-  const key=theme==='dark'?'countryDark':'countryLight';
-  $$('.country-img-theme').forEach(img=>{
-    const src=img.dataset[key];
-    if(!src || (img.getAttribute('src')===src && img.dataset.countryTheme===theme)) return;
-    const requestedTheme=theme;
-    loadCountryImage(src).then(loaded=>{
-      if(!loaded || !img.isConnected || state.theme!==requestedTheme) return;
-      img.src=src;
-      img.dataset.countryTheme=requestedTheme;
-    });
-  });
 }
 
 const STORAGE_STATE_KEY="tableBookState";
@@ -1045,12 +974,7 @@ function setTheme(){
   document.documentElement.classList.toggle('dark',isDark);
   const tb=$('#themeBtn');
   if(tb){
-    if(!tb.querySelector('.room-switch')) tb.innerHTML=ambientThemeIcon(state.theme);
-    const switcher=tb.querySelector('.room-switch');
-    if(switcher){
-      switcher.classList.toggle('is-on',isDark);
-      switcher.classList.toggle('is-off',!isDark);
-    }
+
     tb.classList.toggle('is-dark',isDark);
     tb.setAttribute('aria-pressed',String(isDark));
     tb.setAttribute('aria-label', isDark?'Включить светлую тему':'Включить тёмную тему');
@@ -1062,13 +986,6 @@ function setTheme(){
   if(iconPng) iconPng.setAttribute('href', isDark?'./assets/icons/favicon-dark-32.png':'./assets/icons/favicon-32.png');
   const appleIcon=document.querySelector('link[rel="apple-touch-icon"]');
   if(appleIcon) appleIcon.setAttribute('href', isDark?'./assets/icons/apple-touch-icon-dark.png':'./assets/icons/apple-touch-icon.png');
-  const brandIcon=$('.brand-app-icon');
-  if(brandIcon){
-    const brandSrc=isDark?'./assets/icons/icon-dark-192.png':'./assets/icons/icon-192.png';
-    if(brandIcon.getAttribute('src')!==brandSrc) brandIcon.setAttribute('src',brandSrc);
-  }
-  updateHomeActionIcons();
-  updateCountryImages();
 }
 function catalogNutritionFromIngredients(recipe){
   const lines=Array.isArray(recipe?.ingredients)?recipe.ingredients:[];
@@ -1155,18 +1072,20 @@ function goBackPage(){
   try{restoreRoute(prev);}finally{navBackMode=false;}
   vibe(14);
 }
-function showView(id,anim='fade'){flushMealDraftBeforeNavigation();rememberRouteForBack(id);$$('.view').forEach(v=>{v.classList.remove('active','anim-in','page-enter','page-leave');v.style.display='';}); const target=$('#'+id); if(!target){console.warn('View not found',id);return;} target.style.display=''; target.classList.add('active'); if(anim==='page') target.classList.add('page-enter'); else target.classList.add('anim-in'); state.route=id; saveState(); if(id==='mealview') requestAnimationFrame(()=>renderMealCalendar()); else if(id==='home') requestAnimationFrame(()=>updateHomeMeta()); if(id==='myview') requestAnimationFrame(()=>renderMyRecipes()); if(id==='likedview') requestAnimationFrame(()=>renderLikedRecipes()); if(id==='encyclopediaview') requestAnimationFrame(()=>renderEncyclopedia()); if(cloudUser&&['myview','mealview','likedview'].includes(id)) ensureCloudLibraryLoaded({silent:true}).catch(error=>console.warn('Personal library load failed',error)); window.scrollTo({top:0,behavior:'smooth'});}
+function showView(id,anim='fade'){flushMealDraftBeforeNavigation();rememberRouteForBack(id);$$('.view').forEach(v=>{v.classList.remove('active','anim-in','page-enter','page-leave');v.style.display='';}); const target=$('#'+id); if(!target){console.warn('View not found',id);return;} target.style.display=''; target.classList.add('active'); if(anim==='page') target.classList.add('page-enter'); else target.classList.add('anim-in'); state.route=id; updateBookNav(id); saveState(); if(id==='mealview') requestAnimationFrame(()=>renderMealCalendar()); else if(id==='home') requestAnimationFrame(()=>{updateHomeMeta();$('#countryGrid')?._countryCarouselUpdateFocus?.();}); if(id==='myview') requestAnimationFrame(()=>renderMyRecipes()); if(id==='likedview') requestAnimationFrame(()=>renderLikedRecipes()); if(id==='encyclopediaview') requestAnimationFrame(()=>renderEncyclopedia()); if(cloudUser&&['myview','mealview','likedview'].includes(id)) ensureCloudLibraryLoaded({silent:true}).catch(error=>console.warn('Personal library load failed',error)); window.scrollTo({top:0,behavior:'smooth'});}
 function renderCountries(){
   const g=$('#countryGrid'); if(!g) return;
   const previousCountry=g.dataset.activeCountry||'';
   g.innerHTML='';
-  uniqueCountries().forEach(c=>{
-    const th=theme(c), list=catalogRecipesForCountry(c), cats=orderedCountryCategories(list).length;
+  const countries=uniqueCountries();
+  const order=[...new Set([...cuisineArt.keys(),...countries])].filter(c=>countries.includes(c));
+  order.forEach(c=>{
+    const label=cuisineArt.get(c)?.[1]||c;
     const b=document.createElement('button');
-    b.className='country-card country-card-uniform country-slide';
-    b.style.setProperty('--country-bg', th.bg);
+    b.className='country-card';
+    b.type='button';
     b.dataset.country=c;
-    b.innerHTML=`<div class="country-main"><div class="country-art-frame">${countryImageHtml(c)}</div><div class="country-copy"><h3>${esc(c)}</h3><p>${esc(th.note)}</p></div></div><div class="country-bottom"><span>${list.length} рецептов • ${cats} категорий</span><span class="arrow country-open-arrow" aria-hidden="true">${iconSvg('arrow')}</span></div>`;
+    b.innerHTML='<span class="dish-arch">'+countryImageHtml(c)+'</span><span class="dish-name">'+esc(label)+'</span>';
     b.onclick=()=>showCountry(c);
     g.appendChild(b);
   });
@@ -1176,19 +1095,26 @@ function setupCountryCarousel(previousCountry=''){
   const g=$('#countryGrid'); if(!g) return;
   const prev=$('#cuisinePrev'), next=$('#cuisineNext');
   const cards=[...g.querySelectorAll('.country-card')];
-  // Read untransformed layout once, before writing focus classes.
+  // Align the leading card, with a final stop for the last full card on phones.
   const distances=()=>{
-    const mid=g.scrollLeft+g.clientWidth/2;
-    return cards.map(card=>card.offsetLeft+card.offsetWidth/2-mid);
+    const offset=cards[0].offsetLeft+g.scrollLeft;
+    return cards.map(card=>card.offsetLeft-offset);
   };
+  const dots=$('#cuisineDots');
+  const end=()=>Math.max(0,g.scrollWidth-g.clientWidth);
   const nearest=d=>d.reduce((best,x,i)=>Math.abs(x)<Math.abs(d[best])?i:best,0);
   const updateFocus=()=>{
     if(!cards.length||!g.clientWidth) return;
-    const d=distances(),active=nearest(d),radius=cards[0].offsetWidth*.837;
-    cards.forEach((card,i)=>{
-      card.classList.toggle('is-near',Math.abs(d[i])<radius);
-      card.classList.toggle('is-active',i===active);
-    });
+    const d=distances(),active=nearest(d);
+    cards.forEach((card,i)=>card.classList.toggle('is-active',i===active));
+    if(prev) prev.disabled=g.scrollLeft<1;
+    if(next) next.disabled=g.scrollLeft>=end()-1;
+    if(dots){
+      const count=Math.ceil(end()/g.clientWidth)+1;
+      if(dots.childElementCount!==count) dots.innerHTML='<span></span>'.repeat(count);
+      const current=Math.round(g.scrollLeft/Math.max(1,end())*(count-1));
+      [...dots.children].forEach((el,i)=>el.classList.toggle('current',i===current));
+    }
     const country=cards[active].dataset.country;
     if(g.dataset.activeCountry!==country) g.dataset.activeCountry=country;
   };
@@ -1253,7 +1179,7 @@ function setupCountryCarousel(previousCountry=''){
       const i=items.indexOf(e.target.closest('.country-card'));
       const dir=e.key==='ArrowRight'?1:-1;
       items[i+dir]?.focus({preventScroll:true});
-      g._countryCarouselScrollByCard(dir,i);
+      items[i+dir]?.scrollIntoView({block:'nearest',inline:'nearest'});
     });
 
     g.addEventListener('scroll',()=>{
@@ -1267,7 +1193,8 @@ function setupCountryCarousel(previousCountry=''){
   }
   if(previousCountry) requestAnimationFrame(()=>{
     const escapeCss=window.CSS?.escape || (value=>String(value).replace(/["\\]/g,'\\$&'));
-    g.querySelector(`[data-country="${escapeCss(previousCountry)}"]`)?.scrollIntoView({inline:'center',block:'nearest'});
+    const old=g.querySelector(`[data-country="${escapeCss(previousCountry)}"]`);
+    if(old&&cards.length) g.scrollLeft=old.offsetLeft-cards[0].offsetLeft;
     requestAnimationFrame(updateFocus);
   });
   requestAnimationFrame(updateFocus);
@@ -1310,6 +1237,8 @@ function renderCountry(country){
   saveState();
   const th=theme(country), list=catalogRecipesForCountry(country), cats=orderedCountryCategories(list);
   $('#countryHead').style.setProperty('--head-bg', th.bg);
+  const titleArt=$('#cuisineArt');
+  if(titleArt) titleArt.innerHTML=countryImageHtml(country,'cuisine-cover');
   $('#countryTitle').textContent=country;
   $('#countryNote').textContent=th.note;
   $('#countryMeta').innerHTML=`<span class="pill">${list.length} рецептов</span><span class="pill">${cats.length} категорий</span>`;
@@ -1338,8 +1267,11 @@ function renderCountry(country){
 }
 function slug(s){return s.toLowerCase().replace(/[^a-zа-яё0-9]+/gi,'-').replace(/^-|-$/g,'')}
 function showCountry(c){vibe(12); renderCountry(c);}
-function goHomeWithFlip(){flushMealDraftBeforeNavigation(); routeHistory=[]; const current=$('#'+(state.route||'home'))||$('.view.active')||$('#home'); if(current.id==='home'){showView('home');return;} current.classList.remove('active'); current.style.display='block'; current.classList.add('page-leave'); const home=$('#home'); home.style.display='block'; home.classList.add('active','page-enter'); vibe(16); setTimeout(()=>{current.classList.remove('page-leave'); current.style.display='none'; home.classList.remove('page-enter'); showView('home');},560)}
-
+function returnToBookHome(){
+  showView('home');
+  routeHistory=[];
+  vibe(12);
+}
 
 const MEAL_SLOTS=[['breakfast','Завтрак'],['lunch','Обед'],['snack','Перекус'],['dinner','Ужин'],['extraSnack','Дополнительный снек']];
 let mealDraftDate=null, mealDraft=null, mealDayEditMode=true, mealDraftDirty=false;
@@ -1647,16 +1579,22 @@ function currentMealMonthDate(){
   const d=new Date(); state.mealMonth=monthKeyFromDate(d); return new Date(d.getFullYear(),d.getMonth(),1);
 }
 function setMealMonthOffset(delta){const d=currentMealMonthDate(); d.setMonth(d.getMonth()+delta); state.mealMonth=monthKeyFromDate(d); saveState({sync:false}); document.body.classList.add('meal-calendar-switching'); if(window.__mealCalendarRaf) cancelAnimationFrame(window.__mealCalendarRaf); window.__mealCalendarRaf=requestAnimationFrame(()=>{renderMealCalendar(); loadMealMonth(state.mealMonth).finally(()=>requestAnimationFrame(()=>document.body.classList.remove('meal-calendar-switching')));});}
-function openMealCalendar(dateKey=null){
+function openMealCalendar(dateKey=null,{shopping=false}={}){
   ensureMealPlan();
-  const targetKey=validDateKey(dateKey)?dateKey:localDateKey(new Date());
+  let targetKey=validDateKey(dateKey)?dateKey:localDateKey(new Date());
+  if(shopping&&validDateKey(state.shoppingWeekStart)&&localDateKey(startOfMealWeek(targetKey))!==state.shoppingWeekStart){
+    targetKey=state.shoppingWeekStart;
+  }
   state.selectedMealDate=targetKey;
   state.mealMonth=monthKeyFromDayKey(targetKey)||monthKeyFromDate(new Date());
   state.shoppingWeekStart=localDateKey(startOfMealWeek(targetKey));
   saveState({sync:false});
   showView('mealview');
   loadMealMonth(state.mealMonth).then(()=>{
-    if(state.route==='mealview'&&state.selectedMealDate===targetKey&&state.mealMonth===monthKeyFromDayKey(targetKey)) openMealDay(targetKey,{scroll:!!dateKey});
+    if(state.route!=='mealview'||state.selectedMealDate!==targetKey||state.mealMonth!==monthKeyFromDayKey(targetKey)) return;
+    openMealDay(targetKey,{scroll:!!dateKey&&!shopping});
+    if(shopping) revealShopping();
+
   });
   vibe(12);
 }
@@ -1980,6 +1918,7 @@ function renderMealDayEditor(){
   updateMealDayModeUi();
 }
 function openMealDay(dateKey,{scroll=true}={}){
+  if(state.route==='mealview') updateBookNav('mealview');
   if(mealDraftDirty&&mealDraftDate===dateKey){renderShoppingList();return;}
   if(mealDraftDirty&&mealDraftDate) persistMealDraft({render:false,status:false});
   ensureMealPlan();
@@ -2563,6 +2502,7 @@ function openTopAuth(mode='login'){
     return;
   }
   const isRegister=mode==='register';
+  $('#topRegisterBtn').textContent=isRegister?'Уже есть аккаунт? Войти':'Регистрация';
   if(title) title.textContent=isRegister?'Регистрация':'Вход';
   if(nick){nick.hidden=!isRegister; if(!isRegister) nick.value='';}
   if(email) email.placeholder='Email';
@@ -3847,7 +3787,7 @@ function scrollToMyRecipeListStart(){
   requestAnimationFrame(()=>{
     const target=$('#myRecipesList') || $('#myEmpty');
     if(!target) return;
-    const topbar=$('.topbar');
+    const topbar=$('.book-header');
     const offset=(topbar?.offsetHeight||0)+14;
     const y=Math.max(0,target.getBoundingClientRect().top+window.pageYOffset-offset);
     window.scrollTo({top:y,behavior:'smooth'});
@@ -4457,7 +4397,7 @@ let pageSwipe=emptyPageSwipe();
 function pageSwipeMatchesPointer(event){
   return pageSwipe.pointerId===null || event?.pointerId===pageSwipe.pointerId;
 }
-function swipeBackBlockedTarget(target){return !!(target?.closest?.('#mealPickerModal,.dialog,.auth-popover,input,textarea,select,[contenteditable="true"],.cuisine-carousel-shell,#countryGrid.cuisine-carousel,#mealCalendarPanel,#mealCalendarGrid,.meal-picker-dialog'))}
+function swipeBackBlockedTarget(target){return !!(target?.closest?.('#mealPickerModal,.dialog,.auth-popover,input,textarea,select,[contenteditable="true"],#cuisineCarouselShell,.book-nav,#mealCalendarPanel,#mealCalendarGrid,.meal-picker-dialog'))}
 function canSwipeBack(){return state.route!=='home' || $('#modal')?.classList.contains('open') || ($('#mealPickerModal') && !$('#mealPickerModal').hidden);}
 function currentSwipeView(){return $('#'+(state.route||'home')) || $('.view.active');}
 function resetPageSwipeView(view,{returning=false}={}){
@@ -4558,7 +4498,7 @@ window.addEventListener?.('unhandledrejection',event=>{
 });
 
 bindClick('topLoginBtn',()=>openTopAuth('login'));
-bindClick('topRegisterBtn',()=>openTopAuth('register'));
+bindClick('topRegisterBtn',()=>openTopAuth($('#topAuthPanel').dataset.mode==='register'?'login':'register'));
 bindClick('topLogoutBtn',cloudSignOut);
 bindClick('topAuthClose',closeTopAuth);
 bindClick('topPanelSignIn',topCloudSignIn);
@@ -4578,17 +4518,51 @@ bindClick('cloudSignIn',cloudSignIn);
 bindClick('cloudSignUp',cloudSignUp);
 bindClick('cloudSignOut',cloudSignOut);
 bindClick('themeBtn',()=>{const b=$('#themeBtn'); if(!b) return; b.classList.remove('tapped','theme-morph'); void b.offsetWidth; b.classList.add('tapped','theme-morph'); state.theme=state.theme==='dark'?'light':'dark'; saveState(); setTheme(); vibe([12,24,12]); setTimeout(()=>b.classList.remove('tapped'),180); setTimeout(()=>b.classList.remove('theme-morph'),460);});
-bindClick('homeBrand',()=>{if(state.route!=='home') goHomeWithFlip();});
-bindClick('backBtn',goHomeWithFlip);
-bindClick('myBackBtn',goHomeWithFlip);
-bindClick('mealBackBtn',goHomeWithFlip);
+function updateBookNav(page){
+  $('#navMore').setAttribute('aria-expanded','false');
+  for(const button of $$('.book-nav [data-page]')){
+    if(button.dataset.page===page) button.setAttribute('aria-current','page');
+    else button.removeAttribute('aria-current');
+  }
+}
+function revealShopping(){
+  updateBookNav('shopping');
+  $('#shoppingPanel').scrollIntoView({block:'start',behavior:'instant'});
+}
+bindClick('homeBrand',returnToBookHome);
+bindClick('navHome',returnToBookHome);
+bindClick('navShopping',()=>{
+  if(state.route!=='mealview') return openMealCalendar(state.selectedMealDate,{shopping:true});
+  if(mealDraftDirty) persistMealDraft();
+  revealShopping();
+});
+bindClick('navMore',()=>{
+  const more=$('#navMore');
+  more.setAttribute('aria-expanded',String(more.getAttribute('aria-expanded')!=='true'));
+});
+document.addEventListener('click',event=>{
+  if(!event.target.closest('#navMore,#extraLinks')) $('#navMore').setAttribute('aria-expanded','false');
+});
+document.addEventListener('keydown',event=>{
+  if(event.key==='Escape'&&$('#navMore').getAttribute('aria-expanded')==='true'){
+    $('#navMore').setAttribute('aria-expanded','false');
+    $('#navMore').focus();
+  }
+});
+bindClick('backBtn',returnToBookHome);
+bindClick('myBackBtn',returnToBookHome);
+bindClick('mealBackBtn',returnToBookHome);
 bindClick('clearCat',()=>{state.filterCat=null; saveState(); renderCountry(state.country);});
 bindClick('myRecipesCard',()=>{state.myCat=null; state.editingId=null; saveState(); showMyLibrary(false); showView('myview'); vibe(12);});
-bindClick('homeMealCalendarCard',()=>openMealCalendar());
+bindClick('homeMealCalendarCard',()=>{
+  if(state.route!=='mealview') return openMealCalendar();
+  updateBookNav('mealview');
+  window.scrollTo({top:0,behavior:'instant'});
+});
 bindClick('likedRecipesCard',openLikedView);
 bindClick('encyclopediaCard',openEncyclopediaView);
-bindClick('likedBackBtn',goHomeWithFlip);
-bindClick('encyclopediaBackBtn',goHomeWithFlip);
+bindClick('likedBackBtn',returnToBookHome);
+bindClick('encyclopediaBackBtn',returnToBookHome);
 bindClick('createMyRecipe',()=>openMyEditor(state.myCat));
 bindClick('closeMyEditor',showMyLibrary);
 
@@ -4615,14 +4589,10 @@ document.addEventListener('click',e=>{const panel=$('#topAuthPanel'), wrap=$('#t
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){closeTopAuth(); closeModalInstant(); closeMealDishPicker();}});
 initializeNavigationIcons();
 function boot(){
-  const brand=$('#brandMark');
-  if(brand && !brand.querySelector('.brand-app-icon')) brand.innerHTML='<img class="brand-app-icon" src="./assets/icons/icon-192.png" alt="" loading="eager" decoding="async">';
+
   clearLegacyReferenceCaches();
   initCloudAuth();
-  setHomeActionIcon('myRecipesIcon','my-recipes','Мои рецепты');
-  setHomeActionIcon('mealCalendarIcon','menu-week','Меню на неделю');
-  setHomeActionIcon('likedRecipesIcon','liked','Мне нравится');
-  setHomeActionIcon('encyclopediaIcon','encyclopedia','Энциклопедия');
+
   ensureMealPlan();
   fillMyCategory();
   bindPantryFinder();
