@@ -1087,6 +1087,7 @@ function catalogNutritionFromIngredients(recipe){
 }
 function nutritionOf(r){
   if(r.nutrition) return r.nutrition;
+  if(r.source==='custom'&&!r.ingredientNutrition?.length) return {kcal:0,protein:0,fat:0,carbs:0};
   const calculated=catalogNutritionFromIngredients(r);
   if(calculated){r.nutrition=calculated;return calculated;}
   const defaults={"Завтраки":{kcal:290,protein:13,fat:12,carbs:31},"Закуски":{kcal:220,protein:8,fat:10,carbs:24},"Салаты":{kcal:180,protein:6,fat:10,carbs:16},"Супы":{kcal:210,protein:11,fat:7,carbs:24},"Горячие блюда":{kcal:430,protein:24,fat:17,carbs:39},"Выпечка":{kcal:340,protein:8,fat:12,carbs:48},"Десерты":{kcal:360,protein:6,fat:15,carbs:49},"Фрукты":{kcal:70,protein:1,fat:.3,carbs:17},"Морепродукты":{kcal:280,protein:25,fat:11,carbs:13},"Гарниры":{kcal:250,protein:5,fat:6,carbs:42},"Соусы":{kcal:95,protein:2,fat:7,carbs:6}};
@@ -2025,6 +2026,13 @@ function parseIngredientAmount(line){
   const normalized=source.replace(/½/g,'1/2').replace(/¼/g,'1/4').replace(/¾/g,'3/4');
   const divided=normalized.match(/^(.*?)(?:\s*[—–]\s*|\s+-\s+)(.+)$/);
   const amountText=divided?.[2]||normalized;
+  // Net weight after a package count is the mass, not a second serving count.
+  const pack=amountText.match(/^(\d+)\s*(?:упаков(?:ка|ки|ок)|банк(?:а|и|ок)|банок|пач(?:ка|ки|ек))\s*[,:(]?\s*(?:(?:по|весом|массой|×|x)\s*)?(\d+(?:[.,]\d+)?)\s*(кг|г|мл)(?![а-яё])/i);
+  if(divided&&pack){
+    const name=cleanShoppingProductName(divided[1]);
+    const amount=Number(pack[1])*ingredientNumber(pack[2])*(pack[3].toLowerCase()==='кг'?1000:1);
+    return {name,amount,unit:pack[3].toLowerCase()==='мл'?'milliliter':'g',explicit:true};
+  }
   const multipliedWeight=amountText.match(/(\d+(?:[.,]\d+)?(?:\s*\/\s*\d+)?)\s*(?:шт\.?|штук(?:а|и)?|куск(?:а|ов)?|ломтик(?:а|ов)?|медальон(?:а|ов)?|филе)\s*(?:по|[×x*])\s*(\d+(?:[.,]\d+)?)\s*г(?:р|рамм(?:а|ов)?)?(?![а-яё])/i);
   if(multipliedWeight){
     const count=ingredientNumber(multipliedWeight[1]),each=ingredientNumber(multipliedWeight[2]);
@@ -3569,13 +3577,32 @@ function renderMyCategoryTiles(){
     vibe(10);
   });
 }
+function nutritionWarnings(recipe){
+  const products=recipe.ingredientNutrition||[];
+  if(recipe.nutritionMode==='manual'||(!products.length&&recipe.nutrition100&&recipe.weight>0)) return [];
+  const missing=new Set();
+  for(const p of products){
+    if(!(p.weight>0)||(!productNutritionScore(p)&&!/^(вода|соль|питьевая вода)$/i.test(p.name))) missing.add(p.name);
+  }
+  for(const line of recipeIngredientLines(recipe)){
+    const item=parseIngredientAmount(line);
+    if(!(item.amount>0)&&!/^соль(?:\s|$)/i.test(item.name)&&!/по желанию/i.test(line)) missing.add(item.name);
+    if(/бан[коч].*г.*(?:слить|слива|жидкост)/iu.test(line)) missing.add('масса после слива жидкости');
+  }
+  return [...missing];
+}
+function nutritionWarningHtml(recipe){
+  const missing=nutritionWarnings(recipe);
+  return missing.length?'<div class="nnote">КБЖУ неполные. Проверьте вес или пищевую ценность продуктов — '+missing.map(esc).join(', ')+'.</div>':'';
+}
 function myRecipeCard(r){
   const n=r.nutrition100;
   const productCount=(r.ingredientNutrition||[]).length;
   const kbju=n?`<div class="mini-kbju compact-kbju"><span><b>${fmt(n.kcal)}</b><em>ккал / 100 г</em></span><span><b>${fmt(n.protein)} г</b><em>Б</em></span><span><b>${fmt(n.fat)} г</b><em>Ж</em></span><span><b>${fmt(n.carbs)} г</b><em>У</em></span></div>`:'';
+  const partial=nutritionWarnings(r).length?'КБЖУ неполные':'';
   const weightLabel=r.weight?`${r.weightEstimated?'≈ ':''}${fmt(r.weight)} г готового`:'';
   const estimateLabel=!r.weightEstimated&&r.estimatedWeight&&Math.abs(r.estimatedWeight-(Number(r.weight)||0))>Math.max(10,(Number(r.weight)||0)*.05)?`<span>ориентир ≈ ${fmt(r.estimatedWeight)} г</span>`:'';
-  return `<article class="my-item my-item-compact"><div class="my-item-top"><div class="my-item-main"><h4>${esc(r.title)}</h4><div class="mini-meta"><span>${esc(r.time||'—')}</span><span>${r.servings||1} порц.</span>${weightLabel?`<span>${weightLabel}</span>`:''}${estimateLabel}${productCount?`<span>${productCount} прод.</span>`:''}</div>${kbju}</div><div class="row-actions compact-actions"><button class="btn" data-open-custom="${r.id}">Открыть</button><button class="btn ghost" data-edit-custom="${r.id}">Изменить</button><button class="btn ghost danger-btn" data-del-custom="${r.id}">Удалить</button></div></div></article>`;
+  return `<article class="my-item my-item-compact"><div class="my-item-top"><div class="my-item-main"><h4>${esc(r.title)}</h4><div class="mini-meta"><span>${esc(r.time||'—')}</span><span>${r.servings||1} порц.</span>${weightLabel?`<span>${weightLabel}</span>`:''}${estimateLabel}${partial?'<span>КБЖУ неполные</span>':''}${productCount?`<span>${productCount} прод.</span>`:''}</div>${kbju}</div><div class="row-actions compact-actions"><button class="btn" data-open-custom="${r.id}">Открыть</button><button class="btn ghost" data-edit-custom="${r.id}">Изменить</button><button class="btn ghost danger-btn" data-del-custom="${r.id}">Удалить</button></div></div></article>`;
 }
 function renderMyRecipes(){
   const box=$('#myRecipesList'), empty=$('#myEmpty');
@@ -3634,11 +3661,12 @@ function saveCustomRecipe(){
   if(!steps.length){alert('Добавьте шаги приготовления. Каждый шаг — с новой строки.'); return;}
   if(calc.requiresWeight){alert('Укажите вес готового блюда, чтобы рассчитать КБЖУ на 100 г и на порцию.'); $('#myWeight')?.focus(); return;}
   if(!Array.isArray(myRecipes)) myRecipes=[];
-  const fallback=nutritionOf({category,title});
+  const fallback={kcal:0,protein:0,fat:0,carbs:0};
   const nowIso=new Date().toISOString();
   const editingId=state.editingId||null;
   const oldRecipe=editingId?myRecipes.find(x=>x.id===editingId):null;
   const rec={
+    ...oldRecipe,
     id:editingId||('my-'+Date.now()),
     createdAt:oldRecipe?.createdAt||nowIso,
     updatedAt:nowIso,
@@ -3652,7 +3680,7 @@ function saveCustomRecipe(){
     extraIngredients:ingredients,
     steps,
     tips:($('#myTips')?.value||'').trim(),
-    healthy:false,
+    healthy:oldRecipe?.healthy??false,
     source:'custom',
     nutritionMode:calc.source,
     weight:calc.weight||0,
@@ -3692,7 +3720,7 @@ function scaledIngredientText(line,mult){
   if(!mult || Math.abs(mult-1)<.0001) return line;
   const re=/(\d+\s*\/\s*\d+|\d+(?:[,.]\d+)?)(\s*[–-]\s*(\d+(?:[,.]\d+)?))?/g;
   return String(line).replace(re,(match,a,range,b,offset,source)=>{
-    if(/^\s*(?:%|°)/.test(source.slice(offset+match.length))||/(?:по|×|x)\s*$/i.test(source.slice(0,offset))) return match;
+    if(/^\s*(?:%|°)/.test(source.slice(offset+match.length))||/(?:упаковка|пачка|банка|упаковки|пачки|банки)\s*$/i.test(source.slice(0,offset))||/(?:по|×|x)\s*$/i.test(source.slice(0,offset))) return match;
     const divider=source.indexOf('—');
     if(divider>=0&&offset<divider) return match;
     const first=qtyNumber(a);
@@ -4003,12 +4031,8 @@ async function openRecipe(id,source='base',recipeOverride=null,{skipCloud=false,
   const historyHtml=r.historyNote?`<div class="tip recipe-history"><strong>История и традиция:</strong> ${esc(r.historyNote)}</div>`:'';
   const recipeSources=Array.isArray(r.recipeSources)?r.recipeSources.filter(source=>source&&source.url&&source.label):[];
   const sourcesHtml=recipeSources.length?`<div class="recipe-sources"><strong>Источники проверки</strong><div>${recipeSources.map(source=>`<a href="${esc(source.url)}" target="_blank" rel="noopener noreferrer">${esc(source.label)}</a>`).join('')}</div></div>`:'';
-  const incomplete=nutritionProducts.filter(p=>!(p.weight>0)||(!productNutritionScore(p)&&!/^(вода|соль|питьевая вода)$/i.test(p.name)));
-  for(const line of recipeIngredientLines(r)){
-    if(/—\s*(?:количество не записано|масса неизвестна|без замера)/iu.test(line)) incomplete.push({name:parseIngredientAmount(line).name});
-  }
-  const missingNote=incomplete.length?'<div class="nnote">КБЖУ неполные. Проверьте вес или пищевую ценность продуктов — '+incomplete.map(p=>esc(p.name)).join(', ')+'.</div>':'';
-  const cookedWeightNote=r.nutrition100?`<div class="nnote">Расчёт из КБЖУ на 100 г и ${r.weightEstimated?'оценочного':'взвешенного'} веса готового блюда ${r.weightEstimated?'≈ ':''}${r.weight||0} г.${!r.weightEstimated&&r.estimatedWeight&&Math.abs(Number(r.estimatedWeight)-Number(r.weight||0))>Math.max(10,Number(r.weight||0)*.05)?` Расчётный ориентир по продуктам ≈ ${fmt(r.estimatedWeight)} г.`:''}</div>`:'';
+  const missingNote=normalizedSource==='custom'?'<div id="nutritionWarning">'+nutritionWarningHtml(r)+'</div>':'';
+  const cookedWeightNote=r.nutrition100?`<div class="nnote">Расчёт из КБЖУ на 100 г и ${r.weightEstimated?'оценочного':'указанного'} веса готового блюда ${r.weightEstimated?'≈ ':''}${r.weight||0} г.${!r.weightEstimated&&r.estimatedWeight&&Math.abs(Number(r.estimatedWeight)-Number(r.weight||0))>Math.max(10,Number(r.weight||0)*.05)?` Расчётный ориентир по продуктам ≈ ${fmt(r.estimatedWeight)} г.`:''}</div>`:'';
   $('#modalBody').innerHTML=`<div class="recipe-cols"><aside class="panel"><h3>Порции</h3><div class="portion-box"><div class="portion-label">Калькулятор</div><div class="stepper"><button id="portionMinus">−</button><input id="portionInput" type="number" min="1" step="1" value="${baseServings}"><button id="portionPlus">+</button></div><div class="portion-label">База: ${baseServings}</div></div>${timingHtml}<h3>Ингредиенты</h3><ul class="ingredients" id="ingredientsList">${ingredients(r.ingredients,1)}</ul>${fodmapLegendHtml()}<div class="nnote" id="ingredientsNote">Граммовки и количества показаны для ${baseServings} ${plural(baseServings,['порции','порций','порций'])}.</div><div id="nutritionBox">${nutritionHtml(nut,baseServings)}</div><div id="productNutritionBreakdown">${nutritionProducts.length?productNutritionDetailsHtml(nutritionProducts,{servings:baseServings}):''}</div>${missingNote}${cookedWeightNote}</aside><section class="panel"><h3>Приготовление</h3>${historyHtml}<div class="progress" id="progressText">Отмечено 0 из ${(r.steps||[]).length}</div><div class="steps">${stepsHtml}</div>${r.tips?`<div class="tip"><strong>Заметка:</strong> ${esc(r.tips)}</div>`:''}${sourcesHtml}<div class="swipe-close">Потяните верхнюю ручку вниз, чтобы закрыть</div></section></div>${normalizedSource==='base'?recipeVersionActionsHtml(canonicalId):''}`;
   function rerender(){
     const raw=Number($('#portionInput').value); const s=Number.isFinite(raw)&&raw>0?raw:baseServings;
@@ -4039,6 +4063,8 @@ async function openRecipe(id,source='base',recipeOverride=null,{skipCloud=false,
         recipeDetailCache.set(canonicalId,r);
         invalidateCatalogRecipeCache();
       }
+      const note=$('#nutritionWarning');
+      if(note) note.innerHTML=nutritionWarningHtml(r);
       nut=r.nutrition||nutritionOf(r);
       nutritionProducts=Array.isArray(r.ingredientNutrition)?r.ingredientNutrition:[];
       if(normalizedSource==='custom'){

@@ -40,8 +40,10 @@ const ingredients=['молоко — 100 мл','куриное яйцо — 1 ш
 const first=check(ingredients);
 const second=reconcileCustomRecipeNutrition(JSON.parse(JSON.stringify(first)));
 const label=reconcileCustomRecipeNutrition({ingredients:['молоко — 100 мл'],weight:102,servings:2,ingredientNutrition:[{name:'молоко',amount:100,unit:'milliliter',nutritionAuto:false,kcal:70,protein:3.1,fat:4,carbs:5}]});
-return {first,second,label,rice:[check(['рис белый варёный — 100 г']).weight,check(['рис белый сухой — 100 г']).weight],cream:check(['сливки 10% — 100 мл']).nutritionTotal,scaled:scaledIngredientText('булочка — 3 шт. по 60 г',2)}
+return {first,second,label,packageGrams:parseIngredientAmount('сыр — 1 упаковка 180 г').amount,jarGrams:parseIngredientAmount('фасоль — 2 банки по 250 г').amount,rice:[check(['рис белый варёный — 100 г']).weight,check(['рис белый сухой — 100 г']).weight],cream:check(['сливки 10% — 100 мл']).nutritionTotal,scaled:scaledIngredientText('булочка — 3 шт. по 60 г',2)}
 })
+assert.equal(results.packageGrams,180)
+assert.equal(results.jarGrams,500)
 assert.equal(results.first.ingredientWeight,153)
 assert.deepEqual(results.first.nutritionTotal,results.second.nutritionTotal)
 assert.equal(results.label.weight,102)
