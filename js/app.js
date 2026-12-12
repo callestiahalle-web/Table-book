@@ -1214,6 +1214,62 @@ function chapterArt(name){
   }
   return '<span class="chapter-art chapter-book" aria-hidden="true"></span>';
 }
+// Recipe IDs, in painting order. Never index a sheet by the visible category order:
+// some countries have no baking, seafood or sauce section.
+const regionalSheets=new Map([
+  ['Кавказская',['caucasus-50','caucasus-06','caucasus-28','caucasus-11','caucasus-04','sv-caucasus-lamb-adjika','caucasus-05','caucasus-01','caucasus-34']],
+  ['Китай',['cn-congee-egg','cn-spring-rolls','cn-smashed-cucumber','cn-extra-04','cn-mapo-tofu','sv-china-char-siu','cn-garlic-bokchoy','cn-baozi','cn-sesame-balls']],
+  ['Япония',['jp-tamagoyaki','jp-sushi-rolls','jp-sunomono','jp-ramen','jp-tempura','sv-japan-salmon-miso','jp-gohan','tb-more-jp-melonpan','tb-more-jp-mochi-matcha']],
+  ['Корея',['kr-gyeran-bap','kr-tteokbokki','kr-oi-muchim','kr-kimchi-jjigae','kr-bibimbap','sv-korea-galbi','kr-sigeumchi-namul','tb-more-kr-bungeoppang']],
+  ['Таиланд',['th-khai-jiao','th-fresh-rolls','th-som-tam','th-tom-yum','th-pad-thai','sv-thailand-chicken-satay','th-jasmine-rice','tb-more-th-roti','th-mango-sticky-rice']],
+  ['Россия',['ru-syrniki','ru-snack-salmon-blini','ru-herring-salad','ru-borscht','ru-pelmeni','sv-russia-pork-tenderloin-mustard','ru-grechka','ru-pirozhki','ru-medovik']],
+  ['Средиземноморская',['med-shakshuka','it-bruschetta','it-caprese','it-minestrone','it-carbonara','sv-mediterranean-lemon-chicken','med-ratatouille','it-margherita','it-tiramisu']]
+]);
+const regionalArt=new Map();
+function registerArt(country,sheet,ids){
+  const entries=regionalArt.get(country)||new Map();
+  ids.forEach((id,index)=>{
+    const recipe=baseRecipeIndex.get(id);
+    if(recipe&&recipe.country===country) entries.set(recipe.category,{sheet,index,id});
+  });
+  regionalArt.set(country,entries);
+}
+for(const [country,ids] of regionalSheets){
+  registerArt(country,cuisineArt.get(country)[0],ids);
+}
+registerArt('Кавказская','extra',['caucasus-32','caucasus-40']);
+registerArt('Китай','extra',[null,null,'cn-extra-13']);
+// The fruit categories start empty. Show fresh fruit without linking a recipe.
+for(const [country,sheet,index] of [
+  ['Кавказская','fruits',0],['Китай','fruits',1],['Япония','fruits',2],
+  ['Таиланд','fruits',3],['Корея','korean',8],['Средиземноморская','extra',3]
+]) regionalArt.get(country).set('Фрукты',{sheet,index});
+
+// Hand-painted sheets may drift from the 216px grid. Override the frame
+// with its centre and optional side length, in source pixels.
+const paintingFrames={
+  caucasus:[[122,122],[321,123,196],[526,123,204],[117,323,200],[319,323,204],[526,323,210],[112,532,204],[314,532,208],[527,532]],
+  russia:[[121,132],[326,132],[531,132],[120,337],[327,337,204],[528,337,202],[120,528],[325,528],[532,528]],
+  mediterranean:[[122,128],[321,128,188],[526,128],[118,325],[318,325],[522,325],[113,523],[320,523],[531,523]],
+  extra:[[120,115,246],[329,117,146],[117,319,240],[336,319,176]]
+};
+function regionalChapterArt(country,category,button){
+  const item=regionalArt.get(country)?.get(category);
+  if(!item) return chapterArt(category);
+  const {sheet,index,id}=item;
+  const cols=sheet==='fruits'||sheet==='extra'?2:3;
+  const [cx,cy,side=216]=paintingFrames[sheet]?.[index]||[(index%cols+.5)*216,(Math.floor(index/cols)+.5)*216];
+  const width=cols*216;
+  const x=(cx-side/2)*100/(width-side);
+  const y=(cy-side/2)*100/(width-side);
+  const recipe=id?baseRecipeIndex.get(id):null;
+  if(recipe){
+    button.title=recipe.title;
+    button.setAttribute('aria-description',`На иллюстрации — ${recipe.title}`);
+  }
+  return `<span class="chapter-art cuisine-${sheet}" style="--x:${x}%;--y:${y}%;--size:${width*100/side}%" aria-hidden="true"></span>`;
+}
+
 function renderCategoryTiles(country){
   const list=catalogRecipesForCountry(country);
   const choice=$('#categoryChoice');
@@ -1225,7 +1281,7 @@ function renderCategoryTiles(country){
     a.type='button';
     a.className='cat-tile'+(selected?' active':'');
     a.setAttribute('aria-pressed',String(selected));
-    a.innerHTML=`${chapterArt(cat)}<div><strong>${esc(cat)}</strong><span>${count} ${plural(count,['блюдо','блюда','блюд'])}</span></div>`;
+    a.innerHTML=`${regionalChapterArt(country,cat,a)}<div><strong>${esc(cat)}</strong><span>${count} ${plural(count,['блюдо','блюда','блюд'])}</span></div>`;
     a.onclick=()=>{
       vibe(10);
       const anchorTop=choice.getBoundingClientRect().top;

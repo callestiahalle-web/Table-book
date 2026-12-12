@@ -16,11 +16,32 @@ await page.evaluate(()=>document.fonts.ready)
 const countries=await page.locator('#countryGrid button').evaluateAll(bs=>bs.map(b=>b.dataset.country))
 assert.equal(countries.length,7)
 for(const dark of [false,true]){
+ const seen=new Set()
  if(dark)await page.click('#themeBtn')
  for(const country of countries){
   await page.evaluate(c=>showCountry(c),country)
   await page.waitForSelector('#categoryChoice button')
   assert.equal(await page.locator('#categoryChoice [aria-pressed=true]').count(),0)
+  const illustrations=await page.locator('#categoryChoice button').evaluateAll(async tiles=>{
+    const recipes=catalogRecipesForCountry(state.country)
+    return Promise.all(tiles.map(async btn=>{
+      const cat=btn.querySelector('strong').textContent
+      const pictures=btn.querySelectorAll('.chapter-art')
+      if(pictures.length!==1)throw Error('Illustration count for '+cat)
+      const css=getComputedStyle(pictures[0])
+      const img=new Image()
+      img.src=css.backgroundImage.slice(5,-2)
+      await img.decode()
+      const matches=recipes.filter(r=>r.category===cat)
+      if(matches.length&&!matches.some(r=>r.title===btn.title))throw Error('Dish mismatch for '+state.country+' '+cat)
+      if(!matches.length&&btn.title)throw Error('Recipe shown for empty '+cat)
+      return img.src+' '+css.backgroundPosition
+    }))
+  })
+  for(const key of illustrations){
+    assert(!seen.has(key),'Repeated category illustration '+key)
+    seen.add(key)
+  }
   for(const width of [320,390,540,768,961,1080,1366]){
    await page.setViewportSize({width,height:850})
    const check=await page.evaluate(()=>{

@@ -183,8 +183,17 @@ body .category-choice .cat-tile:focus-visible{outline-offset:-4px!important}
 body .chapter-art{
  display:block!important;width:clamp(76px,6.6vw,94px)!important;
  aspect-ratio:1;height:auto!important;flex:none;pointer-events:none;
- background:var(--sheet) var(--x,0%) var(--y,0%) / 200% 200% no-repeat!important;
+ background:var(--sheet) var(--x,0%) var(--y,0%) / var(--size,200%) var(--size,200%) no-repeat!important;
 }
+.cuisine-japanese{--sheet:url("../assets/winter/chapters-japanese.webp")}
+.cuisine-korean{--sheet:url("../assets/winter/chapters-korean.webp")}
+.cuisine-thai{--sheet:url("../assets/winter/chapters-thai.webp")}
+.cuisine-russia{--sheet:url("../assets/winter/chapters-russia.webp")}
+.cuisine-mediterranean{--sheet:url("../assets/winter/chapters-mediterranean.webp")}
+.cuisine-chinese{--sheet:url("../assets/winter/chapters-chinese.webp")}
+.cuisine-caucasus{--sheet:url("../assets/winter/chapters-caucasus.webp")}
+.cuisine-extra{--sheet:url("../assets/winter/chapters-extra.webp")}
+.cuisine-fruits{--sheet:url("../assets/winter/chapters-fruits.webp")}
 .sheet-1{--sheet:url("../assets/winter/chapters-1.webp")}
 .sheet-2{--sheet:url("../assets/winter/chapters-2.webp")}
 .sheet-3{--sheet:url("../assets/winter/chapters-3.webp")}
@@ -193,6 +202,8 @@ body .chapter-art{
 body .chapter-book{background:url("../assets/winter/book-small.webp") center/contain no-repeat!important}
 body.dark .chapter-book{background-image:url("../assets/winter/nightbook-small.webp")!important}
 body.dark .chapter-art{filter:brightness(.87) saturate(.91)}
+body .chapter-art:is(.cuisine-thai,.cuisine-mediterranean){filter:url(#clear-paper)}
+body.dark .chapter-art:is(.cuisine-thai,.cuisine-mediterranean){filter:url(#clear-paper) brightness(.87) saturate(.91)}
 body .meal-type-card .chapter-art{width:53px!important}
 @media(min-width:761px) and (max-width:1079px){
  body .category-choice:has(>.cat-tile:nth-child(11)){--columns:4}
