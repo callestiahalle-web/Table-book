@@ -10,6 +10,7 @@ const recipes=(sandbox.window.TABLE_BOOK_RECIPES||[]).map(recipe=>Object.assign(
 vm.runInContext(fs.readFileSync(path.join(root,'js','food-reference.js'),'utf8'),sandbox,{filename:'food-reference.js'});
 vm.runInContext(fs.readFileSync(path.join(root,'js','product-portions.js'),'utf8'),sandbox,{filename:'product-portions.js'});
 vm.runInContext(fs.readFileSync(path.join(root,'js','chef-food-reference.js'),'utf8'),sandbox,{filename:'chef-food-reference.js'});
+vm.runInContext(fs.readFileSync(path.join(root,'js','nutrition-additions.js'),'utf8'),sandbox,{filename:'nutrition-additions.js'});
 
 const normalize=value=>String(value||'').normalize('NFKC').toLocaleLowerCase('ru-RU').replace(/ё/g,'е').replace(/[«»"'`]/g,'').replace(/[^\p{L}\p{N}]+/gu,' ').replace(/\s+/g,' ').trim();
 const timePattern=/\b\d+(?:[–—-]\d+)?\s*(?:секунд(?:у|ы)?|сек\.?|минут(?:у|ы)?|мин\.?|час(?:а|ов)?|ч\.)(?=\s|[.,;:]|$)|\b\d+\s*°c\b/iu;

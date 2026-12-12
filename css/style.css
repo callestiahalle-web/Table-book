@@ -6804,3 +6804,20 @@ body.dark::before{
     transform:none !important;
   }
 }
+
+/* Horizontal pointer drag, vertical page scroll and pinch zoom. */
+#countryGrid.cuisine-carousel,
+#countryGrid.cuisine-carousel .country-slide {
+  touch-action: pan-y pinch-zoom !important;
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+}
+#countryGrid.cuisine-carousel {position:relative;}
+#countryGrid.cuisine-carousel img { -webkit-user-drag: none; }
+#countryGrid.cuisine-carousel.is-dragging {
+  scroll-snap-type: none !important;
+  scroll-behavior: auto !important;
+}
+#countryGrid.cuisine-carousel.is-dragging,
+#countryGrid.cuisine-carousel.is-dragging * { cursor: grabbing !important; }

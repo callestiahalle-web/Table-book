@@ -5,7 +5,7 @@ const context={window:{}};
 vm.createContext(context);
 for(const file of ['food-reference.js']) vm.runInContext(fs.readFileSync(new URL(`../js/${file}`,import.meta.url),'utf8'),context,{filename:file});
 const baseRows=[...context.window.TABLE_BOOK_FOOD_NUTRITION_FALLBACK];
-for(const file of ['product-portions.js','chef-food-reference.js']) vm.runInContext(fs.readFileSync(new URL(`../js/${file}`,import.meta.url),'utf8'),context,{filename:file});
+for(const file of ['product-portions.js','chef-food-reference.js','nutrition-additions.js']) vm.runInContext(fs.readFileSync(new URL(`../js/${file}`,import.meta.url),'utf8'),context,{filename:file});
 
 const rows=context.window.TABLE_BOOK_FOOD_NUTRITION_FALLBACK;
 const portionRows=context.window.TABLE_BOOK_PRODUCT_PORTION_FALLBACK;
@@ -73,6 +73,11 @@ for(const [name,expected] of Object.entries(required)){
 }
 
 const requiredAliases={
+  'сливки безлактозные 10%':'сливки 10%',
+  'копченая грудинка':'копчёная грудинка',
+  'готовый рис':'рис белый варёный',
+  'лапша яичная':'яичная лапша сухая',
+  'протёртые томаты':'пассата',
   'перец красный болгарский':'болгарский перец',
   'перец болгарский красный':'болгарский перец',
   'красный болгарский перец':'болгарский перец',

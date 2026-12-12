@@ -5,7 +5,7 @@ import vm from 'node:vm';
 const root=path.resolve(import.meta.dirname,'..');
 const sandbox={window:{}};
 vm.createContext(sandbox);
-for(const file of ['food-reference.js','product-portions.js','chef-food-reference.js']){
+for(const file of ['food-reference.js','product-portions.js','chef-food-reference.js','nutrition-additions.js']){
   vm.runInContext(fs.readFileSync(path.join(root,'js',file),'utf8'),sandbox,{filename:file});
 }
 

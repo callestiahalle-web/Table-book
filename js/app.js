@@ -229,6 +229,7 @@ const cloud=createCloudClient();
 let cloudUser=null, cloudProfile={}, cloudSaveTimer=null, cloudBusy=false, cloudSyncApplying=false, cloudAutoSyncDoneForUser=null;
 let cloudLibraryLoadedForUser=null;
 let cloudLibraryLoad=null;
+const referenceNameCache=new WeakMap(),referenceIndexes=new WeakMap();
 let productPortionWeights=normalizeProductPortionRows(window.TABLE_BOOK_PRODUCT_PORTION_FALLBACK||[]);
 let foodNutritionReference=normalizeFoodNutritionRows(window.TABLE_BOOK_FOOD_NUTRITION_FALLBACK||[]);
 let foodStorageReference=normalizeFoodStorageRows(window.TABLE_BOOK_FOOD_STORAGE_FALLBACK||[]);
@@ -1158,33 +1159,86 @@ function setupCountryCarousel(previousCountry=''){
   const g=$('#countryGrid'); if(!g) return;
   const prev=$('#cuisinePrev'), next=$('#cuisineNext');
   const cards=[...g.querySelectorAll('.country-card')];
+  // Read untransformed layout once, before writing focus classes.
+  const distances=()=>{
+    const mid=g.scrollLeft+g.clientWidth/2;
+    return cards.map(card=>card.offsetLeft+card.offsetWidth/2-mid);
+  };
+  const nearest=d=>d.reduce((best,x,i)=>Math.abs(x)<Math.abs(d[best])?i:best,0);
   const updateFocus=()=>{
-    if(!cards.length) return;
-    const viewport=g.getBoundingClientRect();
-    const mid=viewport.left+viewport.width/2;
-    let active=null;
-    cards.forEach(card=>{
-      const rect=card.getBoundingClientRect();
-      const center=rect.left+rect.width/2;
-      const distance=Math.abs(center-mid);
-      const ratio=Math.min(1,distance/(Math.max(1,rect.width)*1.35));
-      card.classList.toggle('is-near',ratio<.62);
-      if(!active || distance<active.distance) active={card,distance};
+    if(!cards.length||!g.clientWidth) return;
+    const d=distances(),active=nearest(d),radius=cards[0].offsetWidth*.837;
+    cards.forEach((card,i)=>{
+      card.classList.toggle('is-near',Math.abs(d[i])<radius);
+      card.classList.toggle('is-active',i===active);
     });
-    cards.forEach(card=>card.classList.toggle('is-active',card===active?.card));
-    if(active?.card) g.dataset.activeCountry=active.card.dataset.country||'';
+    const country=cards[active].dataset.country;
+    if(g.dataset.activeCountry!==country) g.dataset.activeCountry=country;
   };
-  const scrollByCard=dir=>{
-    const card=g.querySelector('.country-card');
-    const step=card?card.getBoundingClientRect().width+18:Math.max(260,g.clientWidth*.8);
-    g.scrollBy({left:dir*step,behavior:'smooth'});
+  const scrollByCard=(dir,origin)=>{
+    if(!cards.length) return;
+    const d=distances(),i=nearest(d);
+    let at=(origin??i)+dir;
+    if(origin!=null) at=dir>0?Math.max(i,at):dir<0?Math.min(i,at):i;
+    const delta=d[Math.max(0,Math.min(cards.length-1,at))];
+    g.scrollTo({left:g.scrollLeft+delta,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
   };
+  g._nearestCountry=()=>nearest(distances());
   g._countryCarouselUpdateFocus=updateFocus;
   g._countryCarouselScrollByCard=scrollByCard;
   if(prev) prev.onclick=()=>g._countryCarouselScrollByCard?.(-1);
   if(next) next.onclick=()=>g._countryCarouselScrollByCard?.(1);
   if(g.dataset.bound!=='1'){
     g.dataset.bound='1';
+    let drag=null,blockClick=false;
+    g.addEventListener('dragstart',e=>e.preventDefault());
+    g.addEventListener('pointerdown',e=>{
+      if(!e.isPrimary||e.button!==0||drag) return;
+      blockClick=false;
+      drag={id:e.pointerId,x:e.clientX,y:e.clientY,left:g.scrollLeft,origin:g._nearestCountry(),active:false};
+    });
+    g.addEventListener('pointermove',e=>{
+      if(!drag||drag.id!==e.pointerId) return;
+      const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
+      if(!drag.active){
+        if(Math.max(Math.abs(dx),Math.abs(dy))<6) return;
+        if(Math.abs(dy)>Math.abs(dx)){drag=null;return;}
+        drag.active=true;
+        blockClick=true;
+        g.classList.add('is-dragging');
+        try{g.setPointerCapture(e.pointerId);}catch{}
+      }
+      if(e.cancelable) e.preventDefault();
+      g.scrollLeft=drag.left-dx;
+    });
+    const finish=e=>{
+      if(!drag||e.pointerId!==drag.id) return;
+      const current=drag;
+      drag=null;
+      if(!current.active) return;
+      const dx=g.scrollLeft-current.left;
+      const direction=e.type==='pointerup'&&Math.abs(dx)>=Math.min(45,g.clientWidth*.1)?Math.sign(dx):0;
+      g.classList.remove('is-dragging');
+      g._countryCarouselScrollByCard(direction,current.origin);
+    };
+    window.addEventListener('pointerup',finish,true);
+    window.addEventListener('pointercancel',finish,true);
+    g.addEventListener('lostpointercapture',e=>{if(e.target===g) finish(e);});
+    window.addEventListener('blur',()=>{drag=null;g.classList.remove('is-dragging');});
+    g.addEventListener('click',e=>{
+      if(blockClick&&e.detail!==0){e.preventDefault();e.stopImmediatePropagation();}
+      blockClick=false;
+    },true);
+    g.addEventListener('keydown',e=>{
+      if(e.key!=='ArrowLeft'&&e.key!=='ArrowRight') return;
+      e.preventDefault();
+      const items=[...g.querySelectorAll('.country-card')];
+      const i=items.indexOf(e.target.closest('.country-card'));
+      const dir=e.key==='ArrowRight'?1:-1;
+      items[i+dir]?.focus({preventScroll:true});
+      g._countryCarouselScrollByCard(dir,i);
+    });
+
     g.addEventListener('scroll',()=>{
       if(window.__countryScrollRaf) cancelAnimationFrame(window.__countryScrollRaf);
       window.__countryScrollRaf=requestAnimationFrame(()=>g._countryCarouselUpdateFocus?.());
@@ -2910,10 +2964,45 @@ function normalizeProductPortionRows(rows){return (Array.isArray(rows)?rows:[]).
 function normalizeFoodNutritionRows(rows){return (Array.isArray(rows)?rows:[]).map(row=>({canonical_name:String(row.canonical_name||'').trim(),aliases:Array.isArray(row.aliases)?row.aliases.map(String):[],kcal:Number(row.kcal)||0,protein:Number(row.protein)||0,fat:Number(row.fat)||0,carbs:Number(row.carbs)||0,fdc_id:Number(row.fdc_id)||null,data_type:String(row.data_type||'').trim(),dataset_release:String(row.dataset_release||'').slice(0,10),source_name:String(row.source_name||'USDA FoodData Central').trim(),source_url:String(row.source_url||'https://fdc.nal.usda.gov/').trim()})).filter(row=>row.canonical_name&&row.kcal>=0&&row.protein>=0&&row.fat>=0&&row.carbs>=0);}
 function mergeFoodNutritionRows(primary,fallback=window.TABLE_BOOK_FOOD_NUTRITION_FALLBACK||[]){const merged=normalizeFoodNutritionRows(primary),known=new Set(merged.map(row=>normalizePortionName(row.canonical_name))); normalizeFoodNutritionRows(fallback).forEach(row=>{const key=normalizePortionName(row.canonical_name);if(key&&!known.has(key)){merged.push(row);known.add(key);}}); return merged;}
 function normalizeFoodStorageRows(rows){return (Array.isArray(rows)?rows:[]).map(row=>({canonical_name:String(row.canonical_name||'').trim(),aliases:Array.isArray(row.aliases)?row.aliases.map(String):[],fridge_days_min:Math.max(0,Number(row.fridge_days_min)||0),fridge_days_max:Math.max(0,Number(row.fridge_days_max)||0),note:String(row.note||'').trim(),source_name:String(row.source_name||'USDA FoodKeeper').trim(),source_url:String(row.source_url||'https://www.foodsafety.gov/keep-food-safe/foodkeeper-app').trim()})).filter(row=>row.canonical_name&&row.fridge_days_max>0);}
-function referenceNames(row){return [row?.canonical_name,...(Array.isArray(row?.aliases)?row.aliases:[])].map(normalizePortionName).filter(Boolean);}
-function referenceNameMatches(row,name,{partial=true}={}){const key=normalizePortionName(name); if(!key) return false; return referenceNames(row).some(candidate=>candidate===key || (partial && candidate.length>3 && (key.includes(candidate)||(key.length>=7&&candidate.includes(key)))));}
-function foodNutritionEntryExact(name){const key=normalizePortionName(name); return key?foodNutritionReference.find(row=>referenceNames(row).includes(key))||null:null;}
-function foodNutritionEntry(name){return foodNutritionReference.find(row=>referenceNameMatches(row,name,{partial:false}))||foodNutritionReference.find(row=>referenceNameMatches(row,name,{partial:true}))||null;}
+function referenceNames(row){
+  if(!row) return [];
+  if(!referenceNameCache.has(row)){
+    referenceNameCache.set(row,[row.canonical_name,...(row.aliases||[])].map(normalizePortionName).filter(Boolean));
+  }
+  return referenceNameCache.get(row);
+}
+function referenceIndex(rows){
+  if(referenceIndexes.has(rows)) return referenceIndexes.get(rows);
+  const exact=new Map(),partial=new Map();
+  for(const row of rows) for(const key of referenceNames(row)){
+    if(!exact.has(key)) exact.set(key,row);
+  }
+  const index={exact,partial};
+  referenceIndexes.set(rows,index);
+  return index;
+}
+function referenceNameMatches(row,name,{partial=true}={}){
+  const key=normalizePortionName(name);
+  return !!key&&referenceNames(row).some(candidate=>candidate===key||(partial&&candidate.length>3&&key.includes(candidate)));
+}
+function foodNutritionEntryExact(name){
+  return referenceIndex(foodNutritionReference).exact.get(normalizePortionName(name))||null;
+}
+function foodNutritionEntry(name){
+  const key=normalizePortionName(name);
+  if(!key) return null;
+  const {exact,partial}=referenceIndex(foodNutritionReference);
+  if(exact.has(key)) return exact.get(key);
+  if(partial.has(key)) return partial.get(key);
+  let best=null,score=3;
+  const padded=' '+key+' ';
+  for(const [alias,row] of exact){
+    if(alias.length>score&&padded.includes(' '+alias+' ')){best=row;score=alias.length;}
+  }
+  if(partial.size>=2048) partial.clear();
+  partial.set(key,best);
+  return best;
+}
 function foodStorageEntry(name){return foodStorageReference.find(row=>referenceNameMatches(row,name,{partial:false}))||foodStorageReference.find(row=>referenceNameMatches(row,name,{partial:true}))||null;}
 function productIdentityKey(name){
   const nutrition=foodNutritionEntry(name);
@@ -2925,7 +3014,7 @@ const referenceQueryLoaded={nutrition:new Set(),portions:new Set(),storage:new S
 const referenceQueryPending=new Map();
 const referenceQueryFailed={nutrition:false,portions:false,storage:false};
 const localDataScriptLoads=new Map();
-let localFoodReferenceReady=false;
+let localFoodReferenceReady=Boolean(productPortionWeights.length&&foodNutritionReference.length&&window.TABLE_BOOK_REFERENCE_EXTENDED);
 function loadLocalDataScript(src){
   if(localDataScriptLoads.has(src)) return localDataScriptLoads.get(src);
   const task=new Promise((resolve,reject)=>{
@@ -2944,7 +3033,8 @@ async function ensureLocalFoodReferences(){
   try{
     await loadLocalDataScript('./js/food-reference.js?v=20260828-nutrition-repair');
     await loadLocalDataScript('./js/product-portions.js?v=20260828-nutrition-repair');
-    await loadLocalDataScript('./js/chef-food-reference.js?v=20260827-targeted-load');
+    await loadLocalDataScript('./js/chef-food-reference.js?v=20261212-kbju1');
+    await loadLocalDataScript('./js/nutrition-additions.js?v=20261212-kbju1');
     foodNutritionReference=mergeFoodNutritionRows(foodNutritionReference,window.TABLE_BOOK_FOOD_NUTRITION_FALLBACK||[]);
     foodStorageReference=mergeReferenceSubset(foodStorageReference,normalizeFoodStorageRows(window.TABLE_BOOK_FOOD_STORAGE_FALLBACK||[]),row=>normalizePortionName(row.canonical_name));
     productPortionWeights=mergeReferenceSubset(productPortionWeights,normalizeProductPortionRows(window.TABLE_BOOK_PRODUCT_PORTION_FALLBACK||[]),row=>`${normalizePortionName(row.canonical_name)}:${row.unit_code}`);
@@ -2966,7 +3056,7 @@ function referenceCanonicalNames(names,rows){
     if(!name) return;
     const match=(Array.isArray(rows)?rows:[]).find(row=>referenceNameMatches(row,name,{partial:false}))
       ||(Array.isArray(rows)?rows:[]).find(row=>referenceNameMatches(row,name,{partial:true}));
-    const canonical=String(match?.canonical_name||cleanShoppingProductName(name)).trim();
+    const canonical=String(match?.canonical_name||cleanShoppingProductName(name).toLocaleLowerCase('ru-RU')).trim();
     if(canonical) result.add(canonical);
   });
   return [...result].slice(0,40);
@@ -3079,7 +3169,7 @@ function dedupeNutritionProductRows(rows=[]){
   return result;
 }
 function updateProductNutritionSource(row,entry=null){const source=row?.querySelector('[data-product-source]'); if(!source) return; const name=row.querySelector('[data-prod="name"]')?.value||''; const match=entry||foodNutritionEntry(name); const fields=['kcal','protein','fat','carbs'].map(key=>row.querySelector(`[data-prod="${key}"]`)); const hasValues=fields.some(input=>String(input?.value||'').trim()!==''); const sameFdc=Boolean(row.dataset.fdcId&&match?.fdc_id)&&Number(row.dataset.fdcId)===Number(match.fdc_id); if(match && (row.dataset.autoNutrition==='1'||sameFdc)){source.textContent='Справочник · можно изменить по этикетке'; source.title=`${match.source_name}, ${match.dataset_release}; значения на 100 г`; source.hidden=false;} else if(name&&hasValues){source.textContent='Данные на 100 г изменены вручную';source.title='Используются введённые вами значения с этикетки';source.hidden=false;} else {source.textContent='';source.title='';source.hidden=true;}}
-function applyProductNutritionReference(row,{force=false,entry=null}={}){if(!row) return false; const name=row.querySelector('[data-prod="name"]')?.value||''; const match=entry||foodNutritionEntry(name); const fields=['kcal','protein','fat','carbs'].map(key=>row.querySelector(`[data-prod="${key}"]`)); const hasManual=fields.some(input=>String(input?.value||'').trim()!=='') && row.dataset.autoNutrition!=='1'; if(!match||(!force&&hasManual)){updateProductNutritionSource(row,match); return false;} ['kcal','protein','fat','carbs'].forEach(key=>{const input=row.querySelector(`[data-prod="${key}"]`); if(input) input.value=fmt(match[key]);}); const amount=row.querySelector('[data-prod="amount"]'),unit=row.querySelector('[data-prod="unit"]'); if(amount&&!String(amount.value||'').trim()){amount.value='100';if(unit) unit.value='g';} row.dataset.autoNutrition='1'; row.dataset.fdcId=String(match.fdc_id||''); row.dataset.referenceName=normalizePortionName(name); updateProductNutritionSource(row,match); return true;}
+function applyProductNutritionReference(row,{force=false,entry=null}={}){if(!row) return false; const name=row.querySelector('[data-prod="name"]')?.value||''; const match=entry||foodNutritionEntry(name); const fields=['kcal','protein','fat','carbs'].map(key=>row.querySelector(`[data-prod="${key}"]`)); const hasManual=fields.some(input=>String(input?.value||'').trim()!=='') && row.dataset.autoNutrition!=='1'; if(!match||(!force&&hasManual)){updateProductNutritionSource(row,match); return false;} ['kcal','protein','fat','carbs'].forEach(key=>{const input=row.querySelector(`[data-prod="${key}"]`); if(input) input.value=String(match[key]);}); const amount=row.querySelector('[data-prod="amount"]'),unit=row.querySelector('[data-prod="unit"]'); if(amount&&row.dataset.ingredientLinked!=='1'&&!String(amount.value||'').trim()){amount.value='100';if(unit) unit.value='g';} row.dataset.autoNutrition='1'; row.dataset.fdcId=String(match.fdc_id||''); row.dataset.referenceName=normalizePortionName(name); updateProductNutritionSource(row,match); return true;}
 let productReferenceObserver=null;
 const productReferenceTimers=new WeakMap();
 const visibleProductReferenceRows=new Set();
@@ -3109,7 +3199,7 @@ async function flushVisibleProductReferences(){
     if(lookupFailed) await ensureLocalFoodReferences();
     snapshots.forEach(({row,name})=>{
       if(!row.isConnected||row.dataset.referenceVisible!=='1'||String(row.querySelector('[data-prod="name"]')?.value||'').trim()!==name) return;
-      const hasManual=['kcal','protein','fat','carbs'].some(key=>String(row.querySelector(`[data-prod="${key}"]`)?.value||'').trim()!=='')&&row.dataset.autoNutrition!=='1';
+      const hasManual=row.dataset.autoNutrition!=='1'&&['kcal','protein','fat','carbs'].some(key=>Number(row.querySelector('[data-prod='+key+']')?.value)>0);
       if(!hasManual&&productRowNeedsNutrition(row)) applyProductNutritionReference(row,{force:true});
       else updateProductNutritionSource(row);
     });
@@ -3220,7 +3310,7 @@ function calculatorRowFromIngredient(line,existing=null){
     ingredientLinked:true
   });
   const hasNutrition=['kcal','protein','fat','carbs'].some(key=>Number(existing?.[key])>0);
-  const preserveManual=existing?.nutritionAuto===false&&hasNutrition;
+  const preserveManual=hasNutrition&&(existing?.nutritionAuto===false||(!existing?.nutritionAuto&&!existing?.fdcId));
   if(reference&&!preserveManual){
     row.kcal=reference.kcal; row.protein=reference.protein; row.fat=reference.fat; row.carbs=reference.carbs;
     row.fdcId=reference.fdc_id||null; row.nutritionSource=reference.source_name||'USDA FoodData Central'; row.nutritionAuto=true;
@@ -3266,7 +3356,12 @@ const COOKING_YIELD_RULES=[
   {id:'raw-meat',label:'мясо',factor:.75,pattern:/фарш|говядин|свинин|баранин|телятин|индейк|куриц|курин|окорок|мясо/i,exclude:/яйц|готов|варен|варён|копчен|копчён|консерв|ветчин|колбас/},
   {id:'raw-fish',label:'рыба',factor:.8,pattern:/минтай|форел|лосос|семг|сёмг|треск|дорад|скумбр|рыбн(?:ое|ый)\s+(?:филе|фарш)|филе\s+рыб/i,exclude:/готов|копчен|копчён|консерв|унаги/}
 ];
-function cookingYieldRule(name){const key=normalizePortionName(foodNutritionEntry(name)?.canonical_name||name);return COOKING_YIELD_RULES.find(rule=>rule.pattern.test(key)&&!(rule.exclude&&rule.exclude.test(key)))||null;}
+function cookingYieldRule(name){
+  const key=normalizePortionName(foodNutritionEntry(name)?.canonical_name||name);
+  if(/(?:^|\s)(?:готов|варен|отвар|копчен|консерв|запечен)/.test(normalizePortionName(name)+' '+key)) return null;
+  if(/томатная паста|паста карри|творожная паста|ореховая паста/.test(key)) return null;
+  return COOKING_YIELD_RULES.find(rule=>rule.pattern.test(key)&&!(rule.exclude&&rule.exclude.test(key)))||null;
+}
 function cookingLiquidWeight(product){const key=normalizePortionName(foodNutritionEntry(product?.name)?.canonical_name||product?.name);return /^(вода|питьевая вода|молоко|молоко цельное|кокосовое молоко|бульон)/.test(key)?Number(product?.weight)||0:0;}
 function estimateCookedWeight(products=[]){
   let cooked=0,potentialGain=0,liquids=0,input=0;
@@ -3315,10 +3410,17 @@ function preferredExistingNutritionRow(rows=[]){
     return manualB-manualA||productNutritionScore(b)-productNutritionScore(a);
   })[0]||null;
 }
+function scaleMacros(n,factor){
+  return Object.fromEntries(['kcal','protein','fat','carbs'].map(k=>[k,(Number(n[k])||0)*factor]));
+}
 function reconcileCustomRecipeNutrition(recipe){
   if(!recipe||typeof recipe!=='object') return recipe;
   const lines=recipeIngredientLines(recipe);
   const existing=Array.isArray(recipe.ingredientNutrition)?recipe.ingredientNutrition:[];
+  if(recipe.nutritionMode==='manual'&&recipe.nutrition100&&Number(recipe.weight)>0){
+    const total=scaleMacros(recipe.nutrition100,recipe.weight/100);
+    return {...recipe,nutritionTotal:total,nutrition:scaleMacros(total,1/Math.max(1,Number(recipe.servings)||1))};
+  }
   const existingByKey=new Map();
   existing.forEach(row=>{const key=productIdentityKey(row?.name);if(!key)return;const bucket=existingByKey.get(key)||[];bucket.push(row);existingByKey.set(key,bucket);});
   const groups=new Map();
@@ -3347,8 +3449,11 @@ function reconcileCustomRecipeNutrition(recipe){
   rows=dedupeNutritionProductRows(rows).filter(row=>row?.name&&Number(row.amount)>0);
   rows.forEach(row=>{
     const resolved=productWeightFor(row.name,Number(row.amount)||0,row.unit||'g');
-    row.weight=resolved.weight;
-    row.gramsPerUnit=resolved.gramsPerUnit;
+    // Keep stored conversions when a reference has not loaded yet.
+    const previous=preferredExistingNutritionRow(existingByKey.get(productIdentityKey(row.name))||[]);
+    const priorUnit=previous?.unit===row.unit?(Number(previous.gramsPerUnit)||Number(previous.weight)/Number(previous.amount)):0;
+    row.gramsPerUnit=resolved.gramsPerUnit||(Number.isFinite(priorUnit)&&priorUnit>0?priorUnit:0);
+    row.weight=resolved.weight||row.gramsPerUnit*row.amount;
   });
   const used=rows.filter(row=>row.weight>0);
   const ingredientWeight=used.reduce((sum,row)=>sum+row.weight,0);
@@ -3359,8 +3464,8 @@ function reconcileCustomRecipeNutrition(recipe){
   const useEstimate=Boolean(estimate&&(recipe.weightEstimated||!(storedWeight>0)));
   const weight=useEstimate?estimate.weight:storedWeight;
   const servings=Math.max(1,Number(recipe.servings)||1);
-  const nutrition100=hasNutrition&&weight>0?{kcal:total.kcal/weight*100,protein:total.protein/weight*100,fat:total.fat/weight*100,carbs:total.carbs/weight*100}:recipe.nutrition100||null;
-  const nutrition=hasNutrition?{kcal:total.kcal/servings,protein:total.protein/servings,fat:total.fat/servings,carbs:total.carbs/servings}:recipe.nutrition||null;
+  const nutrition100=hasNutrition&&weight>0?scaleMacros(total,100/weight):recipe.nutrition100||null;
+  const nutrition=hasNutrition?scaleMacros(total,1/servings):recipe.nutrition||null;
   return Object.assign({},recipe,{
     ingredientNutrition:rows,
     ingredientWeight,
@@ -3505,7 +3610,7 @@ function getCustomNutrition(){const servings=Math.max(1,Number($('#myServings').
 function nutritionLine(label,n){return `<div class="kbju-summary-section"><strong>${label}</strong><span><b>${fmt(n.kcal)} ккал</b> • Б ${fmt(n.protein)} г • Ж ${fmt(n.fat)} г • У ${fmt(n.carbs)} г</span></div>`;}
 function compactNutritionText(value){return `${fmt(value.kcal)} ккал · Б ${fmt(value.protein)} · Ж ${fmt(value.fat)} · У ${fmt(value.carbs)}`;}
 function productNutritionListHtml(products,{mult=1,servings=1}={}){const rows=Array.isArray(products)?products:[]; if(!rows.length) return ''; const portions=Math.max(1,Number(servings)||1); return `<div class="product-breakdown-list">${rows.map(product=>{const whole=nutritionForProduct(product,mult); const perServing={kcal:whole.kcal/portions,protein:whole.protein/portions,fat:whole.fat/portions,carbs:whole.carbs/portions}; return `<div class="product-breakdown-row"><div class="product-breakdown-name"><b>${esc(product.name||'Продукт')}</b><span>${esc(productMeasureText(product,mult))}</span></div><div class="product-breakdown-values"><span>В блюде: ${compactNutritionText(whole)}</span><small>На порцию: ${compactNutritionText(perServing)}</small></div></div>`;}).join('')}</div>`;}
-function productNutritionDetailsHtml(products,options={}){const list=productNutritionListHtml(products,options); return list?`<details class="product-breakdown" open><summary>Расчёт КБЖУ по продуктам</summary>${list}<p>Значения с упаковки пересчитаны по фактической массе каждой строки. Бытовые меры переведены в граммы по справочнику.</p></details>`:'';}
+function productNutritionDetailsHtml(products,options={}){const list=productNutritionListHtml(products,options); return list?`<details class="product-breakdown" open><summary>Расчёт КБЖУ по продуктам</summary>${list}<p>Значения взяты из справочника или с этикетки. Масса в бытовых мерах приблизительная.</p></details>`:'';}
 function updateKbjuPreview(){const el=$('#myKbjuPreview'); if(!el) return; updateEstimatedFinishedWeight(); const data=getCustomNutrition(); const servings=Math.max(1,Number($('#myServings').value)||1); const breakdown=data.source==='products'?productNutritionDetailsHtml(data.products,{servings}):''; if(data.requiresWeight){const total=data.total?nutritionLine('Во всём блюде',data.total):''; const input=data.inputWeight?` Масса продуктов до приготовления: ${fmt(data.inputWeight)} г.`:''; el.innerHTML=`<div class="kbju-source">Расчёт почти готов</div>${total}<span class="kbju-muted">Укажите вес готового блюда, чтобы получить КБЖУ на 100 г и на порцию.${input}</span>${breakdown}`; return;} if(!data.nutrition){el.innerHTML='<span class="kbju-muted">КБЖУ рассчитается после ввода продуктов или итоговых значений на 100 г.</span>'; return;} const estimated=$('#myWeight')?.dataset.autoEstimate==='1'?' · вес рассчитан ориентировочно':''; const src=data.source==='products'?`По продуктам${data.inputWeight?` · до приготовления ${fmt(data.inputWeight)} г`:''}`:'По готовым значениям на 100 г'; el.innerHTML=`<div class="kbju-source">${src} · готовое блюдо ${fmt(data.weight)} г${estimated}</div><div class="kbju-summary-grid">${nutritionLine('В готовом блюде',data.total)}${nutritionLine('На 100 г',data.nutrition100)}${nutritionLine('На порцию',data.nutrition)}</div>${breakdown}`;}
 function saveCustomRecipe(){
   const title=$('#myTitle')?.value.trim()||'';
@@ -3514,12 +3619,14 @@ function saveCustomRecipe(){
   const steps=($('#mySteps')?.value||'').split('\n').map(x=>x.trim()).filter(Boolean);
   synchronizeProductsFromIngredients();
   const calculatorRows=getProductRows();
+  updateEstimatedFinishedWeight();
   const calc=getCustomNutrition();
   const ingredients=[...extraIngredients];
   const ingredientKeys=new Set(ingredients.map(line=>normalizePortionName(parseIngredientAmount(line).name||line)).filter(Boolean));
   calculatorRows.forEach(product=>{const key=normalizePortionName(product.name); if(key&&!ingredientKeys.has(key)){ingredients.push(productIngredientLine(product));ingredientKeys.add(key);}});
   if(!title){alert('Введите название рецепта.'); return;}
-  const incompleteProduct=calculatorRows.find(product=>!product.name || (!(product.amount>0)&&!/^((питьевая\s+)?вода|соль|специи?|перец|зелень)/i.test(normalizePortionName(product.name))));
+  const unmeasured=new Set(extraIngredients.filter(line=>/—\s*(?:по вкусу|по желанию|количество не записано|масса неизвестна|без замера)/iu.test(line)).map(line=>normalizePortionName(parseIngredientAmount(line).name)));
+  const incompleteProduct=calculatorRows.find(product=>!product.name || (!(product.amount>0)&&!unmeasured.has(normalizePortionName(product.name))&&!/^((питьевая\s+)?вода|соль|специи?|перец|зелень)/i.test(normalizePortionName(product.name))));
   if(incompleteProduct){alert(`Укажите количество продукта «${incompleteProduct.name||'без названия'}» или удалите строку. Ингредиенты без количества не участвуют в расчёте.`); return;}
   const unresolvedProduct=calculatorRows.find(product=>product.amount>0 && !(product.weight>0));
   if(unresolvedProduct){alert(`Для продукта «${unresolvedProduct.name}» нет перевода выбранной меры в граммы. Выберите граммы или другое доступное измерение.`); return;}
@@ -3547,6 +3654,7 @@ function saveCustomRecipe(){
     tips:($('#myTips')?.value||'').trim(),
     healthy:false,
     source:'custom',
+    nutritionMode:calc.source,
     weight:calc.weight||0,
     weightEstimated:$('#myWeight')?.dataset.autoEstimate==='1',
     nutrition100:calc.nutrition100,
@@ -3577,13 +3685,16 @@ function fmtQty(v){
   if(!Number.isFinite(n)) return v;
   if(n>=100) n=Math.round(n);
   else if(n>=10) n=Math.round(n*10)/10;
-  else n=Math.round(n*10)/10;
+  else n=Math.round(n*100)/100;
   return (Number.isInteger(n)?String(n):String(n).replace(/\.0$/,'')).replace('.',',');
 }
 function scaledIngredientText(line,mult){
   if(!mult || Math.abs(mult-1)<.0001) return line;
   const re=/(\d+\s*\/\s*\d+|\d+(?:[,.]\d+)?)(\s*[–-]\s*(\d+(?:[,.]\d+)?))?/g;
-  return String(line).replace(re,(match,a,range,b)=>{
+  return String(line).replace(re,(match,a,range,b,offset,source)=>{
+    if(/^\s*(?:%|°)/.test(source.slice(offset+match.length))||/(?:по|×|x)\s*$/i.test(source.slice(0,offset))) return match;
+    const divider=source.indexOf('—');
+    if(divider>=0&&offset<divider) return match;
     const first=qtyNumber(a);
     if(!Number.isFinite(first)) return match;
     if(range && b){
@@ -3892,8 +4003,13 @@ async function openRecipe(id,source='base',recipeOverride=null,{skipCloud=false,
   const historyHtml=r.historyNote?`<div class="tip recipe-history"><strong>История и традиция:</strong> ${esc(r.historyNote)}</div>`:'';
   const recipeSources=Array.isArray(r.recipeSources)?r.recipeSources.filter(source=>source&&source.url&&source.label):[];
   const sourcesHtml=recipeSources.length?`<div class="recipe-sources"><strong>Источники проверки</strong><div>${recipeSources.map(source=>`<a href="${esc(source.url)}" target="_blank" rel="noopener noreferrer">${esc(source.label)}</a>`).join('')}</div></div>`:'';
+  const incomplete=nutritionProducts.filter(p=>!(p.weight>0)||(!productNutritionScore(p)&&!/^(вода|соль|питьевая вода)$/i.test(p.name)));
+  for(const line of recipeIngredientLines(r)){
+    if(/—\s*(?:количество не записано|масса неизвестна|без замера)/iu.test(line)) incomplete.push({name:parseIngredientAmount(line).name});
+  }
+  const missingNote=incomplete.length?'<div class="nnote">КБЖУ неполные. Проверьте вес или пищевую ценность продуктов — '+incomplete.map(p=>esc(p.name)).join(', ')+'.</div>':'';
   const cookedWeightNote=r.nutrition100?`<div class="nnote">Расчёт из КБЖУ на 100 г и ${r.weightEstimated?'оценочного':'взвешенного'} веса готового блюда ${r.weightEstimated?'≈ ':''}${r.weight||0} г.${!r.weightEstimated&&r.estimatedWeight&&Math.abs(Number(r.estimatedWeight)-Number(r.weight||0))>Math.max(10,Number(r.weight||0)*.05)?` Расчётный ориентир по продуктам ≈ ${fmt(r.estimatedWeight)} г.`:''}</div>`:'';
-  $('#modalBody').innerHTML=`<div class="recipe-cols"><aside class="panel"><h3>Порции</h3><div class="portion-box"><div class="portion-label">Калькулятор</div><div class="stepper"><button id="portionMinus">−</button><input id="portionInput" type="number" min="1" step="1" value="${baseServings}"><button id="portionPlus">+</button></div><div class="portion-label">База: ${baseServings}</div></div>${timingHtml}<h3>Ингредиенты</h3><ul class="ingredients" id="ingredientsList">${ingredients(r.ingredients,1)}</ul>${fodmapLegendHtml()}<div class="nnote" id="ingredientsNote">Граммовки и количества показаны для ${baseServings} ${plural(baseServings,['порции','порций','порций'])}.</div><div id="nutritionBox">${nutritionHtml(nut,baseServings)}</div><div id="productNutritionBreakdown">${nutritionProducts.length?productNutritionDetailsHtml(nutritionProducts,{servings:baseServings}):''}</div>${cookedWeightNote}</aside><section class="panel"><h3>Приготовление</h3>${historyHtml}<div class="progress" id="progressText">Отмечено 0 из ${(r.steps||[]).length}</div><div class="steps">${stepsHtml}</div>${r.tips?`<div class="tip"><strong>Заметка:</strong> ${esc(r.tips)}</div>`:''}${sourcesHtml}<div class="swipe-close">Потяните верхнюю ручку вниз, чтобы закрыть</div></section></div>${normalizedSource==='base'?recipeVersionActionsHtml(canonicalId):''}`;
+  $('#modalBody').innerHTML=`<div class="recipe-cols"><aside class="panel"><h3>Порции</h3><div class="portion-box"><div class="portion-label">Калькулятор</div><div class="stepper"><button id="portionMinus">−</button><input id="portionInput" type="number" min="1" step="1" value="${baseServings}"><button id="portionPlus">+</button></div><div class="portion-label">База: ${baseServings}</div></div>${timingHtml}<h3>Ингредиенты</h3><ul class="ingredients" id="ingredientsList">${ingredients(r.ingredients,1)}</ul>${fodmapLegendHtml()}<div class="nnote" id="ingredientsNote">Граммовки и количества показаны для ${baseServings} ${plural(baseServings,['порции','порций','порций'])}.</div><div id="nutritionBox">${nutritionHtml(nut,baseServings)}</div><div id="productNutritionBreakdown">${nutritionProducts.length?productNutritionDetailsHtml(nutritionProducts,{servings:baseServings}):''}</div>${missingNote}${cookedWeightNote}</aside><section class="panel"><h3>Приготовление</h3>${historyHtml}<div class="progress" id="progressText">Отмечено 0 из ${(r.steps||[]).length}</div><div class="steps">${stepsHtml}</div>${r.tips?`<div class="tip"><strong>Заметка:</strong> ${esc(r.tips)}</div>`:''}${sourcesHtml}<div class="swipe-close">Потяните верхнюю ручку вниз, чтобы закрыть</div></section></div>${normalizedSource==='base'?recipeVersionActionsHtml(canonicalId):''}`;
   function rerender(){
     const raw=Number($('#portionInput').value); const s=Number.isFinite(raw)&&raw>0?raw:baseServings;
     $('#portionInput').value=s;
@@ -3914,6 +4030,7 @@ async function openRecipe(id,source='base',recipeOverride=null,{skipCloud=false,
     : recipeNutritionRowsMissingReference(r).length>0;
   if(!skipNutrition&&needsVisibleNutrition){
     const modalKey=activeRecipeModalKey;
+    const openedRecipe=r;
     requestAnimationFrame(()=>hydrateVisibleRecipeNutrition(r,{calculateFromIngredients:normalizedSource==='base'}).then(hydrated=>{
       if(!hydrated.changed||activeRecipeModalKey!==modalKey||!$('#modal')?.classList.contains('open')) return;
       r=hydrated.recipe;
@@ -3926,7 +4043,7 @@ async function openRecipe(id,source='base',recipeOverride=null,{skipCloud=false,
       nutritionProducts=Array.isArray(r.ingredientNutrition)?r.ingredientNutrition:[];
       if(normalizedSource==='custom'){
         const index=myRecipes.findIndex(recipe=>recipe.id===canonicalId);
-        if(index>-1){myRecipes[index]=r;saveMyRecipes();saveUserRecipeToCloud(r,{silent:true}).catch(error=>console.warn('Hydrated recipe sync failed',error));}
+        if(index>-1&&myRecipes[index]===openedRecipe){myRecipes[index]=r;renderMyRecipes();}
       }
       rerender();
     }).catch(error=>console.warn('Recipe nutrition hydration failed',error)));

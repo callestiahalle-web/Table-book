@@ -123,8 +123,9 @@
   const words=value=>normalize(value).split(' ').filter(Boolean);
   const patternWords=value=>String(value||'').toLocaleLowerCase('ru-RU').replace(/ё/g,'е').replace(/[^a-zа-я0-9\s*-]/gi,' ').replace(/\s+/g,' ').trim().split(' ').filter(Boolean);
   const tokenMatches=(token,pattern)=>pattern.endsWith('*')?token.startsWith(pattern.slice(0,-1)):token===pattern;
-  const phraseMatches=(text,pattern)=>{
-    const hay=words(text),needle=patternWords(pattern);
+  const compiled=new Map(definitions.flatMap(d=>d.patterns).map(p=>[p,patternWords(p)]));
+  const phraseMatches=(hay,pattern)=>{
+    const needle=compiled.get(pattern);
     if(!hay.length||!needle.length||needle.length>hay.length) return false;
     for(let i=0;i<=hay.length-needle.length;i++){
       if(needle.every((part,j)=>tokenMatches(hay[i+j],part))) return true;
@@ -132,14 +133,14 @@
     return false;
   };
   const queryMatches=(query,pattern)=>{
-    const hay=words(query),needle=patternWords(pattern);
+    const hay=words(query),needle=compiled.get(pattern);
     return hay.length===needle.length&&needle.every((part,index)=>tokenMatches(hay[index],part));
   };
+  const resolvedTags=new Map(definitions.map(item=>[normalize(item.tag),item.tag]));
   const resolve=value=>{
     const key=normalize(value);
     if(!key) return '';
-    const exact=definitions.find(item=>normalize(item.tag)===key);
-    if(exact) return exact.tag;
+    if(resolvedTags.has(key)) return resolvedTags.get(key);
     const candidates=definitions.flatMap(item=>item.patterns.filter(pattern=>queryMatches(key,pattern)).map(pattern=>({item,specificity:patternWords(pattern).reduce((sum,part)=>sum+part.replace(/\*$/,'').length,0)}))).sort((a,b)=>b.specificity-a.specificity);
     return candidates[0]?.item.tag||key;
   };
@@ -148,21 +149,26 @@
     ...(Array.isArray(recipe?.ingredients)?recipe.ingredients:[]),
     ...(Array.isArray(recipe?.ingredientNutrition)?recipe.ingredientNutrition.map(item=>item?.name||''):[])
   ].map(value=>String(value||'').split(/\s+[—–-]\s+/)[0].trim()).filter(Boolean);
+  const ingredientTagCache=new Map();
   const tagsForRecipe=recipe=>{
     const tags=new Set((Array.isArray(recipe?.productTags)?recipe.productTags:[]).map(resolve).filter(Boolean));
     ingredientNames(recipe).forEach(name=>{
       const normalized=normalize(name);
-      let matched=false;
+      if(ingredientTagCache.has(normalized)){
+        ingredientTagCache.get(normalized).forEach(tag=>tags.add(tag));
+        return;
+      }
+      const hay=words(normalized),found=new Set([normalized]);
       definitions.forEach(item=>{
-        if(item.patterns.some(pattern=>phraseMatches(normalized,pattern))){
-          matched=true;
-          tags.add(item.tag);
-          item.parents.forEach(parent=>tags.add(parent));
+        if(item.patterns.some(pattern=>phraseMatches(hay,pattern))){
+          found.add(item.tag);
+          item.parents.forEach(parent=>found.add(parent));
         }
       });
-      tags.add(normalized);
-      words(normalized).filter(word=>word.length>2&&!stopWords.has(word)&&!/^\d/.test(word)).forEach(word=>tags.add(word));
-      if(!matched&&normalized) tags.add(normalized);
+      hay.filter(word=>word.length>2&&!stopWords.has(word)&&!/^\d/.test(word)).forEach(word=>found.add(word));
+      if(ingredientTagCache.size>=4096) ingredientTagCache.clear();
+      ingredientTagCache.set(normalized,found);
+      found.forEach(tag=>tags.add(tag));
     });
     return [...tags].filter(Boolean).sort((a,b)=>a.localeCompare(b,'ru'));
   };

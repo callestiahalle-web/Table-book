@@ -1,0 +1,59 @@
+// Run from the project root using Node with Playwright and Chrome installed.
+const {chromium}=require('playwright'),fs=require('node:fs'),assert=require('node:assert/strict');
+(async()=>{
+const browser=await chromium.launch({channel:'chrome',headless:true})
+try{
+for(const [width,type] of [[1440,'mouse'],[390,'touch'],[768,'pen'],[320,'touch'],[1920,'pen']]){
+const page=await browser.newPage({viewport:{width,height:960},hasTouch:type!=='mouse',isMobile:type==='touch'})
+page.on('pageerror',e=>{console.error(e.message);process.exitCode=1})
+await page.route('**/*',route=>{
+const url=new URL(route.request().url()),file='.'+(url.pathname==='/'?'/index.html':url.pathname)
+if(url.host!=='test.local'||!fs.existsSync(file))return route.abort()
+return route.fulfill({path:file})
+})
+await page.goto('http://test.local/')
+const g=page.locator('#countryGrid')
+await g.scrollIntoViewIfNeeded()
+const coord=await g.boundingBox(),x=Math.round(coord.x+coord.width*.6),y=Math.round(coord.y+coord.height/2)
+const state=()=>g.evaluate(g=>[Math.round(g.scrollLeft),g.querySelector('.is-active')?.dataset.country,g.clientWidth,g.scrollWidth,g.offsetParent?.id])
+const cd=await page.context().newCDPSession(page)
+const drag=async(dir)=>{
+ for(let i=0;i<=12;i++){
+ let xx=Math.round(x-dir*(Math.min(190,width*.38)*i/12))
+ if(type==='touch')await cd.send('Input.dispatchTouchEvent',{type:i===0?'touchStart':i===12?'touchEnd':'touchMove',touchPoints:i===12?[]:[{x:xx,y}]})
+ else await cd.send('Input.dispatchMouseEvent',{type:i===0?'mousePressed':i===12?'mouseReleased':'mouseMoved',x:xx,y,button:'left',buttons:i===12?0:1,clickCount:i===0||i===12?1:0,pointerType:type})
+ }
+ await page.waitForTimeout(500)
+}
+let before=await state()
+await drag(1);let after=await state()
+await drag(-1);let back=await state()
+console.log(width,type,before,after,back)
+if(!(after[0]>before[0]+50&&after[1]!==before[1]&&back[0]<=2&&await g.isVisible()))process.exitCode=1
+if(width===1440){
+await page.fill('#pantryInput','лосось')
+let t=Date.now();await page.click('#pantryAdd');await page.locator('#pantryResults [data-open]').first().waitFor({timeout:4000})
+console.log('search ms',Date.now()-t,'results',await page.locator('#pantryResults [data-open]').count())
+const results=await page.evaluate(()=>{
+const check=l=>reconcileCustomRecipeNutrition({ingredients:l,weightEstimated:true,servings:2})
+const ingredients=['молоко — 100 мл','куриное яйцо — 1 шт.'];
+const first=check(ingredients);
+const second=reconcileCustomRecipeNutrition(JSON.parse(JSON.stringify(first)));
+const label=reconcileCustomRecipeNutrition({ingredients:['молоко — 100 мл'],weight:102,servings:2,ingredientNutrition:[{name:'молоко',amount:100,unit:'milliliter',nutritionAuto:false,kcal:70,protein:3.1,fat:4,carbs:5}]});
+return {first,second,label,rice:[check(['рис белый варёный — 100 г']).weight,check(['рис белый сухой — 100 г']).weight],cream:check(['сливки 10% — 100 мл']).nutritionTotal,scaled:scaledIngredientText('булочка — 3 шт. по 60 г',2)}
+})
+assert.equal(results.first.ingredientWeight,153)
+assert.deepEqual(results.first.nutritionTotal,results.second.nutritionTotal)
+assert.equal(results.label.weight,102)
+assert(Math.abs(results.label.nutritionTotal.kcal-72.1)<1e-9)
+assert(Math.abs(results.label.nutrition.kcal-36.05)<1e-9)
+assert.deepEqual(results.rice,[100,300])
+assert.equal(results.cream.kcal,118)
+assert.equal(results.scaled,'булочка — 6 шт. по 60 г')
+}
+await g.locator('.country-card').first().click({timeout:3000})
+assert(await page.locator('#country').isVisible())
+await page.close()
+}
+}finally{await browser.close()}
+})()
