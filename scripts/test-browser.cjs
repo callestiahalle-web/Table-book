@@ -4,11 +4,13 @@ const {chromium}=require('playwright'),fs=require('node:fs'),assert=require('nod
 const browser=await chromium.launch({channel:'chrome',headless:true})
 try{
 for(const [width,type] of [[1440,'mouse'],[390,'touch'],[768,'pen'],[320,'touch'],[1920,'pen']]){
-const page=await browser.newPage({viewport:{width,height:960},hasTouch:type!=='mouse',isMobile:type==='touch'})
+const page=await browser.newPage({viewport:{width,height:960},hasTouch:type!=='mouse',isMobile:type==='touch',deviceScaleFactor:width===390?3:1})
+const winterRequests=[]
 page.on('pageerror',e=>{console.error(e.message);process.exitCode=1})
 await page.route('**/*',route=>{
 const url=new URL(route.request().url()),file='.'+(url.pathname==='/'?'/index.html':url.pathname)
 if(url.host!=='test.local'||!fs.existsSync(file))return route.abort()
+if(file.startsWith('./assets/winter/'))winterRequests.push(file)
 return route.fulfill({path:file})
 })
 await page.goto('http://test.local/')
@@ -24,6 +26,13 @@ const readArt=()=>page.locator('#home img').evaluateAll(async images=>{
   return images.map(img=>img.currentSrc)
 })
 const art=await readArt()
+if(width===390){
+  const bytes=winterRequests.reduce((total,file)=>total+fs.statSync(file).size,0)
+  assert(bytes<230000,'Cold mobile artwork exceeds budget: '+bytes)
+  assert(art.every(url=>url.endsWith('.avif')))
+  assert(!winterRequests.some(file=>file.endsWith('.webp')),'Unused fallback artwork fetched')
+  assert.equal(winterRequests.length,new Set(winterRequests).size,'Duplicate artwork request')
+}
 assert.equal(new Set(art).size,9)
 assert(art.every(url=>url.includes('/assets/winter/')&&!url.includes('/nightbook')))
 assert(art.some(url=>url.includes('/winter/book'))&&art.some(url=>url.includes('/winter/fir')))

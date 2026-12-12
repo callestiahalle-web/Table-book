@@ -38,9 +38,11 @@ const cuisineArt=new Map([
 function countryImageHtml(country,cls='dish-painting'){
   const [file,,dish]=cuisineArt.get(country)||['book-small',country,'Книга рецептов'];
   const {src,srcset}=watercolorSources(file,state.theme==='dark');
-  const sizes=cls==='meal-country-img'?'80px':'(max-width: 700px) 34vw, (max-width: 960px) 22vw, (max-width: 1600px) 18vw, 288px';
+  const sizes=cls==='dish-painting'?dishSizes:'80px';
   const variants=srcset?' srcset="'+srcset+'" sizes="'+sizes+'"':'';
-  return '<img class="'+cls+'" data-art="'+file+'" src="'+src+'"'+variants+' alt="'+esc(dish)+'" loading="lazy" decoding="async" draggable="false">';
+  const image='<img class="'+cls+'" data-art="'+file+'" src="'+src+'"'+variants+' alt="'+esc(dish)+'" loading="lazy" decoding="async" draggable="false">';
+  if(!srcset)return image;
+  return '<picture class="watercolor"><source type="image/avif" sizes="'+sizes+'" srcset="'+avifSet(file,false)+'">'+image+'</picture>';
 
 }
 

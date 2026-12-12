@@ -1,11 +1,12 @@
-<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="74" height="104" viewBox="0 0 74 104">
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="80" height="112" viewBox="0 0 80 112">
   <defs>
-    <g id="lotus" stroke="black" stroke-width="1.45" fill="none" stroke-linejoin="round">
-      <path d="M0 25Q-26 13-8-7Q-9-3-7-2Q-8-10 0-25Q8-10 7-2Q9-3 8-7Q26 13 0 25ZM0 20Q-11 13-6 6Q-3 2 0-9Q3 2 6 6Q11 13 0 20Z"/>
-      <path d="M0 30Q-18 25-24 1Q-16 8-17 2M0 30Q18 25 24 1Q16 8 17 2M0 15Q-5 11 0 3Q5 11 0 15Z"/>
-      <circle cy="-33" r="1.7" fill="black"/>
+    <g id="lotus" stroke="black" stroke-width="1.6" fill="none" stroke-linejoin="round">
+      <path d="M0 20C-21 7-6-6 0-25C6-6 21 7 0 20ZM0 13C-10 5-3 0 0-9C3 0 10 5 0 13Z"/>
+      <path id="wing" d="M0 27C-23 17-17 2-25-10Q-16-6-14 3Q-13 15 0 27Z"/>
+      <use xlink:href="#wing" transform="scale(-1 1)"/>
+      <path d="M-3-39L0-43 3-39 0-35Z" fill="black" stroke="none"/>
     </g>
   </defs>
-  <use xlink:href="#lotus" x="37" y="52"/><use xlink:href="#lotus"/><use xlink:href="#lotus" x="74"/>
-  <use xlink:href="#lotus" y="104"/><use xlink:href="#lotus" x="74" y="104"/>
+  <use xlink:href="#lotus" x="40" y="56"/><use xlink:href="#lotus"/><use xlink:href="#lotus" x="80"/>
+  <use xlink:href="#lotus" y="112"/><use xlink:href="#lotus" x="80" y="112"/>
 </svg>

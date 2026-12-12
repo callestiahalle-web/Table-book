@@ -1,9 +1,12 @@
-<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="112" height="84" viewBox="0 0 112 84">
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="112" height="80" viewBox="0 0 112 80">
   <defs>
-    <g id="cloud" stroke="black" stroke-width="1.8" fill="none" stroke-linecap="round">
-      <path d="M62 36H24C4 36 4 14 20 14Q23 14 26 16C30-2 57-3 62 15C73 9 81 25 101 14C95 27 81 31 66 27C57 25 50 31 56 34Q58 36 62 36Z"/>
-      <path d="M80 24C70 23 69 18 58 21C60 4 32 2 31 23C17 12 9 30 25 30H46C46 25 50 21 51 18C52 11 42 10 39 15C36 21 42 23 44 19M23 25H39"/>
+    <g id="cloud" stroke="black" stroke-width="1.9" fill="none" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M-25 16a11 11 0 1 1 6-20C-15-23 15-23 19-4A11 11 0 1 1 25 16Z"/>
+      <path d="M-25 6a2 2 0 0 1 4 0 4 4 0 0 1-4 4 6 6 0 1 1 6-6M25 6a2 2 0 0 0-4 0 4 4 0 0 0 4 4 6 6 0 1 0-6-6"/>
+      <path d="M-10 0a10 10 0 1 1 10 10 7 7 0 1 1 7-7 4 4 0 1 1-4-4"/>
+      <path d="M-42 5h-9M42 5h9"/>
     </g>
   </defs>
-  <use xlink:href="#cloud" y="2"/><use xlink:href="#cloud" x="-56" y="44"/><use xlink:href="#cloud" x="56" y="44"/>
+  <use xlink:href="#cloud" x="56" y="40"/><use xlink:href="#cloud"/><use xlink:href="#cloud" x="112"/>
+  <use xlink:href="#cloud" y="80"/><use xlink:href="#cloud" x="112" y="80"/>
 </svg>

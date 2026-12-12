@@ -29,7 +29,7 @@ for(const dark of [false,true]){
       left.width!==right.width||left.left!==right.right||new DOMMatrix(right.transform).a!==-1)throw Error('Garland alignment')
     const layer=getComputedStyle(header.querySelector('.country-pattern'))
     const url=layer.maskImage.slice(5,-2)
-    if(!url.endsWith('/patterns/'+header.dataset.cuisine+'.svg')||+layer.opacity>=1||+layer.opacity<=0)throw Error('Missing motif')
+    if(!new URL(url).pathname.endsWith('/patterns/'+header.dataset.cuisine+'.svg')||+layer.opacity>=1||+layer.opacity<=0)throw Error('Missing motif')
     const img=new Image()
     img.src=url
     await img.decode()
@@ -44,7 +44,8 @@ for(const dark of [false,true]){
       if(pictures.length!==1)throw Error('Illustration count for '+cat)
       const css=getComputedStyle(pictures[0])
       const img=new Image()
-      img.src=css.backgroundImage.slice(5,-2)
+      // Chrome selects the first supported image-set candidate.
+      img.src=css.backgroundImage.split('"')[1]
       await img.decode()
       const matches=recipes.filter(r=>r.category===cat)
       if(matches.length&&!matches.some(r=>r.title===btn.title))throw Error('Dish mismatch for '+state.country+' '+cat)

@@ -1,13 +1,14 @@
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="88" height="88" viewBox="0 0 88 88">
   <defs>
-    <path id="stitch" d="M-2-8V-12H-6V-16H-10V-24H-6V-20H-2V-28H2V-20H6V-24H10V-16H6V-12H2V-8ZM10-10V-14H14V-18H18V-14H14V-10Z"/>
+    <!-- A four-unit grid keeps the stitches aligned across repeats. -->
+    <path id="stitch" d="M-2-10V-18H-6V-22H-10V-26H-6V-22H-2V-30H2V-22H6V-26H10V-22H6V-18H2V-10ZM10-10V-18H18V-10Z"/>
     <g id="star">
       <use xlink:href="#stitch"/><use xlink:href="#stitch" transform="rotate(90)"/>
       <use xlink:href="#stitch" transform="rotate(180)"/><use xlink:href="#stitch" transform="rotate(270)"/>
-      <path d="M0-7L7 0 0 7-7 0ZM0-3L3 0 0 3-3 0Z" fill-rule="evenodd"/>
+      <path d="M-6-6H6V6H-6ZM-2-2H2V2H-2Z" fill-rule="evenodd"/>
     </g>
   </defs>
+  <path d="M-2 44L44-2 90 44 44 90ZM2 44L44 2 86 44 44 86Z" fill-rule="evenodd"/>
   <use xlink:href="#star" x="44" y="44"/><use xlink:href="#star"/><use xlink:href="#star" x="88"/>
   <use xlink:href="#star" y="88"/><use xlink:href="#star" x="88" y="88"/>
-  <path d="M0 44L44 0 88 44 44 88Z" stroke="black" stroke-width="3" stroke-dasharray="3.89 3.89" fill="none"/>
 </svg>

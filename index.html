@@ -14,9 +14,50 @@
 <link rel="apple-touch-icon" sizes="180x180" href="./assets/icons/apple-touch-icon.png" />
 <link rel="manifest" href="./site.webmanifest" />
 <link rel="preload" href="./css/style.css?v=20261212-drag" as="style" />
+<link rel="preload" href="./css/watercolor.css?v=1" as="style">
+<link rel="preload" href="./css/winter.css?v=20261212-winter5" as="style">
+<script src="./js/recipe-catalog.js?v=20261212-index" fetchpriority="high" defer></script>
+<script src="./js/product-tags.js?v=20261212-search" defer></script>
+<script src="./js/fodmap-reference.js?v=20260818-profile" defer></script>
+<script src="./js/food-reference.js?v=20261212-kbju1" defer></script>
+<script src="./js/product-portions.js?v=20261212-kbju1" defer></script>
+<script src="./js/chef-food-reference.js?v=20261212-kbju1" defer></script>
+<script src="./js/nutrition-additions.js?v=20261212-kbju1" defer></script>
+<script src="./js/app.js?v=20261212-winter5" fetchpriority="high" defer></script>
+<script>
+  // Start the selected cover before the stylesheets and catalog finish loading.
+  const startsDark=(()=>{
+    try {
+      const {theme}=JSON.parse(localStorage.getItem('tableBookState')||localStorage.getItem('maisonState')||'{}');
+      return theme==='dark';
+    }catch{return false}
+  })();
+  const bookSizes='(max-width: 700px) 89vw, (max-width: 1600px) 44vw, 704px';
+  const dishSizes='(max-width: 700px) 30vw, (max-width: 960px) 20vw, (max-width: 1600px) 16vw, 256px';
+  function avifSet(file,dark){
+    const root='./assets/winter/';
+    if(file==='lemon')return root+'fir-640.avif 640w, '+root+'fir.avif 1000w';
+    const name=dark&&file==='book'?'nightbook':file;
+    return (file==='book'?[720,1080,1536]:[360,512]).map(w=>root+name+'-'+w+'.avif '+w+'w').join(', ');
+  }
+  {
+    for(const file of ['book','caucasus','chinese','japanese']){
+      const link=document.createElement('link');
+      link.rel='preload';link.as='image';link.type='image/avif';
+      link.imageSizes=file==='book'?bookSizes:dishSizes;
+      link.imageSrcset=avifSet(file,startsDark);
+      link.fetchPriority=file==='book'?'high':'low';
+      document.head.append(link);
+    }
+    const fir=document.createElement('link');
+    fir.rel='preload';fir.as='image';fir.type='image/avif';fir.media='(max-width: 480px)';
+    fir.href='./assets/winter/fir-640.avif';
+    document.head.append(fir);
+  }
+</script>
 <link rel="stylesheet" href="./css/style.css?v=20261212-drag" />
 <link rel="stylesheet" href="./css/watercolor.css?v=1">
-<link rel="stylesheet" href="./css/winter.css?v=20261212-winter4">
+<link rel="stylesheet" href="./css/winter.css?v=20261212-winter5">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
@@ -63,9 +104,9 @@
 <div class="stats stats-hidden" hidden aria-hidden="true"><div class="stat"><b id="statRecipes">0</b><span>рецептов</span></div><div class="stat"><b id="statCountries">0</b><span>кухонь</span></div><div class="stat"><b id="statTypes">0</b><span>категорий</span></div><div class="stat"><b id="statHealthy">0</b><span>полезных</span></div></div>
   <section class="book-hero" id="pantryFinder" aria-labelledby="bookHeading">
     <div class="book-spread">
-      <img class="lemon" data-art="lemon" sizes="(max-width: 700px) 65vw, (max-width: 1600px) 32vw, 512px" width="1000" height="333" alt="">
+      <picture class="watercolor"><source type="image/avif" media="(max-width: 480px)" srcset="./assets/winter/fir-640.avif"><source type="image/avif"><img class="lemon" data-art="lemon" sizes="(max-width: 700px) 65vw, (max-width: 1600px) 32vw, 512px" width="1000" height="333" alt=""></picture>
       <h1 id="bookHeading">Что мы сегодня <em>приготовим?</em></h1>
-      <img class="journal" data-art="book" sizes="(max-width: 700px) 96vw, (max-width: 1600px) 56vw, 896px" width="1536" height="1024" fetchpriority="high" alt="Раскрытая книга рецептов с золотым пером">
+      <picture class="watercolor"><source type="image/avif"><img class="journal" data-art="book" width="1536" height="1024" fetchpriority="high" alt="Раскрытая книга рецептов с золотым пером"></picture>
       <script>
         // Start only the selected cover artwork before the catalog scripts load.
         function watercolorSources(file,dark){
@@ -80,13 +121,18 @@
           document.querySelectorAll('img[data-art]').forEach(img=>{
             const {src,srcset}=watercolorSources(img.dataset.art,dark);
             if(img.getAttribute('src')===src) return;
+            if(img.dataset.art==='book')img.sizes=bookSizes;
+            const source=img.previousElementSibling;
+            if(source){
+              source.sizes=img.sizes;
+              source.srcset=avifSet(img.dataset.art,dark);
+            }
             if(srcset) img.srcset=srcset;
             img.src=src;
           });
         }
         (()=>{
-          let dark=false;
-          try{dark=JSON.parse(localStorage.getItem('tableBookState')||localStorage.getItem('maisonState')||'{}').theme==='dark'}catch{}
+          const dark=startsDark;
           document.documentElement.classList.toggle('dark',dark);
           document.body.classList.toggle('dark',dark);
           updateWatercolors(dark);
@@ -129,13 +175,5 @@
 <div class="modal" id="modal" role="dialog" aria-modal="true"><article class="dialog" id="dialog"><header class="dialog-head" id="dialogHead"><div class="dialog-title"><div><div class="tags" id="modalTags"></div><h2 id="modalTitle"></h2></div><button class="close" id="closeModal">×</button></div></header><div class="dialog-body" id="modalBody"></div></article></div>
 <div class="meal-picker-modal" id="mealPickerModal" hidden><article class="meal-picker-dialog"><header class="meal-picker-head"><div><span id="mealPickerSlotLabel">Приём пищи</span><h3 id="mealPickerTitle">Выберите блюдо</h3></div><button class="close" id="closeMealPicker" type="button" aria-label="Закрыть">×</button></header><div class="meal-picker-body"><label class="meal-picker-search"><span class="meal-picker-search-icon" aria-hidden="true">⌕</span><input class="meal-search" id="mealPickerSearch" type="search" inputmode="search" autocomplete="off" aria-label="Поиск блюда" placeholder="Найти блюдо по названию или ингредиенту"></label><button class="meal-picker-back" id="mealPickerBack" type="button" hidden>← Назад</button><div class="meal-pick-grid meal-pick-grid-modal" id="mealPickerGrid"></div><p class="meal-picker-note" id="mealPickerNote"></p></div></article></div>
 
-<script src="./js/recipe-catalog.js?v=20261212-index" defer></script>
-<script src="./js/product-tags.js?v=20261212-search" defer></script>
-<script src="./js/fodmap-reference.js?v=20260818-profile" defer></script>
-<script src="./js/food-reference.js?v=20261212-kbju1" defer></script>
-<script src="./js/product-portions.js?v=20261212-kbju1" defer></script>
-<script src="./js/chef-food-reference.js?v=20261212-kbju1" defer></script>
-<script src="./js/nutrition-additions.js?v=20261212-kbju1" defer></script>
-<script src="./js/app.js?v=20261212-winter4" defer></script>
 </body>
 </html>

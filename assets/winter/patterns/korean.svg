@@ -1,13 +1,14 @@
-<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="80" height="80" viewBox="0 0 80 80" fill="none" stroke="black" stroke-width="1.5">
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="80" height="80" viewBox="0 0 80 80">
   <defs>
-    <path id="petal" d="M0-6C-13-9-12-22-6-21Q0-31 6-21C12-22 13-9 0-6ZM0-7V-19"/>
-    <g id="blossom">
-      <circle r="5"/><circle r="2" fill="black"/>
+    <path id="petal" d="M0-6C-9-10-10-20-5-21Q0-28 5-21C10-20 9-10 0-6ZM0-11V-18"/>
+    <g id="flower" fill="none" stroke="black" stroke-width="1.55" stroke-linecap="round">
+      <circle r="5"/><circle r="1" fill="black"/>
       <use xlink:href="#petal"/><use xlink:href="#petal" transform="rotate(90)"/>
       <use xlink:href="#petal" transform="rotate(180)"/><use xlink:href="#petal" transform="rotate(270)"/>
     </g>
   </defs>
-  <path d="M0 0L80 80M80 0L0 80M0 40L40 0 80 40 40 80Z"/>
-  <use xlink:href="#blossom" x="40" y="40"/><use xlink:href="#blossom"/><use xlink:href="#blossom" x="80"/>
-  <use xlink:href="#blossom" y="80"/><use xlink:href="#blossom" x="80" y="80"/>
+  <path d="M0 40L40 0 80 40 40 80Z M14 14L26 26M54 26L66 14M54 54L66 66M14 66L26 54" stroke="black" fill="none" stroke-width="1.55"/>
+  <path d="M15 20L20 15 25 20 20 25ZM55 20L60 15 65 20 60 25ZM15 60L20 55 25 60 20 65ZM55 60L60 55 65 60 60 65Z"/>
+  <use xlink:href="#flower" x="40" y="40"/><use xlink:href="#flower"/><use xlink:href="#flower" x="80"/>
+  <use xlink:href="#flower" y="80"/><use xlink:href="#flower" x="80" y="80"/>
 </svg>
