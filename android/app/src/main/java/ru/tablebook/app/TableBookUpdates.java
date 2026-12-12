@@ -1,0 +1,204 @@
+package ru.tablebook.app;
+
+import android.content.*;
+import android.content.pm.*;
+import android.net.Uri;
+import android.os.Build;
+import android.provider.Settings;
+import android.widget.Toast;
+import androidx.appcompat.app.AlertDialog;
+import androidx.core.content.FileProvider;
+import androidx.core.content.pm.PackageInfoCompat;
+import com.getcapacitor.*;
+import com.getcapacitor.annotation.CapacitorPlugin;
+import java.io.*;
+import java.util.Arrays;
+import java.util.Locale;
+import java.util.concurrent.*;
+import org.json.JSONObject;
+
+@CapacitorPlugin(name = "TableBookUpdates")
+public class TableBookUpdates extends Plugin {
+    private static final long DAY = 86400000L;
+    private static final ExecutorService IO = Executors.newSingleThreadExecutor();
+    private boolean busy, foreground, manual;
+    private UpdateRelease afterSettings;
+    private Runnable pending;
+    private AlertDialog progress;
+
+    private SharedPreferences prefs() {
+        return getContext().getSharedPreferences("app-updates", Context.MODE_PRIVATE);
+    }
+
+    @Override protected void handleOnResume() {
+        foreground = true;
+        if (pending != null) {
+            Runnable result = pending;
+            pending = null;
+            result.run();
+        } else if (afterSettings != null) {
+            UpdateRelease release = afterSettings;
+            afterSettings = null;
+            if (canInstall()) prepare(release);
+            else toast("Установка не разрешена. Обновление можно повторить позже.");
+        } else if (!busy && progress == null) {
+            long elapsed = System.currentTimeMillis() - prefs().getLong("checked", 0);
+            if (elapsed < 0 || elapsed >= DAY) startCheck(false);
+        }
+    }
+
+    @Override protected void handleOnPause() { foreground = false; }
+
+    @Override protected void handleOnDestroy() {
+        pending = null;
+        if (progress != null) progress.dismiss();
+    }
+
+    private void ui(Runnable result) {
+        getActivity().runOnUiThread(() -> {
+            if (getActivity().isFinishing() || getActivity().isDestroyed()) return;
+            if (foreground) result.run();
+            else pending = result;
+        });
+    }
+
+    @PluginMethod public void check(PluginCall call) {
+        getActivity().runOnUiThread(() -> {
+            if (!busy) startCheck(true);
+            else {
+                manual = true;
+                toast("Проверка уже идёт…");
+            }
+            call.resolve();
+        });
+    }
+
+    private void toast(String message) {
+        Toast.makeText(getContext(), message, Toast.LENGTH_SHORT).show();
+    }
+
+    private void startCheck(boolean requested) {
+        busy = true;
+        manual = requested;
+        if (requested) toast("Проверяю обновления…");
+        IO.execute(() -> {
+            try {
+                PackageInfo installed = getContext().getPackageManager().getPackageInfo(getContext().getPackageName(), 0);
+                ByteArrayOutputStream data = new ByteArrayOutputStream();
+                UpdateRelease.fetch(UpdateRelease.MANIFEST, data, 8192);
+                JSONObject json = new JSONObject(data.toString("UTF-8"));
+                UpdateRelease release = new UpdateRelease(json.getInt("versionCode"), json.getString("versionName"),
+                        json.getString("sha256"), json.getLong("size"));
+                boolean newer = release.code > PackageInfoCompat.getLongVersionCode(installed);
+                if (!newer) apk().delete();
+                prefs().edit().putLong("checked", System.currentTimeMillis()).apply();
+                ui(() -> {
+                    busy = false;
+                    if (newer) offer(release, installed.versionName);
+                    else if (manual) toast("Установлена последняя версия Table book " + installed.versionName);
+                });
+            } catch (Exception e) {
+                ui(() -> {
+                    busy = false;
+                    if (manual) toast("Не удалось проверить обновления. Проверьте подключение к GitHub.");
+                });
+            }
+        });
+    }
+
+    private void offer(UpdateRelease release, String current) {
+        String size = String.format(Locale.getDefault(), "%.1f МБ", release.bytes / 1048576.0);
+        new AlertDialog.Builder(getActivity())
+            .setTitle("Table book " + release.name)
+            .setMessage("Сейчас установлена версия " + current + ". Скачать обновление с GitHub (" +
+                    size + ")? Установку нужно будет подтвердить в Android.")
+            .setNegativeButton("Позже", null)
+            .setPositiveButton("Обновить", (d, w) -> prepare(release)).show();
+    }
+
+    private File apk() { return new File(getContext().getCacheDir(), "tablebook-update.apk"); }
+
+    private void prepare(UpdateRelease release) {
+        if (busy) return;
+        busy = true;
+        progress = new AlertDialog.Builder(getActivity()).setTitle("Обновление Table book")
+                .setMessage("Загрузка и проверка файла…").setCancelable(false)
+                .setNegativeButton("Отмена", null).show();
+        AlertDialog active = progress;
+        Future<?> task = IO.submit(() -> {
+            boolean valid = false;
+            File file = apk();
+            try {
+                if (!release.intact(file)) {
+                    try (OutputStream out = new FileOutputStream(file)) {
+                        UpdateRelease.fetch(release.url(), out, release.bytes);
+                    }
+                }
+                valid = release.intact(file) && signedUpgrade(file, release);
+            } catch (Exception ignored) {
+                // Fail closed on network errors, invalid archives and unsupported signatures.
+            }
+            if (!valid) file.delete();
+            boolean verified = valid;
+            ui(() -> {
+                if (progress != active) return;
+                progress.dismiss();
+                progress = null;
+                busy = false;
+                if (verified) install(release);
+                else toast("Не удалось загрузить или проверить APK. Установка отменена.");
+            });
+        });
+        progress.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener(v -> {
+            task.cancel(true);
+            progress.dismiss();
+            progress = null;
+            busy = false;
+        });
+    }
+
+    @SuppressWarnings("deprecation")
+    private boolean signedUpgrade(File file, UpdateRelease release) throws PackageManager.NameNotFoundException {
+        PackageManager pm = getContext().getPackageManager();
+        String id = getContext().getPackageName();
+        int flags = Build.VERSION.SDK_INT >= 28 ? PackageManager.GET_SIGNING_CERTIFICATES : PackageManager.GET_SIGNATURES;
+        PackageInfo own = pm.getPackageInfo(id, flags);
+        PackageInfo next = pm.getPackageArchiveInfo(file.getAbsolutePath(), flags);
+        if (next == null) return false;
+        Signature[] a = Build.VERSION.SDK_INT >= 28 ? own.signingInfo.getApkContentsSigners() : own.signatures;
+        Signature[] b = Build.VERSION.SDK_INT >= 28 ? next.signingInfo.getApkContentsSigners() : next.signatures;
+        return release.matches(PackageInfoCompat.getLongVersionCode(own), PackageInfoCompat.getLongVersionCode(next),
+                next.versionName, next.packageName, id, a != null && a.length > 0 && Arrays.equals(a, b));
+    }
+
+    private boolean canInstall() {
+        return Build.VERSION.SDK_INT < 26 || getContext().getPackageManager().canRequestPackageInstalls();
+    }
+
+    private void install(UpdateRelease release) {
+        if (!canInstall()) {
+            new AlertDialog.Builder(getActivity()).setTitle("Разрешение Android")
+                .setMessage("Чтобы продолжить, разрешите установку из Table book и вернитесь в приложение.")
+                .setNegativeButton("Отмена", null)
+                .setPositiveButton("В настройки", (d, w) -> {
+                    try {
+                        afterSettings = release;
+                        getActivity().startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                Uri.parse("package:" + getContext().getPackageName())));
+                    } catch (ActivityNotFoundException | SecurityException ex) {
+                        afterSettings = null;
+                        toast("Настройки установки недоступны на устройстве.");
+                    }
+                }).show();
+            return;
+        }
+        try {
+            Uri uri = FileProvider.getUriForFile(getContext(), getContext().getPackageName() + ".fileprovider", apk());
+            getActivity().startActivity(new Intent(Intent.ACTION_VIEW)
+                    .setDataAndType(uri, "application/vnd.android.package-archive")
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
+        } catch (ActivityNotFoundException | SecurityException | IllegalArgumentException e) {
+            toast("Android не смог открыть установщик.");
+        }
+    }
+}
