@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="80" height="80" viewBox="0 0 80 80" fill="none" stroke="black">
+  <path stroke-width="3" d="M0 4H34V26H12V15H23M6 4V34H46V4H74V26H52V15H63M46 34H80M0 34H6"/>
+  <path stroke-width="1.5" d="M0 40H80M0 78H80"/>
+  <defs>
+    <g id="fan" stroke-width="1.6">
+      <path d="M0 0Q-7-18 0-25Q7-18 0 0M-3 0Q-18-11-11-20Q-6-16-3 0M3 0Q18-11 11-20Q6-16 3 0M-5 2Q-18-9-20 1Q-17 6-13 2M5 2Q18-9 20 1Q17 6 13 2"/>
+      <circle r="2.3" cy="2" fill="black"/>
+    </g>
+  </defs>
+  <use xlink:href="#fan" x="20" y="69"/><use xlink:href="#fan" x="60" y="69"/>
+</svg>

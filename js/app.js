@@ -1329,7 +1329,9 @@ function renderCountry(country){
   state.country=country;
   saveState();
   const th=theme(country), list=catalogRecipesForCountry(country), cats=orderedCountryCategories(list);
-  $('#countryHead').style.setProperty('--head-bg', th.bg);
+  const header=$('#countryHead');
+  header.style.setProperty('--head-bg',th.bg);
+  header.dataset.cuisine=cuisineArt.get(country)?.[0]||'';
   const titleArt=$('#cuisineArt');
   if(titleArt) titleArt.innerHTML=countryImageHtml(country,'cuisine-cover');
   $('#countryTitle').textContent=country;

@@ -221,23 +221,55 @@ body .meal-type-card .chapter-art{width:53px!important}
  body .category-choice .cat-tile>div span{font-size:13px!important}
  body .category-choice .chapter-art{width:clamp(60px,17vw,74px)!important}
 }
+/* Let the paper show through behind the type. Both corners reuse the home garland. */
 body #country #countryHead{
  display:flex!important;flex-direction:column!important;justify-content:center!important;align-items:center!important;
- min-height:176px!important;padding:22px 0!important;gap:14px!important;
+ position:relative!important;isolation:isolate;overflow:hidden!important;
+ min-height:0!important;padding:12px 0 18px!important;gap:10px!important;
+ background:linear-gradient(90deg,var(--tb-wash),var(--tb-field) 43% 57%,var(--tb-wash))!important;
+ --garland:min(33%,410px);--pattern-ink:var(--tb-gold);--pattern-opacity:.20;
 }
-body #countryHead>div:first-child{position:static!important;padding:0!important;width:57%!important;text-align:center!important}
+#countryHead[data-cuisine="japanese"]{--pattern:url("../assets/winter/patterns/japanese.svg");--pattern-size:62px}
+#countryHead[data-cuisine="chinese"]{--pattern:url("../assets/winter/patterns/chinese.svg");--pattern-size:108px}
+#countryHead[data-cuisine="korean"]{--pattern:url("../assets/winter/patterns/korean.svg");--pattern-size:80px}
+#countryHead[data-cuisine="thai"]{--pattern:url("../assets/winter/patterns/thai.svg");--pattern-size:66px}
+#countryHead[data-cuisine="russia"]{--pattern:url("../assets/winter/patterns/russia.svg");--pattern-size:82px}
+#countryHead[data-cuisine="caucasus"]{--pattern:url("../assets/winter/patterns/caucasus.svg");--pattern-size:96px}
+#countryHead[data-cuisine="mediterranean"]{--pattern:url("../assets/winter/patterns/mediterranean.svg");--pattern-size:76px}
+body #country #countryHead .country-pattern{
+ position:absolute!important;inset:0;pointer-events:none;z-index:-2!important;
+ background:linear-gradient(90deg,var(--pattern-ink),transparent 42% 58%,var(--pattern-ink));
+ opacity:var(--pattern-opacity);
+ mask:var(--pattern,none) center / var(--pattern-size,80px) auto repeat;
+}
+body #country #countryHead::before,body #country #countryHead::after{
+ content:""!important;display:block!important;position:absolute!important;
+ inset:-3% auto auto -1%!important;width:var(--garland)!important;height:auto!important;aspect-ratio:3/1;
+ background:url("../assets/winter/fir-640.webp") center top / 100% auto no-repeat!important;
+ border:none!important;border-radius:0!important;box-shadow:none!important;
+ pointer-events:none;opacity:1!important;filter:none!important;z-index:-1;
+}
+body #country #countryHead::after{left:auto!important;right:-1%!important;transform:scaleX(-1)!important}
+body.dark #country #countryHead::before,body.dark #country #countryHead::after{filter:brightness(.88) saturate(.92)!important}
+body #countryHead>div:first-child{position:static!important;padding:0!important;width:62%!important;text-align:center!important}
 body #country #countryHead #backBtn{
- position:absolute!important;left:1.6%!important;top:6px!important;margin:0!important;
- background:none!important;border:none!important
+ position:absolute!important;left:1.5%!important;bottom:10px!important;top:auto!important;margin:0!important;
+ background:var(--tb-field)!important;border:1px solid var(--tb-rule)!important;border-radius:24px!important;padding:5px 14px 5px 8px!important
 }
 body #countryHead #cuisineArt{
- position:absolute!important;left:6%!important;top:55%!important;width:16%;transform:translateY(-50%)!important
+ display:flex!important;position:static!important;transform:none!important;
+ align-items:center;justify-content:center;gap:12px;margin:0 auto 2px;
 }
-body #countryHead #cuisineArt .cuisine-cover{width:clamp(105px,10.3vw,134px)!important;margin:0 auto}
-body #country #countryHead:after{right:5%!important;bottom:12%!important}
+body #countryHead #cuisineArt .cuisine-cover{width:78px!important;margin:0!important}
+body #cuisineArt::before,body #cuisineArt::after{
+ content:"";width:min(9vw,100px);height:16px;
+ background:url("../assets/winter/glint.svg") right center / 14px auto no-repeat,
+ linear-gradient(90deg,transparent,var(--tb-line)) left center / calc(100% - 19px) 1px no-repeat;
+}
+body #cuisineArt::after{transform:scaleX(-1)}
 body #countryHead #countryTitle{margin:0 auto!important;text-align:center!important;line-height:1.2!important}
-body #countryHead #countryNote{margin:7px auto 0!important;text-align:center!important}
-body #countryHead #countryMeta{display:flex!important;justify-content:center!important;gap:0!important;margin:0!important}
+body #countryHead #countryNote{width:fit-content!important;margin:7px auto 0!important;text-align:center!important}
+body #countryHead #countryMeta{display:flex!important;width:fit-content!important;justify-content:center!important;gap:0!important;margin:0!important}
 body #country #countryHead #countryMeta .pill{
  background:none!important;border:none!important;border-radius:0!important;outline:0!important;
  padding:0 14px!important;font:500 14px/1.3 var(--ui)!important;color:var(--pine)!important;
@@ -248,14 +280,27 @@ body #country>.section-title{margin:24px auto 18px!important;padding:0!important
 body #country>.section-title h2{margin:0 auto!important}
 body #country>.section-title p{margin:5px auto 0!important}
 @media(max-width:760px){
- body #country #countryHead{min-height:0!important;gap:9px!important;padding:23px 6px 14px!important}
+ body #country #countryHead{--garland:min(39%,218px);gap:9px!important;padding:24px 6px 15px!important}
  body #countryHead>div:first-child{width:100%!important}
- body #countryHead #cuisineArt{position:static!important;display:block!important;transform:none!important;width:auto}
- body #countryHead #cuisineArt .cuisine-cover{width:74px!important;margin:0 auto 3px}
- body #country #countryHead:after{right:2%!important;top:6px!important;bottom:auto!important}
+ body #countryHead #cuisineArt .cuisine-cover{width:66px!important}
+ body #country #countryHead .country-pattern{
+   background:radial-gradient(ellipse 59% 84% at center 67%,transparent 45%,var(--pattern-ink));
+   mask-size:calc(var(--pattern-size,80px)*.74) auto;
+ }
+ body #cuisineArt::before,body #cuisineArt::after{width:14px}
  body #countryHead #countryTitle{font-size:clamp(22px,6.5vw,28px)!important}
  body #country #countryHead #countryMeta .pill{font-size:13px!important;padding-inline:10px!important}
  body #country>.section-title{margin:17px auto 13px!important}
+}
+@media(max-width:599px){
+ body #country #countryHead{--garland:min(39%,150px)}
+ body #country #countryHead #backBtn{
+   top:48px!important;bottom:auto!important;left:2%!important;font-size:13px!important;
+   padding:4px 9px 4px 4px!important;min-height:40px!important;
+ }
+}
+@media(max-width:359px){
+ body #cuisineArt::before,body #cuisineArt::after{display:none}
 }
 body .recipe-card h3{font:500 clamp(18px,1.42vw,24px)/1.32 var(--tb-serif)!important;color:var(--tb-ink)!important}
 body .recipe-card .recipe-open-card{background:none!important;color:inherit!important;border:none!important}

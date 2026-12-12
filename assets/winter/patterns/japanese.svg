@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="64" height="32" viewBox="0 0 64 32">
+  <defs>
+    <clipPath id="crest"><path d="M0-1H64V16A32 32 0 0 0 32 48 32 32 0 0 0 0 16Z"/></clipPath>
+    <g id="wave" clip-path="url(#crest)" fill="none" stroke="black" stroke-width="1.5">
+      <circle cx="32" cy="32" r="31.8"/><circle cx="32" cy="32" r="26"/>
+      <circle cx="32" cy="32" r="20"/><circle cx="32" cy="32" r="14"/>
+      <circle cx="32" cy="32" r="8"/><circle cx="32" cy="32" r="2" fill="black"/>
+    </g>
+  </defs>
+  <use xlink:href="#wave" y="-32"/><use xlink:href="#wave" x="-32" y="-16"/><use xlink:href="#wave" x="32" y="-16"/>
+  <use xlink:href="#wave"/><use xlink:href="#wave" x="-32" y="16"/><use xlink:href="#wave" x="32" y="16"/>
+</svg>

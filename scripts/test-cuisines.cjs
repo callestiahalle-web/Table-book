@@ -17,11 +17,25 @@ const countries=await page.locator('#countryGrid button').evaluateAll(bs=>bs.map
 assert.equal(countries.length,7)
 for(const dark of [false,true]){
  const seen=new Set()
+ const patterns=new Set()
  if(dark)await page.click('#themeBtn')
  for(const country of countries){
   await page.evaluate(c=>showCountry(c),country)
   await page.waitForSelector('#categoryChoice button')
   assert.equal(await page.locator('#categoryChoice [aria-pressed=true]').count(),0)
+  const pattern=await page.locator('#countryHead').evaluate(async header=>{
+    const left=getComputedStyle(header,'::before'),right=getComputedStyle(header,'::after')
+    if(!left.backgroundImage.includes('fir-640.webp')||left.backgroundImage!==right.backgroundImage||
+      left.width!==right.width||left.left!==right.right||new DOMMatrix(right.transform).a!==-1)throw Error('Garland alignment')
+    const layer=getComputedStyle(header.querySelector('.country-pattern'))
+    const url=layer.maskImage.slice(5,-2)
+    if(!url.endsWith('/patterns/'+header.dataset.cuisine+'.svg')||+layer.opacity>=1||+layer.opacity<=0)throw Error('Missing motif')
+    const img=new Image()
+    img.src=url
+    await img.decode()
+    return url
+  })
+  patterns.add(pattern)
   const illustrations=await page.locator('#categoryChoice button').evaluateAll(async tiles=>{
     const recipes=catalogRecipesForCountry(state.country)
     return Promise.all(tiles.map(async btn=>{
@@ -42,11 +56,20 @@ for(const dark of [false,true]){
     assert(!seen.has(key),'Repeated category illustration '+key)
     seen.add(key)
   }
-  for(const width of [320,390,540,768,961,1080,1366]){
+  for(const width of [320,360,390,540,599,600,760,761,768,961,1080,1366]){
    await page.setViewportSize({width,height:850})
    const check=await page.evaluate(()=>{
      const grid=document.querySelector('#categoryChoice')
      const rows=new Map(),errors=[]
+     const rect=s=>document.querySelector(s).getBoundingClientRect()
+     const head=rect('#countryHead'),back=rect('#backBtn'),layer=rect('.country-pattern')
+     if(layer.width<head.width-3||layer.height<head.height-3)errors.push('pattern coverage')
+     for(const sel of ['#cuisineArt img','#countryTitle','#countryNote','#countryMeta']){
+       const box=rect(sel)
+       if(Math.abs(box.left+box.right-head.left-head.right)>2)errors.push('off centre '+sel)
+       if(back.right>box.left&&back.top<box.bottom&&back.bottom>box.top)errors.push('back overlaps '+sel)
+     }
+     if(document.querySelector('#countryTitle').scrollWidth>head.width)errors.push('title overflow')
      for(const btn of grid.children){
        const b=btn.getBoundingClientRect(),txt=btn.querySelector('strong'),art=btn.querySelector('.chapter-art')
        if(!art||!getComputedStyle(art).backgroundImage.includes('chapters-'))errors.push('missing art')
@@ -73,5 +96,6 @@ for(const dark of [false,true]){
   assert(await page.isVisible('#clearCat'))
   await page.click('#backBtn')
  }
+ assert.equal(patterns.size,countries.length)
 }
 }finally{await browser.close()}})()

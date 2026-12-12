@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="80" height="80" viewBox="0 0 80 80" fill="none" stroke="black" stroke-width="1.5">
+  <defs>
+    <path id="petal" d="M0-6C-13-9-12-22-6-21Q0-31 6-21C12-22 13-9 0-6ZM0-7V-19"/>
+    <g id="blossom">
+      <circle r="5"/><circle r="2" fill="black"/>
+      <use xlink:href="#petal"/><use xlink:href="#petal" transform="rotate(90)"/>
+      <use xlink:href="#petal" transform="rotate(180)"/><use xlink:href="#petal" transform="rotate(270)"/>
+    </g>
+  </defs>
+  <path d="M0 0L80 80M80 0L0 80M0 40L40 0 80 40 40 80Z"/>
+  <use xlink:href="#blossom" x="40" y="40"/><use xlink:href="#blossom"/><use xlink:href="#blossom" x="80"/>
+  <use xlink:href="#blossom" y="80"/><use xlink:href="#blossom" x="80" y="80"/>
+</svg>
