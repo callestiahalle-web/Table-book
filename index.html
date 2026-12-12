@@ -2,10 +2,11 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8" />
+<style>@layer winter,book-surfaces;</style>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <title>Table book</title>
 <meta name="description" content="Книга рецептов." />
-<meta name="theme-color" content="#FAF4E6" />
+<meta name="theme-color" content="#fcf8f0" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-title" content="Table book" />
 <link rel="icon" href="./assets/icons/favicon.ico" sizes="any" />
@@ -15,6 +16,7 @@
 <link rel="preload" href="./css/style.css?v=20261212-drag" as="style" />
 <link rel="stylesheet" href="./css/style.css?v=20261212-drag" />
 <link rel="stylesheet" href="./css/watercolor.css?v=1">
+<link rel="stylesheet" href="./css/winter.css?v=20261212-winter1">
 </head>
 <body>
 <div class="shell">
@@ -54,13 +56,13 @@
 <div class="stats stats-hidden" hidden aria-hidden="true"><div class="stat"><b id="statRecipes">0</b><span>рецептов</span></div><div class="stat"><b id="statCountries">0</b><span>кухонь</span></div><div class="stat"><b id="statTypes">0</b><span>категорий</span></div><div class="stat"><b id="statHealthy">0</b><span>полезных</span></div></div>
   <section class="book-hero" id="pantryFinder" aria-labelledby="bookHeading">
     <div class="book-spread">
-      <img class="lemon" data-art="lemon" sizes="(max-width: 700px) 68vw, (max-width: 1600px) 43vw, 688px" width="1000" height="333" alt="">
+      <img class="lemon" data-art="lemon" sizes="(max-width: 700px) 65vw, (max-width: 1600px) 32vw, 512px" width="1000" height="333" alt="">
       <h1 id="bookHeading">Что мы сегодня <em>приготовим?</em></h1>
       <img class="journal" data-art="book" sizes="(max-width: 700px) 96vw, (max-width: 1600px) 56vw, 896px" width="1536" height="1024" fetchpriority="high" alt="Раскрытая книга рецептов с золотым пером">
       <script>
         // Start only the selected cover artwork before the catalog scripts load.
         function watercolorSources(file,dark){
-          const base='./assets/watercolor/'+(dark?'dark/':'')+file;
+          const base='./assets/winter/'+(file==='lemon'?'fir':dark&&file.startsWith('book')?'night'+file:file);
           const src=base+'.webp';
           const srcset=file==='book' ? base+'-small.webp 800w, '+base+'-1200.webp 1200w, '+src+' 1536w'
             : file==='lemon' ? base+'-640.webp 640w, '+src+' 1000w'
@@ -127,6 +129,6 @@
 <script src="./js/product-portions.js?v=20261212-kbju1" defer></script>
 <script src="./js/chef-food-reference.js?v=20261212-kbju1" defer></script>
 <script src="./js/nutrition-additions.js?v=20261212-kbju1" defer></script>
-<script src="./js/app.js?v=20261212-night1" defer></script>
+<script src="./js/app.js?v=20261212-winter1" defer></script>
 </body>
 </html>

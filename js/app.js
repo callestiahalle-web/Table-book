@@ -982,7 +982,7 @@ function setTheme(){
     tb.setAttribute('title', isDark?'Светлая тема':'Тёмная тема');
   }
   const themeMeta=document.querySelector('meta[name="theme-color"]');
-  if(themeMeta) themeMeta.setAttribute('content', isDark?'#0c1a33':'#FAF4E6');
+  if(themeMeta) themeMeta.setAttribute('content', isDark?'#112338':'#fcf8f0');
   const iconPng=document.querySelector('link[rel="icon"][type="image/png"]');
   if(iconPng) iconPng.setAttribute('href', isDark?'./assets/icons/favicon-dark-32.png':'./assets/icons/favicon-32.png');
   const appleIcon=document.querySelector('link[rel="apple-touch-icon"]');
@@ -1201,7 +1201,27 @@ function setupCountryCarousel(previousCountry=''){
   requestAnimationFrame(updateFocus);
 }
 function refreshCountryCategory(country,anchorTop){renderCountry(country); const pinMenu=()=>{const choice=$('#categoryChoice'); if(!choice) return; const delta=choice.getBoundingClientRect().top-anchorTop; if(Math.abs(delta)>.5) window.scrollTo({top:Math.max(0,window.scrollY+delta),left:0,behavior:'auto'});}; pinMenu(); requestAnimationFrame(pinMenu);}
-function renderCategoryTiles(country){const list=catalogRecipesForCountry(country), cats=orderedCountryCategories(list); const choice=$('#categoryChoice'); choice.innerHTML=''; cats.forEach(cat=>{const count=list.filter(r=>r.category===cat).length; const a=document.createElement('button'); a.className='cat-tile'+(state.filterCat===cat?' active':'')+(state.filterCat && state.filterCat!==cat?' dim':''); a.innerHTML=`<div><strong>${cat}</strong><span>${count} ${plural(count,['блюдо','блюда','блюд'])}</span></div>`; a.onclick=()=>{vibe(10); const anchorTop=choice.getBoundingClientRect().top; state.filterCat = state.filterCat===cat ? null : cat; saveState(); refreshCountryCategory(country,anchorTop);}; choice.appendChild(a);}); $('#catControl').hidden=!state.filterCat;}
+// Line illustrations for the recipe index and meal planner.
+const chapterIcons={
+ 'Завтраки':'M3 8h14v5a7 7 0 0 1-14 0ZM17 9h2a3 3 0 0 1 0 6h-2M2 21h18M7 5q-2-2 0-3m5 3q-2-2 0-3',
+ 'Закуски':'M4 20 21 3M5 10l9 9-4 3-8-8Zm7-1a3 3 0 1 1 6-1 3 3 0 0 1-6 1ZM8 3Q4 2 3 4q1 5 7 4Z',
+ 'Салаты':'M2 12h20q-1 9-10 9T2 12Zm3 0Q0 3 9 7q4-8 7 0 7-1 3 5M8 9l2 3m6-4-2 4',
+ 'Супы':'M2 10h20q0 10-10 10T2 10Zm9 0 9-8M6 7Q4 5 6 3M10 7q-2-2 0-4M8 21h8',
+ 'Горячие блюда':'M2 17h20M4 17a8 8 0 0 1 16 0M3 20h18M10 6a2 2 0 1 1 4 0M8 12l1-1',
+ 'Су-вид':'M3 10h18v8q0 3-3 3H6q-3 0-3-3ZM6 10V4a2 2 0 0 1 4 0v6m-4 6q2-2 4 0t4 0 4 0m-4-9q-2-2 0-4m4 4q-2-2 0-4',
+ 'Гарниры':'M2 12h20q-1 8-10 8T2 12ZM4 12a8 8 0 0 1 16 0M8 8l1-1m3 2 1-1m2-2 1 1M9 21h6',
+ 'Выпечка':'M4 20v-9A5 5 0 0 1 6 3h12a5 5 0 0 1 2 8v9q-8 2-16 0Zm4-10 2-3m2 3 2-3m2 3 2-3',
+ 'Десерты':'M2 13l14-8q5 2 6 8v7H2ZM2 13h20M2 16q3-1 5 0t5 0 5 0 5 0M11 5a2 2 0 1 1-4 0 2 2 0 0 1 4 0ZM10 3l2-2',
+ 'Фрукты':'M12 8C4 3 0 12 6 20q2 3 6 1 4 2 6-1c6-8 2-17-6-12Zm0 0q1-6-3-7M13 6q1-5 7-4-1 5-7 4ZM7 11l-1 2',
+ 'Морепродукты':'M7 12q8-11 16 0-8 11-16 0Zm0 0L1 7v10Zm10-5q-5 5 0 10m1-5h1',
+ 'Соусы':'M3 9h18l-3 8H8L3 9ZM9 20h8M5 10Q-2 8 3 14l4 1m5-6 7-7',
+ 'Мои рецепты':'M2 5q6-2 10 1 4-3 10-1v15q-6-2-10 1-4-3-10-1Zm10 1v15'
+};
+function chapterArt(name){
+ const d=chapterIcons[name];
+ return d?'<svg class="chapter-art" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+d+'"/></svg>':'';
+}
+function renderCategoryTiles(country){const list=catalogRecipesForCountry(country), cats=orderedCountryCategories(list); const choice=$('#categoryChoice'); choice.innerHTML=''; cats.forEach(cat=>{const count=list.filter(r=>r.category===cat).length; const a=document.createElement('button'); a.className='cat-tile'+(state.filterCat===cat?' active':'')+(state.filterCat && state.filterCat!==cat?' dim':''); a.innerHTML=`${chapterArt(cat)}<div><strong>${cat}</strong><span>${count} ${plural(count,['блюдо','блюда','блюд'])}</span></div>`; a.onclick=()=>{vibe(10); const anchorTop=choice.getBoundingClientRect().top; state.filterCat = state.filterCat===cat ? null : cat; saveState(); refreshCountryCategory(country,anchorTop);}; choice.appendChild(a);}); $('#catControl').hidden=!state.filterCat;}
 function recipeCard(r){const badge=r.healthy?'<span class="recipe-badge">Полезный</span>':''; const origin=originLabel(r); const source=r.source==='custom'?'custom':'base'; return `<article class="recipe-card recipe-card-with-like">${badge}<button class="recipe-open-card" data-open="${esc(r.id)}" data-source="${source}" type="button"><h3>${esc(r.title)}</h3>${origin?`<div class="recipe-origin">${esc(origin)}</div>`:''}<div class="recipe-meta"><span>${esc(r.time||'—')}</span><span>${r.servings||1} порц.</span><span>${esc(r.difficulty||'легко')}</span></div></button>${likeButtonHtml(r.id,source,'')}</article>`}
 const productTagSystem=window.TABLE_BOOK_PRODUCT_TAGS||null;
 function normalizePantryTags(tags){return [...new Set((Array.isArray(tags)?tags:[]).flatMap(value=>String(value||'').split(/[,;\n]+/)).map(value=>productTagSystem?.resolve(value)||normalizePortionName(value)).filter(value=>value.length>1))].slice(0,12);}
@@ -1847,8 +1867,8 @@ async function renderMealDishPicker(){
     if(slotLabel) slotLabel.textContent=slotName;
     if(back) back.hidden=true;
     grid.className='meal-type-grid meal-type-grid-modal';
-    const myRecipesCard=`<button class="meal-type-card meal-type-card-personal" type="button" data-pick-my-recipes><b>Мои рецепты</b><span>${myCount} ${plural(myCount,['блюдо','блюда','блюд'])}</span></button>`;
-    const catalogCards=cats.map(x=>`<button class="meal-type-card" type="button" data-pick-category="${esc(x.category)}"><b>${esc(x.category)}</b><span>${x.count} ${plural(x.count,['блюдо','блюда','блюд'])}</span></button>`).join('');
+    const myRecipesCard=`<button class="meal-type-card meal-type-card-personal" type="button" data-pick-my-recipes>${chapterArt('Мои рецепты')}<b>Мои рецепты</b><span>${myCount} ${plural(myCount,['блюдо','блюда','блюд'])}</span></button>`;
+    const catalogCards=cats.map(x=>`<button class="meal-type-card" type="button" data-pick-category="${esc(x.category)}">${chapterArt(x.category)}<b>${esc(x.category)}</b><span>${x.count} ${plural(x.count,['блюдо','блюда','блюд'])}</span></button>`).join('');
     grid.innerHTML=myRecipesCard+catalogCards;
     if(note) note.textContent='';
     grid.querySelector('[data-pick-my-recipes]').onclick=()=>{mealPickerDialog.category=MEAL_MY_RECIPES_CATEGORY; mealPickerDialog.country='Мои рецепты'; mealPickerDialog.step='dish'; renderMealDishPicker();};
@@ -3800,7 +3820,7 @@ function renderMyCategoryTiles(){
   const counts=myCategoryCounts();
   wrap.innerHTML=categoryOrder.map(cat=>{
     const active=state.myCat===cat?' active':'';
-    return `<button class="cat-tile my-cat-tile${active}" data-my-cat="${esc(cat)}" type="button"><div><strong>${cat}</strong><span>${counts[cat]||0} ${plural(counts[cat]||0,['блюдо','блюда','блюд'])}</span></div></button>`;
+    return `<button class="cat-tile my-cat-tile${active}" data-my-cat="${esc(cat)}" type="button">${chapterArt(cat)}<div><strong>${cat}</strong><span>${counts[cat]||0} ${plural(counts[cat]||0,['блюдо','блюда','блюд'])}</span></div></button>`;
   }).join('');
   $$('[data-my-cat]').forEach(btn=>btn.onclick=()=>{
     state.myCat=btn.dataset.myCat;

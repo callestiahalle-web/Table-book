@@ -14,6 +14,10 @@ return route.fulfill({path:file})
 await page.goto('http://test.local/')
 page.setDefaultTimeout(5000)
 assert.equal(await page.locator('#countryGrid .dish-painting').count(),7)
+await page.evaluate(()=>document.fonts.ready)
+assert(await page.evaluate(()=>document.fonts.check('400 24px Lora','Что мы сегодня')&&
+  document.fonts.check('italic 400 24px Lora','приготовим?')&&
+  getComputedStyle(document.querySelector('#bookHeading')).fontFamily.includes('Lora')))
 assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),width)
 const readArt=()=>page.locator('#home img').evaluateAll(async images=>{
   await Promise.all(images.map(img=>img.decode()))
@@ -21,19 +25,20 @@ const readArt=()=>page.locator('#home img').evaluateAll(async images=>{
 })
 const art=await readArt()
 assert.equal(new Set(art).size,9)
-assert(art.every(url=>url.includes('/assets/watercolor/')&&!url.includes('/dark/')))
-const nightArt=art.map(url=>url.replace('/watercolor/','/watercolor/dark/'))
+assert(art.every(url=>url.includes('/assets/winter/')&&!url.includes('/nightbook')))
+assert(art.some(url=>url.includes('/winter/book'))&&art.some(url=>url.includes('/winter/fir')))
+const nightArt=art.map(url=>url.replace('/winter/book','/winter/nightbook'))
 await page.click('#themeBtn')
 assert.deepEqual(await readArt(),nightArt)
 if(width===390){
   const requests=[]
-  const track=req=>{if(req.url().includes('/watercolor/'))requests.push(req.url())}
+  const track=req=>{if(req.url().includes('/winter/'))requests.push(req.url())}
   page.on('request',track)
   await page.reload()
   assert(await page.evaluate(()=>document.body.classList.contains('dark')))
   assert.deepEqual(await readArt(),nightArt)
   page.off('request',track)
-  assert(requests.length>0&&requests.every(url=>url.includes('/watercolor/dark/')))
+  assert(requests.length>0&&requests.every(url=>!url.includes('/winter/book'))&&requests.some(url=>url.includes('/winter/nightbook')))
 }
 await page.click('#themeBtn')
 assert.deepEqual(await readArt(),art)
@@ -111,7 +116,7 @@ assert(await page.locator('#country').isVisible())
 await page.click('#themeBtn')
 assert(await page.locator('#cuisineArt img').evaluate(async img=>{
   await img.decode()
-  return img.currentSrc.includes('/watercolor/dark/')
+  return img.currentSrc.includes('/winter/')&&getComputedStyle(img).filter.includes('brightness')
 }))
 await page.close()
 }
