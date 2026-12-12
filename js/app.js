@@ -377,6 +377,7 @@ async function loadBaseRecipeDetails(recipeId){
     const detail=await response.json();
     if(String(detail?.id||'')!==id) throw new Error('Получена карточка другого рецепта');
     const merged=Object.assign({},baseRecipeIndex.get(id)||{},detail);
+    if(merged.nutritionEstimated&&!detail.nutrition){delete merged.nutrition;delete merged.nutritionEstimated;}
     baseRecipeIndex.set(id,merged);
     recipeDetailCache.set(id,merged);
     invalidateCatalogRecipeCache();
@@ -548,6 +549,17 @@ function queueBackupSave(delay=650){
   backupSaveTimer=setTimeout(()=>{backupSaveTimer=null;persistBackup();},delay);
 }
 function clearInMemoryPersonalData(){
+  resetShoppingList();
+  mealAccountGeneration++;
+  mealDayWrites.clear();
+  cloudMealSaveTimers.forEach(timer=>clearTimeout(timer));
+  cloudMealSaveTimers.clear();
+  mealMonthLoads.clear();
+  mealMonthCache.clear();
+  mealPlanCleanedOnce=false;
+  mealDraft=null;mealDraftDate=null;mealDraftDirty=false;
+  if($('#mealDayPanel')) $('#mealDayPanel').hidden=true;
+  if($('#mealDayEditor')) $('#mealDayEditor').replaceChildren();
   myRecipes=[];
   recipeOverrides={};
   invalidateCatalogRecipeCache();
@@ -616,10 +628,6 @@ function resetLocalPersonalDataAfterLogout({silent=false}={}){
   clearTimeout(backupSaveTimer);
   personalCacheSaveTimer=null;
   backupSaveTimer=null;
-  cloudMealSaveTimers.forEach(timer=>clearTimeout(timer));
-  cloudMealSaveTimers.clear();
-  mealMonthLoads.clear();
-  mealMonthCache.clear();
   legacyMealPlanPending={};
   cloudSyncApplying=true;
   try{
@@ -1116,7 +1124,7 @@ function updateHomeMeta(){
 }
 function updateStats(){const catalogue=catalogRecipes(); const sr=$('#statRecipes'); if(sr) sr.textContent=catalogue.length+myRecipes.length; const sc=$('#statCountries'); if(sc) sc.textContent=uniqueCountries().length; const st=$('#statTypes'); if(st) st.textContent=categoryOrder.length; const sh=$('#statHealthy'); if(sh) sh.textContent=catalogue.filter(r=>r.healthy).length; updateHomeMeta();}
 function flushMealDraftBeforeNavigation(){
-  if(mealDraftDate&&mealDraft){
+  if(mealDraftDirty&&mealDraftDate&&mealDraft){
     try{persistMealDraft({sync:true,render:false,status:false});}catch(e){console.warn('Meal draft flush failed',e)}
   }
 }
@@ -1341,6 +1349,8 @@ let mealPlanCleanedOnce=false;
 const mealMonthCache=new Map();
 const mealMonthLoads=new Map();
 const cloudMealSaveTimers=new Map();
+const mealDayWrites=new Map();
+let mealAccountGeneration=0;
 let lastCloudQueuedStateSignature=cloudQueueStateSignature();
 function esc(value){return String(value??'').replace(/[&<>"]/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[ch]));}
 function pad2(n){return String(n).padStart(2,'0')}
@@ -1393,16 +1403,22 @@ function mealPlanForMonth(plan,monthKey){
   Object.keys(source).forEach(dateKey=>{if(monthKeyFromDayKey(dateKey)===monthKey) out[dateKey]=source[dateKey];});
   return out;
 }
-function touchMealMonthCache(monthKey){
+function invalidateMealMonths(){
+  for(const key of mealMonthCache.keys()) mealMonthCache.set(key,false);
+}
+function touchMealMonthCache(monthKey,loaded=mealMonthCache.get(monthKey)||false){
   if(!validMonthKey(monthKey)) return;
   if(mealMonthCache.has(monthKey)) mealMonthCache.delete(monthKey);
-  mealMonthCache.set(monthKey,true);
+  mealMonthCache.set(monthKey,loaded);
 }
 function trimMealMonthCache(){
   const active=validMonthKey(state.mealMonth)?state.mealMonth:monthKeyFromDate(new Date());
   while(mealMonthCache.size>MEAL_MONTH_CACHE_LIMIT){
     const dirtyMonths=new Set((Array.isArray(state.mealDirtyDays)?state.mealDirtyDays:[]).map(monthKeyFromDayKey).filter(Boolean));
-    const candidate=[...mealMonthCache.keys()].find(key=>key!==active&&!dirtyMonths.has(key));
+    const week=validDateKey(state.shoppingWeekStart)?dateFromKey(state.shoppingWeekStart):null;
+    const visible=new Set([active]);
+    if(week){visible.add(monthKeyFromDate(week));visible.add(monthKeyFromDate(addCalendarDays(week,6)));}
+    const candidate=[...mealMonthCache.keys()].find(key=>!visible.has(key)&&!dirtyMonths.has(key));
     if(!candidate) break;
     mealMonthCache.delete(candidate);
     Object.keys(state.mealPlan||{}).forEach(dateKey=>{if(monthKeyFromDayKey(dateKey)===candidate) delete state.mealPlan[dateKey];});
@@ -1413,7 +1429,8 @@ function initializeMealMonthCache(plan=state.mealPlan){
   const active=validMonthKey(state.mealMonth)?state.mealMonth:monthKeyFromDate(new Date());
   const current=monthKeyFromDate(new Date());
   const months=[active,current,...Object.keys(clean).map(monthKeyFromDayKey).filter(Boolean).sort().reverse()];
-  [...new Set(months)].slice(0,MEAL_MONTH_CACHE_LIMIT).forEach(touchMealMonthCache);
+  [...new Set(months)].slice(0,MEAL_MONTH_CACHE_LIMIT).forEach(key=>touchMealMonthCache(key));
+  for(const key of state.mealDirtyDays||[]) touchMealMonthCache(monthKeyFromDayKey(key));
   const allowed=new Set(mealMonthCache.keys());
   state.mealPlan={};
   Object.keys(clean).forEach(dateKey=>{if(allowed.has(monthKeyFromDayKey(dateKey))) state.mealPlan[dateKey]=clean[dateKey];});
@@ -1428,31 +1445,25 @@ function compactCachedMealPlan(plan=state.mealPlan){
   Object.keys(clean).forEach(dateKey=>{if(allowed.has(monthKeyFromDayKey(dateKey))) out[dateKey]=clean[dateKey];});
   return out;
 }
-function cacheMealMonth(monthKey,monthPlan,{persist=true}={}){
+function cacheMealMonth(monthKey,monthPlan,{persist=true,loaded=false}={}){
   if(!validMonthKey(monthKey)) return;
   const next=normalizeMealPlan(state.mealPlan);
   Object.keys(next).forEach(dateKey=>{if(monthKeyFromDayKey(dateKey)===monthKey) delete next[dateKey];});
   Object.assign(next,mealPlanForMonth(monthPlan,monthKey));
   state.mealPlan=next;
-  touchMealMonthCache(monthKey);
+  touchMealMonthCache(monthKey,loaded);
   trimMealMonthCache();
   if(persist) saveState({sync:false,personal:true});
 }
 async function loadMealMonth(monthKey,{force=false,silent=true}={}){
   if(!validMonthKey(monthKey)) return false;
-  if(!force && mealMonthCache.has(monthKey)){touchMealMonthCache(monthKey);return true;}
   if(mealMonthLoads.has(monthKey)) return mealMonthLoads.get(monthKey);
+  if(!force&&mealMonthCache.get(monthKey)){touchMealMonthCache(monthKey);return true;}
+  if(!cloud||!cloudUser) return true;
+  const generation=mealAccountGeneration;
   const task=(async()=>{
-    const cachedLocalMonth=mealPlanForMonth(mergeMealPlans(legacyMealPlanPending,state.mealPlan),monthKey);
-    if(!cloud || !cloudUser){
-      cacheMealMonth(monthKey,cachedLocalMonth);
-      return true;
-    }
-    const dirtyDays=new Set(Array.isArray(state.mealDirtyDays)?state.mealDirtyDays:[]);
-    const dirtyLocalMonth={};
-    Object.keys(cachedLocalMonth).forEach(dateKey=>{
-      if(dirtyDays.has(dateKey) || Object.prototype.hasOwnProperty.call(legacyMealPlanPending,dateKey)) dirtyLocalMonth[dateKey]=cachedLocalMonth[dateKey];
-    });
+    const initial=mealPlanForMonth(state.mealPlan,monthKey);
+    const dirtyDays=new Set(state.mealDirtyDays||[]);
     const range=mealMonthRange(monthKey);
     try{
       const {data,error}=await cloud.from(CLOUD_MEAL_TABLE)
@@ -1468,24 +1479,45 @@ async function loadMealMonth(monthKey,{force=false,silent=true}={}){
         const day=normalizeMealDay(row?.meal_day);
         if(/^\d{4}-\d{2}-\d{2}$/.test(dateKey) && mealPlanHasItems(day)) cloudMonth[dateKey]=day;
       });
-      dirtyDays.forEach(dateKey=>{if(monthKeyFromDayKey(dateKey)===monthKey && !cachedLocalMonth[dateKey]) delete cloudMonth[dateKey];});
-      cacheMealMonth(monthKey,mergeMealPlans(cloudMonth,dirtyLocalMonth));
-      if(state.mealMonth===monthKey){renderMealCalendar();updateHomeMeta();}
+      if(generation!==mealAccountGeneration) return false;
+      // A newer local day replaces the whole remote day, including removals.
+      // Keep edits even if their save completed while this read was in flight.
+      const current=mealPlanForMonth(state.mealPlan,monthKey);
+      for(const key of state.mealDirtyDays||[]) dirtyDays.add(key);
+      for(const key of new Set([...Object.keys(initial),...Object.keys(current)])){
+        if(JSON.stringify(initial[key])!==JSON.stringify(current[key])) dirtyDays.add(key);
+      }
+      Object.assign(cloudMonth,mealPlanForMonth(legacyMealPlanPending,monthKey));
+      for(const key of dirtyDays){
+        if(monthKeyFromDayKey(key)!==monthKey) continue;
+        if(current[key]) cloudMonth[key]=current[key]; else delete cloudMonth[key];
+      }
+      cacheMealMonth(monthKey,cloudMonth,{loaded:true});
+      if(state.mealMonth===monthKey){
+        renderMealCalendar();
+        if(!mealDraftDirty&&mealDraftDate&&monthKeyFromDayKey(mealDraftDate)===monthKey){
+          mealDraft=normalizeMealDay(state.mealPlan[mealDraftDate]);
+          renderMealDayEditor();
+        }
+      }
       return true;
     }catch(error){
+      if(generation!==mealAccountGeneration) return false;
       console.warn('Meal month load failed',error);
-      cacheMealMonth(monthKey,cachedLocalMonth);
+      if(mealMonthCache.has(monthKey)) mealMonthCache.set(monthKey,false);
       if(!silent) cloudStatus('Не удалось загрузить меню за выбранный месяц: '+cloudErrorMessage(error));
       return false;
     }
-  })().finally(()=>mealMonthLoads.delete(monthKey));
+  })().finally(()=>{if(mealMonthLoads.get(monthKey)===task) mealMonthLoads.delete(monthKey);});
   mealMonthLoads.set(monthKey,task);
   return task;
 }
 async function saveCloudMealDay(dateKey,day){
   if(!cloud || !cloudUser || !/^\d{4}-\d{2}-\d{2}$/.test(String(dateKey||''))) return false;
-  const compact=normalizeMealDay(day);
-  try{
+  const compact=normalizeMealDay(day),generation=mealAccountGeneration;
+  const prior=mealDayWrites.get(dateKey);
+  const write=async()=>{
+    if(generation!==mealAccountGeneration||!cloudUser) return false;
     if(mealPlanHasItems(compact)){
       const {error}=await cloud.from(CLOUD_MEAL_TABLE).upsert({user_id:cloudUser.id,meal_date:dateKey,meal_day:compact,updated_at:new Date().toISOString()},{onConflict:'user_id,meal_date'});
       if(error) throw error;
@@ -1493,11 +1525,20 @@ async function saveCloudMealDay(dateKey,day){
       const {error}=await cloud.from(CLOUD_MEAL_TABLE).delete().eq('user_id',cloudUser.id).eq('meal_date',dateKey);
       if(error) throw error;
     }
+    if(generation!==mealAccountGeneration) return false;
+    if(JSON.stringify(compact)!==JSON.stringify(normalizeMealDay(state.mealPlan?.[dateKey]))) return true;
     state.mealDirtyDays=(Array.isArray(state.mealDirtyDays)?state.mealDirtyDays:[]).filter(key=>key!==dateKey);
     trimMealMonthCache();
     saveState({sync:false,personal:true});
     return true;
-  }catch(error){console.warn('Meal day sync failed',error);return false;}
+  };
+  const task=(prior||Promise.resolve()).then(write).catch(error=>{
+    console.warn('Meal day sync failed',error);
+    if(generation===mealAccountGeneration&&mealDraftDate===dateKey&&!mealDraftDirty) mealDayStatus('Сохранено на устройстве. Облако пока недоступно.');
+    return false;
+  }).finally(()=>{if(mealDayWrites.get(dateKey)===task) mealDayWrites.delete(dateKey);});
+  mealDayWrites.set(dateKey,task);
+  return task;
 }
 function queueCloudMealDaySave(dateKey,day){
   if(!cloud || !cloudUser) return;
@@ -1511,8 +1552,12 @@ function queueCloudMealDaySave(dateKey,day){
 async function flushDirtyMealDays(){
   if(!cloud || !cloudUser) return false;
   const dates=[...new Set((Array.isArray(state.mealDirtyDays)?state.mealDirtyDays:[]).filter(key=>/^\d{4}-\d{2}-\d{2}$/.test(String(key))))];
+  const generation=mealAccountGeneration;
   for(const dateKey of dates){
-    const day=state.mealPlan?.[dateKey]||legacyMealPlanPending?.[dateKey]||normalizeMealDay(null);
+    if(generation!==mealAccountGeneration) return false;
+    clearTimeout(cloudMealSaveTimers.get(dateKey));
+    cloudMealSaveTimers.delete(dateKey);
+    const day=state.mealPlan?.[dateKey]||normalizeMealDay(null);
     await saveCloudMealDay(dateKey,day);
   }
   return true;
@@ -1610,7 +1655,9 @@ function openMealCalendar(dateKey=null){
   state.shoppingWeekStart=localDateKey(startOfMealWeek(targetKey));
   saveState({sync:false});
   showView('mealview');
-  loadMealMonth(state.mealMonth).then(()=>openMealDay(targetKey,{scroll:!!dateKey}));
+  loadMealMonth(state.mealMonth).then(()=>{
+    if(state.route==='mealview'&&state.selectedMealDate===targetKey&&state.mealMonth===monthKeyFromDayKey(targetKey)) openMealDay(targetKey,{scroll:!!dateKey});
+  });
   vibe(12);
 }
 function mealRecipeNutrition(item){
@@ -1699,7 +1746,16 @@ function bindMealCalendarGrid(grid,mode){
     const btn=e.target.closest('[data-meal-date]');
     if(!btn || !grid.contains(btn)) return;
     if(mode==='home') openMealCalendar(btn.dataset.mealDate);
-    else openMealDay(btn.dataset.mealDate);
+    else {
+      const key=btn.dataset.mealDate;
+      const month=monthKeyFromDayKey(key);
+      const pending=mealMonthLoads.get(month);
+      if(!pending) return openMealDay(key);
+      state.selectedMealDate=key;
+      pending.then(()=>{
+        if(state.route==='mealview'&&state.mealMonth===month&&state.selectedMealDate===key) openMealDay(key);
+      });
+    }
   };
 }
 function bindMealCalendarSwipe(target){
@@ -1764,7 +1820,7 @@ function renderMealCalendar(){
 }
 function normalizeMealSearch(value){return String(value||'').normalize('NFKC').toLocaleLowerCase('ru-RU').replace(/ё/g,'е').replace(/[^a-zа-я0-9]+/gi,' ').trim();}
 function mealRecipeMatches(recipe,q){
-  const words=normalizeMealSearch(q).split(/\s+/).filter(Boolean);
+  const words=Array.isArray(q)?q:normalizeMealSearch(q).split(/\s+/).filter(Boolean);
   if(!words.length) return true;
   const hay=normalizeMealSearch([recipe.title,...(Array.isArray(recipe.ingredientSearch)?recipe.ingredientSearch:[]),...(Array.isArray(recipe.ingredients)?recipe.ingredients:[])].join(' '));
   return words.every(word=>hay.includes(word));
@@ -1828,9 +1884,10 @@ async function renderMealDishPicker(){
   if(normalizeMealSearch(query)){
     await ensureRecipeSearchIndex();
     if(sequence!==mealPickerRenderSequence||modal.hidden||mealPickerDialog.query!==query) return;
+    const words=normalizeMealSearch(query).split(/\s+/);
     const all=allRecipeOptions()
       .filter(r=>!selected.has((r.source==='custom'?'custom':'base')+':'+r.id))
-      .filter(r=>mealRecipeMatches(r,query))
+      .filter(r=>mealRecipeMatches(r,words))
       .sort((a,b)=>Number(b.source==='custom')-Number(a.source==='custom')||String(a.title||'').localeCompare(String(b.title||''),'ru'));
     if(title) title.textContent='Поиск блюд';
     if(slotLabel) slotLabel.textContent=slotName;
@@ -1923,7 +1980,8 @@ function renderMealDayEditor(){
   updateMealDayModeUi();
 }
 function openMealDay(dateKey,{scroll=true}={}){
-  if(mealDraftDirty&&mealDraftDate&&mealDraftDate!==dateKey) persistMealDraft({render:false,status:false});
+  if(mealDraftDirty&&mealDraftDate===dateKey){renderShoppingList();return;}
+  if(mealDraftDirty&&mealDraftDate) persistMealDraft({render:false,status:false});
   ensureMealPlan();
   mealDayStatus('');
   state.selectedMealDate=dateKey; state.shoppingWeekStart=localDateKey(startOfMealWeek(dateKey)); saveState();
@@ -1948,22 +2006,18 @@ function persistMealDraft({sync=true,render=true,status=true}={}){
   if(!mealDraftDate||!mealDraft) return false;
   const plan=ensureMealPlan();
   const compact=normalizeMealDay(mealDraft);
-  const before=mealPlanSignature(plan);
-  if(mealPlanHasItems(compact)) plan[mealDraftDate]=compact;
-  else delete plan[mealDraftDate];
-  state.mealPlan=normalizeMealPlan(plan);
-  touchMealMonthCache(monthKeyFromDayKey(mealDraftDate));
-  trimMealMonthCache();
-  const after=mealPlanSignature(state.mealPlan);
-  const changed=before!==after;
+  const changed=JSON.stringify(normalizeMealDay(plan[mealDraftDate]))!==JSON.stringify(compact);
   if(changed){
+    if(mealPlanHasItems(compact)) plan[mealDraftDate]=compact;
+    else delete plan[mealDraftDate];
+    touchMealMonthCache(monthKeyFromDayKey(mealDraftDate));
     touchMealPlan();
     state.mealDirtyDays=[...new Set([...(Array.isArray(state.mealDirtyDays)?state.mealDirtyDays:[]),mealDraftDate])];
+    trimMealMonthCache();
     saveState({sync:false,personal:true});
   }
-  else state.mealPlan=normalizeMealPlan(state.mealPlan);
   mealDraftDirty=false;
-  if(render && changed){renderMealCalendar(); updateHomeMeta(); renderShoppingList();}
+  if(render && changed){renderMealCalendar();renderShoppingList();}
   if(sync && changed && cloudUser) queueCloudMealDaySave(mealDraftDate,state.mealPlan[mealDraftDate]||normalizeMealDay(null));
   return changed;
 }
@@ -1978,6 +2032,14 @@ function addMealDish(slot,source,id){
   renderMealDayEditor();
   closeMealDishPicker();
   mealDayStatus('Блюдо добавлено. Нажмите «Сохранить изменения».');
+  if(source==='base'&&!Array.isArray(recipe.ingredients)){
+    const draft=mealDraft;
+    loadBaseRecipeDetails(id).then(()=>{
+      if(mealDraft===draft&&state.route==='mealview'&&draft[slot].some(item=>item.id===id)) renderMealDayEditor();
+    }).catch(()=>{
+      if(mealDraft===draft&&mealDraftDirty) mealDayStatus('Не удалось загрузить состав. После сохранения проверьте список покупок.');
+    });
+  }
   vibe(8);
 }
 function removeMealDish(slot,index){
@@ -2000,7 +2062,7 @@ function saveMealDay(){
   persistMealDraft();
   renderMealDayEditor();
   const hasItems=mealDraft&&MEAL_SLOTS.some(([slot])=>(mealDraft[slot]||[]).length);
-  mealDayStatus(hasItems?'Меню дня сохранено':'Пустой день не сохранён.');
+  mealDayStatus(hasItems?'Меню дня сохранено':'День очищен.');
   vibe([12,24,12]);
 }
 function clearMealDay(){
@@ -2028,7 +2090,48 @@ function shoppingWeekStartDate(){if(validDateKey(state.shoppingWeekStart)) retur
 function setShoppingWeek(offset=0,{today=false}={}){const start=today?startOfMealWeek(new Date()):addCalendarDays(shoppingWeekStartDate(),offset*7); state.shoppingWeekStart=localDateKey(start); saveState({sync:false}); renderShoppingList(); vibe(8);}
 function ingredientNumber(value){const raw=String(value||'').replace(',','.').trim(); if(!raw) return 0; if(raw.includes('/')){const [a,b]=raw.split('/').map(Number); return b?a/b:0;} return Number(raw)||0;}
 function cleanShoppingProductName(value){return String(value||'').normalize('NFKC').replace(/\([^)]*\)/g,' ').replace(/\b(свеж(?:ий|ая|ие|его)|спел(?:ый|ые|ая)|очищенн(?:ый|ая|ые)|нарезанн(?:ый|ая|ые)|мелк(?:ий|ая|ие)|крупн(?:ый|ая|ые)|оставш(?:ийся|аяся|ееся|иеся))\b/gi,' ').replace(/\s+(?:для\s+котлет|к\s+гарниру|для\s+гарнира|для\s+подачи|для\s+смазывания\s+поверхности)\b/gi,' ').replace(/[;,]+$/g,'').replace(/\s+/g,' ').trim();}
-function canonicalShoppingName(name){const cleaned=cleanShoppingProductName(name); const nutrition=foodNutritionEntry(cleaned); if(nutrition) return nutrition.canonical_name; const portion=productPortionWeights.find(row=>referenceNameMatches(row,cleaned,{partial:true})); return portion?.canonical_name||cleaned;}
+// Nutritional substitutes are not necessarily interchangeable at the store.
+const shoppingSynonyms=new Map([
+  ['лук','репчатый лук'],['ледяная вода','вода'],['сахар для карамели','сахар'],
+  ['яйца','куриное яйцо'],['яйцо','куриное яйцо'],['куриные яйца','куриное яйцо'],
+  ['помидор','томат'],['помидоры','томат'],['томаты','томат'],
+  ['огурцы','огурец'],['баклажаны','баклажан'],['кабачки','кабачок'],
+  ['куриные бедра','куриное бедро'],['куриные бедра без кости','куриное бедро без кости'],
+  ['крахмал кукурузный','кукурузный крахмал'],['сахарный песок','сахар'],
+  ['масло сливочное','сливочное масло'],['масло растительное','растительное масло'],
+  ['рис отварной','рис варёный'],['вареный рис','рис варёный'],['готовый рис','рис варёный'],
+  ['рис готовый','рис варёный'],['сухой рис','рис сухой'],['паприка копченая','копчёная паприка'],
+  ['перец черный','чёрный перец'],['черный молотый перец','чёрный молотый перец'],
+  ['кукуруза консервированная','консервированная кукуруза'],['сыр творожный','творожный сыр'],
+  ['лук репчатый','репчатый лук'],['зеленый лук','зелёный лук']
+]);
+function canonicalShoppingName(value){
+  const name=cleanShoppingProductName(value)
+    .replace(/^(?:очень\s+)?спел(?:ый|ые|ая)\s+/iu,'')
+    .replace(/(?:^|\s)(?:свеж(?:ий|ая|ие|ее)|очищенн(?:ый|ая|ые)|нарезанн(?:ый|ая|ые)|оставш(?:ийся|аяся|ееся|иеся))(?=\s|$)/giu,' ')
+    .replace(/\s+(?:для котлет|к гарниру|для гарнира|для подачи|для смазывания поверхности)$/iu,'').replace(/\s+/g,' ').trim();
+  return shoppingSynonyms.get(normalizePortionName(name))||name||String(value||'').trim();
+}
+function parseShoppingLine(line){
+  const source=String(line).replace(/(\d)\s*[–—]\s*(?=\d)/g,'$1-').replace(/(\d)\s*([½¼¾⅓⅔⅛])/gu,(_,n,f)=>String(+n+({'½':.5,'¼':.25,'¾':.75,'⅓':1/3,'⅔':2/3,'⅛':.125})[f]))
+    .replace(/⅓/g,'1/3').replace(/⅔/g,'2/3').replace(/⅛/g,'1/8');
+  const parsed=parseIngredientAmount(source);
+  const qualifier=source.match(/\((готовый|вар[её]ный|отварной|сухой|сырой|\d+(?:[.,]\d+)?\s*%)\)/iu);
+  if(qualifier&&!parsed.name.includes(qualifier[1])) parsed.name+=' '+qualifier[1];
+  if(/^(?:рис|рис круглоз[её]рный|круглоз[её]рный рис|белый рис|рис белый)$/iu.test(parsed.name)){
+    if(/(?:сухого|в сухом виде|до варки)/iu.test(source)) parsed.name+=' сухой';
+    else if(/(?:готового|вар[её]ного|в готовом виде|после варки)/iu.test(source)) parsed.name+=' варёный';
+  }
+  if(parsed.unit==='text'||parsed.unit==='piece'){
+    const match=source.match(/(\d+(?:[.,]\d+)?(?:\/\d+)?)\s*(пуч(?:ок|ка|ков)|банк(?:а|и)|банок|упаков(?:ка|ки|ок)|пач(?:ка|ки|ек)|порци(?:я|и|й|ю)|веточ(?:ка|ки|ек)|лист(?:а|ов)?|зубчик(?:а|ов)?|ч\.?\s*л\.?|ст\.?\s*л\.?)(?![а-яё])/iu);
+    if(match){
+      const code=match[2].toLowerCase();
+      const unit=code.startsWith('порц')?'portion':code.startsWith('пуч')?'bunch':code.startsWith('бан')?'can':code.startsWith('вет')?'sprig':code.startsWith('лист')?'leaf':code.startsWith('зуб')?'clove':code.startsWith('ч')?'teaspoon':code.startsWith('ст')?'tablespoon':'pack';
+      return {name:parsed.unit==='text'&&!/[—–]/.test(source)?cleanShoppingProductName(source.slice(0,match.index)):parsed.name,amount:parsed.amount||ingredientNumber(match[1]),unit};
+    }
+  }
+  return parsed;
+}
 function parseIngredientAmount(line){
   const source=String(line||'').trim();
   const normalized=source.replace(/½/g,'1/2').replace(/¼/g,'1/4').replace(/¾/g,'3/4');
@@ -2073,29 +2176,202 @@ function parseIngredientAmount(line){
   else if(rawUnit.startsWith('пуч')) unit='piece';
   return {name,amount,unit,explicit:true};
 }
-function shoppingIngredientRows(recipe,selectedServings=1){if(recipe?.skipShopping) return []; const recipeServings=Math.max(1,Number(recipe?.servings)||1),requested=Math.max(1,Math.min(12,Math.round(Number(selectedServings)||1))),scale=recipe?.preparedForNextDay?Math.max(1,requested/recipeServings):requested/recipeServings; const rows=[],calculatedNames=new Set(),skippedLines=new Set((Array.isArray(recipe?.skipShoppingLines)?recipe.skipShoppingLines:[]).map(line=>String(line).trim())); (Array.isArray(recipe?.ingredientNutrition)?recipe.ingredientNutrition:[]).forEach(product=>{const amount=Number(product?.amount??product?.quantity)||0,unit=product?.unit||'g',name=String(product?.name||'').trim(); const resolved=Number(product?.weight)||productWeightFor(name,amount,unit).weight; const key=normalizePortionName(canonicalShoppingName(name)); if(key) calculatedNames.add(key); if(resolved>0) rows.push({name,amount:resolved*scale,unit:'g'}); else if(amount>0) rows.push({name,amount:amount*scale,unit});}); if(recipe?.shoppingFromNutritionOnly) return rows; (Array.isArray(recipe?.ingredients)?recipe.ingredients:[]).forEach(line=>{if(skippedLines.has(String(line).trim())) return; const parsed=parseIngredientAmount(line); const key=normalizePortionName(canonicalShoppingName(parsed.name)); if(!key||!calculatedNames.has(key)) rows.push(parsed.amount>0?Object.assign({},parsed,{amount:parsed.amount*scale}):parsed);}); return rows;}
+const shoppingRowsCache=new WeakMap();
+function shoppingRecipeRows(recipe){
+  const products=Array.isArray(recipe.ingredientNutrition)?recipe.ingredientNutrition:[];
+  const signature=JSON.stringify([recipe.ingredients,recipe.extraIngredients,recipe.skipShoppingLines,recipe.preparedAhead,recipe.shoppingFromNutritionOnly,
+    products.map(p=>[p?.name,p?.weight,p?.amount,p?.quantity,p?.unit])]);
+  const cached=shoppingRowsCache.get(recipe);
+  if(cached?.signature===signature&&cached.food===foodNutritionReference) return cached.rows;
+  const rows=[],included=new Set(),omitted=new Set();
+  const skipped=new Set((Array.isArray(recipe.skipShoppingLines)?recipe.skipShoppingLines:[]).map(line=>String(line).trim()));
+  const identity=name=>normalizePortionName(foodNutritionEntry(name)?.canonical_name||canonicalShoppingName(name));
+  // A recipe line and its nutrition row describe the same purchase. Prefer the
+  // written measure (e.g. milk in ml), using the calculator only as a fallback.
+  const unmeasured=[];
+  for(const line of recipeIngredientLines(recipe)){
+    const row=parseShoppingLine(line);
+    if(!row.name) continue;
+    if(skipped.has(line)||recipe.preparedAhead&&/приготовленн.*парти|парти.*приготовленн/iu.test(line)){
+      omitted.add(normalizePortionName(canonicalShoppingName(row.name)));continue;
+    }
+    if(recipe.shoppingFromNutritionOnly) continue;
+    const name=canonicalShoppingName(row.name);
+    if(row.amount>0){
+      rows.push({...row,name});
+      if(products.length){
+        included.add(identity(row.name));
+        included.add(identity(parseIngredientAmount(line).name));
+      }
+    }else unmeasured.push({...row,name});
+  }
+  const supplied=new Set();
+  for(const product of products){
+    const raw=String(product?.name||'').trim();
+    if(!raw||omitted.has(normalizePortionName(canonicalShoppingName(raw)))||included.has(identity(raw))) continue;
+    const amount=Number(product.amount??product.quantity)||0,weight=Number(product.weight)||0;
+    if(!(amount>0||weight>0)) continue;
+    const name=canonicalShoppingName(raw);
+    const measured=amount>0&&(product.unit||!weight);
+    rows.push({name,amount:measured?amount:weight,unit:measured?product.unit||'g':'g'});
+    supplied.add(identity(name));
+  }
+  for(const row of unmeasured) if(!supplied.size||!supplied.has(identity(row.name))) rows.push(row);
+  shoppingRowsCache.set(recipe,{signature,food:foodNutritionReference,rows});
+  return rows;
+}
+function shoppingIngredientRows(recipe,selectedServings=1){
+  if(!recipe||recipe.skipShopping) return [];
+  const servings=Math.max(1,Number(recipe.servings)||1);
+  const ratio=Math.max(1,Math.min(12,Math.round(Number(selectedServings)||1)))/servings;
+  const scale=recipe.preparedForNextDay?Math.max(1,ratio):ratio;
+  return shoppingRecipeRows(recipe).map(row=>({...row,amount:row.amount*scale}));
+}
 async function ensureWeekRecipeDetails(plan,weekStart){
   const ids=new Set();
   for(let dayIndex=0;dayIndex<7;dayIndex++){
     const dateKey=localDateKey(addCalendarDays(weekStart,dayIndex));
     const day=normalizeMealDay(plan?.[dateKey]);
     MEAL_SLOTS.forEach(([slot])=>(day[slot]||[]).forEach(ref=>{
-      if(ref?.source!=='custom'&&ref?.id){
+      if(!ref?.skipShopping&&ref?.source!=='custom'&&ref?.id){
         const id=canonicalRecipeId(ref.id,'base');
-        const recipe=baseRecipeIndex.get(id);
-        if(recipe&&!Array.isArray(recipe.ingredients)) ids.add(id);
+        const recipe=effectiveBaseRecipe(id);
+        if(recipe&&!recipe.skipShopping&&!Array.isArray(recipe.ingredients)) ids.add(id);
       }
     }));
   }
-  if(!ids.size) return;
-  await Promise.allSettled([...ids].map(id=>loadBaseRecipeDetails(id)));
+  if(!ids.size) return false;
+  const results=await Promise.allSettled([...ids].map(id=>loadBaseRecipeDetails(id)));
+  return results.some(result=>result.status==='fulfilled');
 }
-function aggregateWeekShopping(plan,weekStart){const items=new Map(); for(let dayIndex=0;dayIndex<7;dayIndex++){const date=addCalendarDays(weekStart,dayIndex),dateKey=localDateKey(date),day=normalizeMealDay(plan[dateKey]); MEAL_SLOTS.forEach(([slot])=>(day[slot]||[]).forEach(ref=>{if(ref?.skipShopping) return; const recipe=getRecipeByRef(ref); if(!recipe) return; shoppingIngredientRows(recipe,ref.servings).forEach(row=>{if(!row.name) return; const name=canonicalShoppingName(row.name),key=normalizePortionName(name); if(!key) return; const entry=items.get(key)||{name,quantities:{},texts:new Set(),earliestDay:dayIndex,uses:0,storage:foodStorageEntry(name)}; entry.earliestDay=Math.min(entry.earliestDay,dayIndex); entry.uses+=1; if(row.amount>0&&row.unit!=='text'){const resolved=productWeightFor(name,row.amount,row.unit); if(row.unit!=='g'&&resolved.weight>0) entry.quantities.g=(entry.quantities.g||0)+resolved.weight; else entry.quantities[row.unit]=(entry.quantities[row.unit]||0)+row.amount;} else if(row.text) entry.texts.add(row.text); items.set(key,entry);});}));} return [...items.values()].sort((a,b)=>a.name.localeCompare(b.name,'ru'));}
-function shoppingQuantityText(item){const labels={g:'г',milliliter:'мл',piece:'шт.',tablespoon:'ст. л.',teaspoon:'ч. л.',slice:'ломт.',wedge:'дольк.',clove:'зубч.',bunch:'пуч.'}; const amounts=Object.entries(item.quantities).filter(([,value])=>value>0).map(([unit,value])=>`${fmt(value)} ${labels[unit]||unit}`); const texts=[...item.texts].filter(Boolean); return [...amounts,...texts].join(' + ')||'уточнить по рецепту';}
+function aggregateWeekShopping(plan,weekStart,missing=new Set()){
+  const items=new Map();
+  for(let dayIndex=0;dayIndex<7;dayIndex++){
+    const dateKey=localDateKey(addCalendarDays(weekStart,dayIndex));
+    const day=normalizeMealDay(plan?.[dateKey]);
+    for(const [slot] of MEAL_SLOTS) for(const ref of day[slot]){
+      if(ref.skipShopping) continue;
+      const recipe=getRecipeByRef(ref);
+      if(recipe?.skipShopping) continue;
+      const rows=shoppingIngredientRows(recipe,ref.servings);
+      if(!rows.length) missing.add(recipe?.title||ref.title||ref.id);
+      for(const row of rows){
+        const name=row.name,key=normalizePortionName(name);
+        if(!key) continue;
+        let item=items.get(key);
+        if(!item){
+          item={name,quantities:{},texts:new Set(),earliestDay:dayIndex,uses:0,storage:foodStorageEntry(name)};
+          items.set(key,item);
+        }
+        item.uses++;
+        if(row.amount>0&&row.unit!=='text') item.quantities[row.unit]=(item.quantities[row.unit]||0)+row.amount;
+        else if(row.text) item.texts.add(row.text);
+      }
+    }
+  }
+  return [...items.values()].sort((a,b)=>a.name.localeCompare(b.name,'ru'));
+}
+function shoppingQuantityText(item){
+  const labels={g:'г',milliliter:'мл',piece:'шт.',tablespoon:'ст. л.',teaspoon:'ч. л.',slice:'ломт.',wedge:'дольк.',clove:'зубч.',bunch:'пуч.',portion:'порц.',can:'бан.',pack:'уп.',sprig:'вет.',leaf:'лист.'};
+  const amounts=Object.entries(item.quantities).filter(([,value])=>value>0).map(([unit,value])=>{
+    const amount=value<0.01?'<0.01':String(Math.round(value*100)/100);
+    return amount+' '+(labels[unit]||unit);
+  });
+  return [...amounts,...[...item.texts].filter(Boolean)].join(' + ')||'уточнить по рецепту';
+}
 function shoppingPurchaseDate(item,weekStart){const max=Number(item.storage?.fridge_days_max)||0; if(!max||item.earliestDay<max) return weekStart; return addCalendarDays(weekStart,Math.max(0,item.earliestDay-Math.max(1,max-1)));}
-function shoppingItemHtml(item,weekStart){const purchase=shoppingPurchaseDate(item,weekStart),later=localDateKey(purchase)!==localDateKey(weekStart); const storage=item.storage?`Холодильник: ${item.storage.fridge_days_min}–${item.storage.fridge_days_max} дн.`:''; return `<label class="shopping-item${later?' shopping-item-later':''}"><input type="checkbox"><span><b>${esc(item.name)}</b><small>${esc(shoppingQuantityText(item))}${storage?` · ${esc(storage)}`:''}</small></span>${later?`<em>${esc(purchase.toLocaleDateString('ru-RU',{weekday:'short',day:'numeric',month:'short'}))}</em>`:''}</label>`;}
-let shoppingRenderSequence=0;
-async function renderShoppingList(){const box=$('#shoppingList'),panel=$('#shoppingPanel'),title=$('#shoppingWeekTitle'),summary=$('#shoppingSummary'); if(!box||!title) return; const sequence=++shoppingRenderSequence; const weekStart=shoppingWeekStartDate(),weekEnd=addCalendarDays(weekStart,6); title.textContent=`${weekStart.toLocaleDateString('ru-RU',{day:'numeric',month:'long'})} — ${weekEnd.toLocaleDateString('ru-RU',{day:'numeric',month:'long',year:'numeric'})}`; const monthKeys=[...new Set([monthKeyFromDate(weekStart),monthKeyFromDate(weekEnd)])]; if(cloudUser) await Promise.all(monthKeys.map(key=>loadMealMonth(key))); if(sequence!==shoppingRenderSequence) return; const plan=ensureMealPlan(); await Promise.all([ensureLocalFoodReferences(),ensureWeekRecipeDetails(plan,weekStart)]); if(sequence!==shoppingRenderSequence) return; const items=aggregateWeekShopping(plan,weekStart); const early=items.filter(item=>localDateKey(shoppingPurchaseDate(item,weekStart))===localDateKey(weekStart)),later=items.filter(item=>!early.includes(item)); const section=(heading,list)=>list.length?`<section class="shopping-group${list.length>4?' shopping-group-wide':''}"><h4>${heading}</h4><div class="shopping-group-items">${list.map(item=>shoppingItemHtml(item,weekStart)).join('')}</div></section>`:''; if(panel) panel.classList.toggle('shopping-panel-wide',items.length>4); box.classList.toggle('shopping-list-split',Boolean(early.length&&later.length)); box.innerHTML=items.length?section('Купить в начале недели',early)+section('Докупить ближе к приготовлению',later):'<div class="meal-empty">Добавьте блюда в календарь этой недели — продукты появятся здесь автоматически.</div>'; if(summary) summary.textContent=items.length?`${items.length} ${plural(items.length,['позиция','позиции','позиций'])} · ${later.length} ${plural(later.length,['позиция','позиции','позиций'])} лучше купить позже`:'Список пока пуст'; box.dataset.copyText=items.map(item=>`${localDateKey(shoppingPurchaseDate(item,weekStart))===localDateKey(weekStart)?'В начале недели':shoppingPurchaseDate(item,weekStart).toLocaleDateString('ru-RU',{weekday:'long',day:'numeric',month:'long'})}: ${item.name} — ${shoppingQuantityText(item)}`).join('\n');}
+const shoppingChecks=new Map();
+const shoppingShortDate=new Intl.DateTimeFormat('ru-RU',{weekday:'short',day:'numeric',month:'short'});
+const shoppingLongDate=new Intl.DateTimeFormat('ru-RU',{weekday:'long',day:'numeric',month:'long'});
+let shoppingRenderSequence=0,lastShoppingHtml=null;
+function resetShoppingList(){
+  shoppingRenderSequence++;
+  shoppingChecks.clear();
+  lastShoppingHtml=null;
+  const box=$('#shoppingList');
+  if(box){box.replaceChildren();box.onchange=null;box.dataset.copyText='';delete box.dataset.week;}
+  if($('#shoppingSummary')) $('#shoppingSummary').textContent='';
+  if($('#copyShoppingList')) $('#copyShoppingList').disabled=true;
+}
+function shoppingItemHtml(item){
+  const storage=item.storage?' · Холодильник: '+item.storage.fridge_days_min+'–'+item.storage.fridge_days_max+' дн.':'';
+  return '<label class="shopping-item'+(item.later?' shopping-item-later':'')+'"><input type="checkbox" data-product="'+esc(item.key)+'"'+(item.checked?' checked':'')+'><span><b>'+esc(item.name)+'</b><small>'+esc(item.quantity+storage)+'</small></span>'+(item.later?'<em>'+esc(shoppingShortDate.format(item.purchase))+'</em>':'')+'</label>';
+}
+function shoppingSection(heading,list){
+  if(!list.length) return '';
+  return '<section class="shopping-group'+(list.length>4?' shopping-group-wide':'')+'"><h4>'+heading+'</h4><div class="shopping-group-items">'+list.map(shoppingItemHtml).join('')+'</div></section>';
+}
+async function renderShoppingList(){
+  const box=$('#shoppingList'),panel=$('#shoppingPanel'),title=$('#shoppingWeekTitle'),summary=$('#shoppingSummary'),copy=$('#copyShoppingList');
+  if(!box||!title) return;
+  const sequence=++shoppingRenderSequence;
+  const weekStart=shoppingWeekStartDate(),weekEnd=addCalendarDays(weekStart,6),week=localDateKey(weekStart);
+  const sameWeek=box.dataset.week===week;
+  if(!sameWeek){
+    title.textContent=weekStart.toLocaleDateString('ru-RU',{day:'numeric',month:'long'})+' — '+weekEnd.toLocaleDateString('ru-RU',{day:'numeric',month:'long',year:'numeric'});
+    box.replaceChildren();
+    box.dataset.week=week;
+    box.onchange=null;
+    if(summary) summary.textContent='Собираем список…';
+  }
+  box.setAttribute('aria-busy','true');
+  box.dataset.copyText='';
+  if(copy) copy.disabled=true;
+  const monthKeys=[...new Set([monthKeyFromDate(weekStart),monthKeyFromDate(weekEnd)])];
+  const loaded=cloudUser?await Promise.all(monthKeys.map(key=>loadMealMonth(key))):[];
+  if(sequence!==shoppingRenderSequence) return;
+  const plan=ensureMealPlan();
+  const hasMeals=Array.from({length:7},(_,i)=>plan[localDateKey(addCalendarDays(weekStart,i))]).some(Boolean);
+  const [references,updated]=hasMeals?await Promise.all([ensureLocalFoodReferences(),ensureWeekRecipeDetails(plan,weekStart)]):[true,false];
+  if(sequence!==shoppingRenderSequence) return;
+  if(updated&&state.route==='mealview'){
+    renderMealCalendar();
+    renderMealDayEditor();
+  }
+  const missing=new Set();
+  const items=aggregateWeekShopping(ensureMealPlan(),weekStart,missing);
+  const checks=shoppingChecks.get(week)||new Map();
+  shoppingChecks.set(week,checks);
+  if(shoppingChecks.size>12) shoppingChecks.delete(shoppingChecks.keys().next().value);
+  const early=[],later=[],current=new Map();
+  for(const item of items){
+    item.key=normalizePortionName(item.name);
+    item.quantity=shoppingQuantityText(item);
+    item.purchase=shoppingPurchaseDate(item,weekStart);
+    item.later=localDateKey(item.purchase)!==week;
+    item.checked=checks.get(item.key)===item.quantity;
+    current.set(item.key,item.quantity);
+    (item.later?later:early).push(item);
+  }
+  for(const [key,qty] of checks) if(current.get(key)!==qty) checks.delete(key);
+  later.sort((a,b)=>a.purchase-b.purchase);
+  const warnings=[];
+  if(loaded.includes(false)) warnings.push('Не удалось обновить меню из облака');
+  if(!references&&items.length) warnings.push('Справочники загружены не полностью');
+  if(missing.size) warnings.push('Нет состава для '+[...missing].join(', '));
+  const warning=warnings.length?'Список неполный. '+warnings.join('. ')+'.':'';
+  if(panel) panel.classList.toggle('shopping-panel-wide',items.length>4);
+  box.classList.toggle('shopping-list-split',Boolean(early.length&&later.length));
+  const lines=[...early,...later].map(item=>(item.later?shoppingLongDate.format(item.purchase):'В начале недели')+': '+item.name+' — '+item.quantity);
+  const text=lines.length?[warning,...lines].filter(Boolean).join('\n'):'';
+  const empty=warning?'Не все данные доступны. Попробуйте открыть неделю ещё раз.':'Добавьте блюда в календарь этой недели — продукты появятся здесь автоматически.';
+  const html=items.length?shoppingSection('Купить в начале недели',early)+shoppingSection('Докупить ближе к приготовлению',later):'<div class="meal-empty">'+empty+'</div>';
+  if(!sameWeek||lastShoppingHtml!==html) box.innerHTML=html;
+  lastShoppingHtml=html;
+  box.onchange=event=>{
+    const input=event.target,key=input.dataset.product;
+    if(!current.has(key)) return;
+    if(input.checked) checks.set(key,current.get(key)); else checks.delete(key);
+    lastShoppingHtml=null;
+  };
+  if(summary){
+    const count=items.length+' '+plural(items.length,['позиция','позиции','позиций']);
+    summary.textContent=[items.length?count+' · '+later.length+' лучше купить позже':warning?'':'Список пока пуст',warning].filter(Boolean).join('. ');
+  }
+  box.dataset.copyText=text;
+  box.removeAttribute('aria-busy');
+  if(copy) copy.disabled=!text;
+}
 async function copyWeeklyShoppingList(){const box=$('#shoppingList'); const text=box?.dataset.copyText||''; if(!text){mealDayStatus('Список покупок пока пуст.');return;} const ok=await copyText(text); mealDayStatus(ok?'Список покупок скопирован.':'Не удалось скопировать список.'); vibe(8);}
 
 function exportUserData(){
@@ -2630,10 +2906,10 @@ function applyCloudPayload(data,{replace=false,silent=true}={}){
     queueBackupSave();
   }finally{cloudSyncApplying=false;}
   if(state.route==='myview') renderMyRecipes();
-  if(state.route==='mealview') renderMealCalendar();
+  if(state.route==='mealview'){renderMealCalendar();renderShoppingList();}
   if(state.route==='likedview') renderLikedRecipes(false);
   if(state.route==='encyclopediaview') renderEncyclopedia();
-  if(mealDraftDate&&state.selectedMealDate===mealDraftDate){mealDraft=normalizeMealDay(state.mealPlan[mealDraftDate]); renderMealDayEditor();}
+  if(!mealDraftDirty&&mealDraftDate&&state.selectedMealDate===mealDraftDate){mealDraft=normalizeMealDay(state.mealPlan[mealDraftDate]); renderMealDayEditor();}
   updateStats();
   updateHomeMeta();
   updateCabinetInfo();
@@ -2714,7 +2990,7 @@ async function runCloudDataAfterLogin({silent=true,reason='login'}={}){
       const result=applyCloudPayload({app_state:{},my_recipes:rowRecipes,updated_at:null},{replace:false,silent});
       await migrateLegacyMealPlan();
       await flushDirtyMealDays();
-      mealMonthCache.clear();
+      invalidateMealMonths();
       if(!silent) cloudStatus(`Загружено из облака: ${result.localCount} ${plural(result.localCount,['рецепт','рецепта','рецептов'])}.`);
       return true;
     }
@@ -2723,7 +2999,7 @@ async function runCloudDataAfterLogin({silent=true,reason='login'}={}){
       await syncUserRecipeLibraryToCloud(myRecipes);
       await migrateLegacyMealPlan();
       await flushDirtyMealDays();
-      mealMonthCache.clear();
+      invalidateMealMonths();
       if(!silent) cloudStatus(myRecipes.length?'Локальные рецепты сохранены в облако для этого аккаунта.':'Облачных рецептов для этого аккаунта пока нет.');
       return false;
     }
@@ -2733,7 +3009,7 @@ async function runCloudDataAfterLogin({silent=true,reason='login'}={}){
     if(!rowRecipes.length&&legacyRecipes.length) await syncUserRecipeLibraryToCloud(legacyRecipes);
     await migrateLegacyMealPlan();
     await flushDirtyMealDays();
-    mealMonthCache.clear();
+    invalidateMealMonths();
     if(result.changed){
       if(!silent) cloudStatus(`Синхронизация выполнена: на устройстве ${result.localCount} ${plural(result.localCount,['рецепт','рецепта','рецептов'])}.`);
       syncUserRecipeLibraryToCloud(myRecipes).catch(e=>console.warn('Merged recipe sync failed',e));
@@ -2845,7 +3121,7 @@ async function loadCloudData({silent=false}={}){
     }finally{cloudSyncApplying=false;}
     await migrateLegacyMealPlan();
     await flushDirtyMealDays();
-    mealMonthCache.clear();
+    invalidateMealMonths();
     await loadMealMonth(relevantMealMonthKey(),{force:true,silent:true});
     setTheme(); updateStats(); renderCountries(); renderMyRecipes(); renderMealCalendar(); renderLikedRecipes(false); renderEncyclopedia(); resetMyForm(); showView('myview');
     cloudStatus('Данные загружены из облака и сохранены на этом устройстве.');
@@ -3019,7 +3295,15 @@ function foodNutritionEntry(name){
   partial.set(key,best);
   return best;
 }
-function foodStorageEntry(name){return foodStorageReference.find(row=>referenceNameMatches(row,name,{partial:false}))||foodStorageReference.find(row=>referenceNameMatches(row,name,{partial:true}))||null;}
+function foodStorageEntry(name){
+  const {exact,partial}=referenceIndex(foodStorageReference),key=normalizePortionName(name);
+  if(exact.has(key)) return exact.get(key);
+  if(!partial.has(key)){
+    if(partial.size>=2048) partial.clear();
+    partial.set(key,foodStorageReference.find(row=>referenceNameMatches(row,name,{partial:true}))||null);
+  }
+  return partial.get(key);
+}
 function productIdentityKey(name){
   const nutrition=foodNutritionEntry(name);
   if(nutrition) return `nutrition:${normalizePortionName(nutrition.canonical_name)}`;
