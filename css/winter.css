@@ -528,7 +528,7 @@ body :is(.calendar-options,.meal-toolbar,.recipe-tabs,.plan-recipe) :is(button,i
 }
 body #mealCalendarPanel .meal-toolbar button{width:44px!important;flex:none;font-size:21px!important;padding:0!important}
 body .calendar-options button{min-height:38px!important}
-body :is(.recipe-tabs,.plan-recipe) button[aria-pressed=true]{color:var(--pine)!important;background:var(--sage)!important;border-color:var(--pine)!important}
+body .recipe-tabs button[aria-pressed=true]{color:var(--pine)!important;background:var(--sage)!important;border-color:var(--pine)!important}
 body #dialog:has(.recipe-cols){display:flex!important;flex-direction:column!important;max-height:94dvh!important;overflow:hidden!important}
 body #dialog #modalBody{min-height:0!important;overflow:auto!important;overscroll-behavior:contain}
 body #dialog #modalBody:has(.recipe-cols){padding:0 14px 14px!important}
@@ -563,7 +563,8 @@ body .plan-recipe strong{overflow-wrap:anywhere}
 body .plan-recipe small:empty{display:none}
 body .plan-recipe :is(button,input,select){min-height:44px!important;box-sizing:border-box}
 body .plan-recipe #cancelPlan{font-size:22px!important;width:44px}
-body .plan-recipe :is(#planToday,#planTomorrow){flex:1}
+body .plan-recipe label[for]{font:500 14px var(--ui);color:var(--muted);margin-bottom:-9px}
+body .plan-recipe input[type=date]{min-width:0!important;max-width:100%!important;text-align:left!important}
 body .plan-recipe #planServings{width:90px}
 body .plan-recipe :is(#planDate,#planSlot){width:100%}
 @media(max-width:900px){
