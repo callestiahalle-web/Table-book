@@ -26,6 +26,7 @@ await page.evaluate(async()=>{
  window.long=[];new PerformanceObserver(l=>long.push(...l.getEntries().map(e=>Math.round(e.duration)))).observe({type:'longtask'})
  window.begin=()=>{window.gaps=[];const id=window.running=Symbol();let t0=performance.now();requestAnimationFrame(function f(t){if(running!==id)return;gaps.push(Math.round(t-t0));t0=t;requestAnimationFrame(f)})}
  window.finish=()=>{running=false;return {long:long.splice(0),frameCount:gaps.length,slow:gaps.filter(i=>i>32).length,worst:Math.max(...gaps)}}
+ calendarWeek=false // Exercise the expanded month under load.
  openMealCalendar('2026-12-14')
 })
 await page.waitForSelector('#shoppingList .shopping-item')

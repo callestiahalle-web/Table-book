@@ -15,7 +15,17 @@
       }
     });
     document.querySelector(parent).append(button);
+    return button;
   };
-  addControl('#extraLinks', 'Обновления', 'phone-only');
-  addControl('#topAuthPanel', 'Проверить обновления', 'auth-mode');
+  const menu = addControl('#extraLinks', 'Обновления', 'phone-only');
+  const profile = addControl('#topAuthPanel', 'Проверить обновления', 'auth-mode');
+  const more = document.querySelector('#navMore');
+  function showUpdate({version}) {
+    more.classList.toggle('has-update', !!version);
+    more.setAttribute('aria-label', version ? 'Ещё. Доступно обновление ' + version : 'Ещё');
+    menu.textContent = version ? 'Обновить до ' + version : 'Обновления';
+    profile.textContent = version ? 'Доступна версия ' + version + ' · Обновить' : 'Проверить обновления';
+  }
+  updates.addListener('availability', showUpdate);
+  updates.available().then(showUpdate).catch(() => {});
 })();

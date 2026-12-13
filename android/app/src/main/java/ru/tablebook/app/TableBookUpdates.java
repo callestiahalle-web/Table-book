@@ -19,7 +19,7 @@ import org.json.JSONObject;
 
 @CapacitorPlugin(name = "TableBookUpdates")
 public class TableBookUpdates extends Plugin {
-    private static final long DAY = 86400000L;
+    private static final long CHECK_INTERVAL = 6 * 60 * 60 * 1000L;
     private static final ExecutorService IO = Executors.newSingleThreadExecutor();
     private boolean busy, foreground, manual;
     private UpdateRelease afterSettings;
@@ -43,7 +43,7 @@ public class TableBookUpdates extends Plugin {
             else toast("Установка не разрешена. Обновление можно повторить позже.");
         } else if (!busy && progress == null) {
             long elapsed = System.currentTimeMillis() - prefs().getLong("checked", 0);
-            if (elapsed < 0 || elapsed >= DAY) startCheck(false);
+            if (elapsed < 0 || elapsed >= CHECK_INTERVAL) startCheck(false);
         }
     }
 
@@ -60,6 +60,20 @@ public class TableBookUpdates extends Plugin {
             if (foreground) result.run();
             else pending = result;
         });
+    }
+
+    private JSObject availableVersion() {
+        JSObject result = new JSObject();
+        try {
+            PackageInfo app = getContext().getPackageManager().getPackageInfo(getContext().getPackageName(), 0);
+            if (prefs().getInt("availableCode", 0) > PackageInfoCompat.getLongVersionCode(app))
+                result.put("version", prefs().getString("availableName", ""));
+        } catch (PackageManager.NameNotFoundException ignored) {}
+        return result;
+    }
+
+    @PluginMethod public void available(PluginCall call) {
+        call.resolve(availableVersion());
     }
 
     @PluginMethod public void check(PluginCall call) {
@@ -91,10 +105,18 @@ public class TableBookUpdates extends Plugin {
                         json.getString("sha256"), json.getLong("size"));
                 boolean newer = release.code > PackageInfoCompat.getLongVersionCode(installed);
                 if (!newer) apk().delete();
-                prefs().edit().putLong("checked", System.currentTimeMillis()).apply();
+                prefs().edit().putLong("checked", System.currentTimeMillis())
+                        .putInt("availableCode", newer ? release.code : 0)
+                        .putString("availableName", newer ? release.name : "").apply();
                 ui(() -> {
                     busy = false;
-                    if (newer) offer(release, installed.versionName);
+                    notifyListeners("availability", availableVersion());
+                    if (newer) {
+                        if (manual || prefs().getInt("offeredCode", 0) != release.code) {
+                            offer(release, installed.versionName);
+                            prefs().edit().putInt("offeredCode", release.code).apply();
+                        }
+                    }
                     else if (manual) toast("Установлена последняя версия Table book " + installed.versionName);
                 });
             } catch (Exception e) {
@@ -109,7 +131,7 @@ public class TableBookUpdates extends Plugin {
     private void offer(UpdateRelease release, String current) {
         String size = String.format(Locale.getDefault(), "%.1f МБ", release.bytes / 1048576.0);
         new AlertDialog.Builder(getActivity())
-            .setTitle("Table book " + release.name)
+            .setTitle("Доступна новая версия Table book " + release.name)
             .setMessage("Сейчас установлена версия " + current + ". Скачать обновление с GitHub (" +
                     size + ")? Установку нужно будет подтвердить в Android.")
             .setNegativeButton("Позже", null)
