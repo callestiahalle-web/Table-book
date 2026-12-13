@@ -987,7 +987,7 @@ function setTheme(){
   const iconPng=document.querySelector('link[rel="icon"][type="image/png"]');
   if(iconPng) iconPng.setAttribute('href', isDark?'./assets/icons/favicon-dark-32.png':'./assets/icons/favicon-32.png');
   const appleIcon=document.querySelector('link[rel="apple-touch-icon"]');
-  if(appleIcon) appleIcon.setAttribute('href', isDark?'./assets/icons/apple-touch-icon-dark.png':'./assets/icons/apple-touch-icon.png');
+  if(appleIcon) appleIcon.setAttribute('href', isDark?'./assets/icons/apple-touch-icon-dark.png?v=28':'./assets/icons/apple-touch-icon.png?v=28');
 }
 function catalogNutritionFromIngredients(recipe){
   const lines=Array.isArray(recipe?.ingredients)?recipe.ingredients:[];
@@ -1686,7 +1686,20 @@ function currentMealMonthDate(){
   if(/^\d{4}-\d{2}$/.test(String(state.mealMonth||''))){const [y,m]=state.mealMonth.split('-').map(Number); return new Date(y,m-1,1);}
   const d=new Date(); state.mealMonth=monthKeyFromDate(d); return new Date(d.getFullYear(),d.getMonth(),1);
 }
-function setMealMonthOffset(delta){const d=currentMealMonthDate(); d.setMonth(d.getMonth()+delta); state.mealMonth=monthKeyFromDate(d); saveState({sync:false}); document.body.classList.add('meal-calendar-switching'); if(window.__mealCalendarRaf) cancelAnimationFrame(window.__mealCalendarRaf); window.__mealCalendarRaf=requestAnimationFrame(()=>{renderMealCalendar(); loadMealMonth(state.mealMonth).finally(()=>requestAnimationFrame(()=>document.body.classList.remove('meal-calendar-switching')));});}
+function setMealMonthOffset(delta){
+  const d=currentMealMonthDate();
+  d.setMonth(d.getMonth()+delta);
+  state.mealMonth=monthKeyFromDate(d);
+  saveState({sync:false});
+  if(window.__mealCalendarRaf) cancelAnimationFrame(window.__mealCalendarRaf);
+  window.__mealCalendarRaf=requestAnimationFrame(()=>{
+    window.__mealCalendarRaf=0;
+    if(state.route!=='mealview') return;
+    renderMealCalendar();
+    // A slow month fetch must not disable the next swipe. Date taps already await the pending month.
+    loadMealMonth(state.mealMonth);
+  });
+}
 function openMealCalendar(dateKey=null,{shopping=false}={}){
   ensureMealPlan();
   let targetKey=validDateKey(dateKey)?dateKey:localDateKey(new Date());
@@ -1706,8 +1719,7 @@ function openMealCalendar(dateKey=null,{shopping=false}={}){
   });
   vibe(12);
 }
-function mealRecipeNutrition(item){
-  const recipe=getRecipeByRef(item);
+function mealRecipeNutrition(item,recipe=getRecipeByRef(item)){
   const value=recipe?nutritionOf(recipe):null;
   const servings=Math.max(1,Math.min(12,Math.round(Number(item?.servings)||1)));
   return {kcal:Math.max(0,Number(value?.kcal)||0)*servings,protein:Math.max(0,Number(value?.protein)||0)*servings,fat:Math.max(0,Number(value?.fat)||0)*servings,carbs:Math.max(0,Number(value?.carbs)||0)*servings};
@@ -1717,22 +1729,17 @@ function mealDayNutrition(day){
   return MEAL_SLOTS.reduce((total,[slot])=>(Array.isArray(day?.[slot])?day[slot]:[]).reduce((sum,item)=>addNutrition(sum,mealRecipeNutrition(item)),total),{kcal:0,protein:0,fat:0,carbs:0});
 }
 function mealDayCalories(day){return mealDayNutrition(day).kcal;}
-function mealDateSummary(dateKey,limit=3,plan=null){
-  const sourcePlan=plan||ensureMealPlan();
-  const raw=sourcePlan[dateKey];
-  if(!raw) return '';
-  const day=raw;
+function mealDateSummary(day,limit){
+  let count=0, calories=0;
   const chips=[];
-  MEAL_SLOTS.forEach(([slot,label])=>{
-    const list=Array.isArray(day?.[slot])?day[slot]:[];
-    list.forEach(item=>{
-      const r=getRecipeByRef(item);
-      chips.push(`${label[0]}: ${(r?.title||item.title||'Рецепт').trim()}`);
-    });
-  });
-  const calories=mealDayCalories(day);
-  const shown=chips.slice(0,limit).map(x=>`<span class="meal-chip">${esc(x)}</span>`).join('');
-  return `${calories>0?`<span class="meal-calorie-chip">≈ ${fmt(calories)} ккал</span>`:''}${shown}${chips.length>limit?`<span class="meal-more">+${chips.length-limit}</span>`:''}`;
+  for(const [slot,label] of MEAL_SLOTS){
+    for(const item of day[slot]||[]){
+      const recipe=getRecipeByRef(item);
+      calories+=mealRecipeNutrition(item,recipe).kcal;
+      if(count++<limit) chips.push(label[0]+': '+(recipe?.title||item.title||'Рецепт').trim());
+    }
+  }
+  return {chips,calories:calories>0?'≈ '+fmt(calories)+' ккал':'',more:count>limit?'+'+(count-limit):''};
 }
 function mealCalendarMonthFirstDate(month){
   const start=new Date(month.getFullYear(),month.getMonth(),1);
@@ -1757,33 +1764,53 @@ function mealCalendarMonthCells(month){
   mealMonthCellsCache.set(key,cells);
   return cells;
 }
-function mealCalendarRenderSignature(month,{compact=false}={}){
-  const plan=ensureMealPlan();
-  const parts=[monthKeyFromDate(month),compact?'compact':'full',state.selectedMealDate||''];
-  mealCalendarMonthCells(month).forEach(cell=>{
-    if(!cell.inMonth) return;
-    const day=plan[cell.key];
-    if(!day) return;
-    const ids=[];
-    MEAL_SLOTS.forEach(([slot])=>{
-      const list=Array.isArray(day?.[slot])?day[slot]:[];
-      list.forEach(item=>ids.push(`${slot}:${item.source||'base'}:${item.id||item.title||''}:${fmt(mealRecipeCalories(item))}`));
-    });
-    if(ids.length) parts.push(cell.key+'='+ids.join(','));
+// Reuse the same 42 cells while paging. Moving the selection only changes two button classes.
+function updateMealMonthGrid(grid,month,limit){
+  const plan=ensureMealPlan(),today=localDateKey(new Date());
+  const cells=mealCalendarMonthCells(month);
+  if(grid.childElementCount!==cells.length){
+    grid.innerHTML='<button class="meal-day" type="button"><span class="meal-day-number"></span><span class="meal-day-dots"></span></button>'.repeat(cells.length);
+  }
+  cells.forEach((cell,i)=>{
+    const button=grid.children[i];
+    if(!cell.inMonth){
+      if(!button.disabled){
+        button.disabled=true;
+        button.className='meal-day meal-day-empty';
+        button.setAttribute('aria-hidden','true');
+        button.removeAttribute('data-meal-date');
+        button.lastElementChild.replaceChildren();
+      }
+      return;
+    }
+    if(button.disabled){
+      button.disabled=false;
+      button.removeAttribute('aria-hidden');
+    }
+    if(button.dataset.mealDate!==cell.key){
+      button.dataset.mealDate=cell.key;
+      button.firstElementChild.textContent=cell.day;
+    }
+    button.classList.toggle('today',cell.key===today);
+    button.classList.toggle('meal-day-empty',false);
+    button.classList.toggle('selected',cell.key===state.selectedMealDate);
+    const dots=button.lastElementChild,day=plan[cell.key];
+    if(!day){
+      if(dots.childElementCount) dots.replaceChildren();
+      return;
+    }
+    const {calories,chips,more}=mealDateSummary(day,limit);
+    let at=0;
+    const field=(cls,value)=>{
+      const el=dots.children[at++]||dots.appendChild(document.createElement('span'));
+      if(el.className!==cls) el.className=cls;
+      if(el.textContent!==value) el.textContent=value;
+    };
+    if(calories) field('meal-calorie-chip',calories);
+    for(const title of chips) field('meal-chip',title);
+    if(more) field('meal-more',more);
+    while(dots.childElementCount>at) dots.lastElementChild.remove();
   });
-  return parts.join('|');
-}
-function buildMealCalendarHtml(month,{compact=false}={}){
-  const todayKey=localDateKey(new Date());
-  const plan=ensureMealPlan();
-  return mealCalendarMonthCells(month).map(cell=>{
-    if(!cell.inMonth) return '<span class="meal-day meal-day-empty" aria-hidden="true"></span>';
-    const cls=['meal-day'];
-    if(cell.key===todayKey) cls.push('today');
-    if(cell.key===state.selectedMealDate) cls.push('selected');
-    const summary=plan[cell.key]?mealDateSummary(cell.key,compact?1:3,plan):'';
-    return `<button class="${cls.join(' ')}" data-meal-date="${cell.key}" type="button"><span class="meal-day-number">${cell.day}</span><span class="meal-day-dots">${summary}</span></button>`;
-  }).join('');
 }
 function bindMealCalendarGrid(grid,mode){
   if(!grid || grid.dataset.boundMode===mode) return;
@@ -1796,7 +1823,7 @@ function bindMealCalendarGrid(grid,mode){
       const key=btn.dataset.mealDate;
       const month=monthKeyFromDayKey(key);
       const pending=mealMonthLoads.get(month);
-      if(!pending) return openMealDay(key);
+      if(!pending) return openMealDay(key,{fromCalendar:true});
       state.selectedMealDate=key;
       pending.then(()=>{
         if(state.route==='mealview'&&state.mealMonth===month&&state.selectedMealDate===key) openMealDay(key);
@@ -1827,7 +1854,6 @@ function bindMealCalendarSwipe(target){
 function clearInactiveMealGrid(grid){
   if(!grid) return;
   if(grid.childElementCount){grid.replaceChildren();}
-  delete grid.dataset.renderSig;
   delete grid.dataset.boundMode;
 }
 function renderMealCalendar(){
@@ -1839,22 +1865,14 @@ function renderMealCalendar(){
   const monthTitle=month.toLocaleDateString('ru-RU',{month:'long',year:'numeric'}).replace(/^./,c=>c.toUpperCase());
   const fullTitle=$('#mealMonthTitle'), fullGrid=$('#mealCalendarGrid');
   const homeGrid=$('#homeMealCalendarGrid');
-  if(fullTitle) fullTitle.textContent=monthTitle;
+  if(fullTitle&&fullTitle.textContent!==monthTitle) fullTitle.textContent=monthTitle;
   if(mealActive && fullGrid){
-    const sig=mealCalendarRenderSignature(month,{compact:false});
-    if(fullGrid.dataset.renderSig!==sig){
-      fullGrid.innerHTML=buildMealCalendarHtml(month,{compact:false});
-      fullGrid.dataset.renderSig=sig;
-    }
+    updateMealMonthGrid(fullGrid,month,3);
     bindMealCalendarGrid(fullGrid,'full');
     bindMealCalendarSwipe($('#mealCalendarPanel')||fullGrid);
     clearInactiveMealGrid(homeGrid);
   }else if(homeActive && homeGrid){
-    const sig=mealCalendarRenderSignature(month,{compact:true});
-    if(homeGrid.dataset.renderSig!==sig){
-      homeGrid.innerHTML=buildMealCalendarHtml(month,{compact:true});
-      homeGrid.dataset.renderSig=sig;
-    }
+    updateMealMonthGrid(homeGrid,month,1);
     bindMealCalendarGrid(homeGrid,'home');
     // На главной календарь не перехватывает свайпы, чтобы не тормозить вертикальный скролл.
     clearInactiveMealGrid(fullGrid);
@@ -2002,32 +2020,74 @@ function updateMealDayModeUi(){
   }
 }
 function mealDayStatus(text){const el=$('#mealDayStatus'); if(el) el.textContent=text||'';}
+const mealServingOptions=Array.from({length:12},(_,i)=>'<option>'+(i+1)+'</option>').join('');
+function makeMealDishRow(slot,index){
+  const row=document.createElement('div');
+  row.className='meal-dish-row';
+  row.innerHTML='<button class="meal-dish-open" type="button"><span></span><small></small></button>'+
+    '<label class="meal-serving-control"><span>Порции</span><select>'+mealServingOptions+'</select></label>'+
+    '<button class="meal-remove" type="button" aria-label="Убрать блюдо">×</button>';
+  const open=row.firstElementChild,select=row.querySelector('select'),remove=row.lastElementChild;
+  select.dataset.mealServings=remove.dataset.removeMeal=slot+':'+index;
+  select.onchange=()=>setMealDishServings(slot,index,Number(select.value));
+  remove.onclick=()=>removeMealDish(slot,index);
+  open.onclick=()=>{
+    const item=mealDraft?.[slot]?.[index];
+    if(item){closeMealDishPicker();openRecipe(item.id,item.source);}
+  };
+  return row;
+}
 function renderMealDayEditor(){
   const box=$('#mealDayEditor'); if(!box||!mealDraftDate||!mealDraft) return;
-  const dayNutrition=mealDayNutrition(mealDraft);
-  const slots=MEAL_SLOTS.map(([slot,label])=>{
-    const items=mealDraft[slot]||[];
-    const list=items.length?items.map((item,index)=>{
-      const r=getRecipeByRef(item);
-      const title=r?.title||item.title||'Рецепт удалён';
-      const calories=r?mealRecipeCalories(item):0;
-      const servings=Math.max(1,Math.min(12,Math.round(Number(item?.servings)||1)));
+  const dashboard=mealNutritionDashboardHtml(mealDayNutrition(mealDraft));
+  if(!box.childElementCount){
+    box.innerHTML=dashboard+MEAL_SLOTS.map(([slot,label])=>
+      '<div class="meal-slot"><div class="meal-slot-head"><div class="meal-slot-title"><h4>'+label+'</h4><span></span></div>'+
+      '<button class="meal-add-btn" type="button" data-add-meal="'+slot+'" aria-label="Добавить блюдо в '+label+'">+</button></div>'+
+      '<div class="meal-dishes"></div></div>').join('');
+    for(const btn of box.querySelectorAll('[data-add-meal]')) btn.onclick=()=>openMealDishPicker(btn.dataset.addMeal);
+  }else if(box._dashboard!==dashboard){
+    box.firstElementChild.outerHTML=dashboard;
+  }
+  box._dashboard=dashboard;
+  // Keep the select, its 12 options and focus alive when switching days or changing a portion.
+  MEAL_SLOTS.forEach(([slot],position)=>{
+    const items=mealDraft[slot]||[],section=box.children[position+1],list=section.lastElementChild;
+    const label=section.querySelector('.meal-slot-title span');
+    const count=items.length+' '+plural(items.length,['блюдо','блюда','блюд']);
+    if(label.textContent!==count) label.textContent=count;
+    if(!items.length){
+      if(!list.firstElementChild?.classList.contains('meal-empty')) list.innerHTML='<div class="meal-empty">Пока нет блюд</div>';
+      return;
+    }
+    if(list.firstElementChild?.classList.contains('meal-empty')) list.replaceChildren();
+    while(list.childElementCount>items.length) list.lastElementChild.remove();
+    items.forEach((item,index)=>{
+      const row=list.children[index]||list.appendChild(makeMealDishRow(slot,index));
+      const open=row.firstElementChild,select=row.querySelector('select');
+      const r=getRecipeByRef(item),title=r?.title||item.title||'Рецепт удалён';
+      const calories=mealRecipeNutrition(item,r).kcal;
+      const servings=Math.max(1,Math.min(12,Math.round(Number(item.servings)||1)));
       const meta=r?[mealCountryLabel(Object.assign({source:item.source},r)),r.category,calories>0?`≈ ${fmt(calories)} ккал · ${servings} ${plural(servings,['порция','порции','порций'])}`:null,item.mealBadge||r.mealBadge||r.batchLabel||null].filter(Boolean).join(' • '):'Рецепт недоступен';
-      const options=Array.from({length:12},(_,optionIndex)=>{const value=optionIndex+1;return `<option value="${value}" ${value===servings?'selected':''}>${value}</option>`;}).join('');
-      return `<div class="meal-dish-row"><button class="meal-dish-open${r?'':' missing'}" type="button" data-open-meal="${esc(item.source+':'+item.id)}" ${r?'':'disabled'}><span>${esc(title)}</span><small>${esc(meta)}</small></button><label class="meal-serving-control"><span>Порции</span><select data-meal-servings="${slot}:${index}" aria-label="Количество порций для ${esc(title)}">${options}</select></label><button class="meal-remove" type="button" data-remove-meal="${slot}:${index}" aria-label="Убрать блюдо">×</button></div>`;
-    }).join(''):'<div class="meal-empty">Пока нет блюд</div>';
-    return `<div class="meal-slot"><div class="meal-slot-head"><div class="meal-slot-title"><h4>${label}</h4><span>${items.length} ${plural(items.length,['блюдо','блюда','блюд'])}</span></div><button class="meal-add-btn" type="button" data-add-meal="${slot}" aria-label="Добавить блюдо в ${label}">+</button></div><div class="meal-dishes">${list}</div></div>`;
-  }).join('');
-  box.innerHTML=`${mealNutritionDashboardHtml(dayNutrition)}${slots}`;
-  $$('[data-add-meal]').forEach(btn=>btn.onclick=()=>openMealDishPicker(btn.dataset.addMeal));
-  $$('[data-remove-meal]').forEach(btn=>btn.onclick=()=>{const [slot,index]=btn.dataset.removeMeal.split(':'); removeMealDish(slot,Number(index));});
-  $$('[data-meal-servings]').forEach(select=>select.onchange=()=>{const [slot,index]=select.dataset.mealServings.split(':'); setMealDishServings(slot,Number(index),Number(select.value));});
-  $$('[data-open-meal]').forEach(btn=>btn.onclick=()=>{const [source,id]=btn.dataset.openMeal.split(':'); closeMealDishPicker(); openRecipe(id,source);});
+      const key=item.source+':'+item.id;
+      if(open.dataset.openMeal!==key) open.dataset.openMeal=key;
+      if(open.disabled!==!r) open.disabled=!r;
+      open.classList.toggle('missing',!r);
+      if(open.firstElementChild.textContent!==title){
+        open.firstElementChild.textContent=title;
+        select.setAttribute('aria-label','Количество порций для '+title);
+      }
+      if(open.lastElementChild.textContent!==meta) open.lastElementChild.textContent=meta;
+      if(Number(select.value)!==servings) select.value=String(servings);
+    });
+  });
   updateMealDayModeUi();
 }
-function openMealDay(dateKey,{scroll=true}={}){
+function openMealDay(dateKey,{scroll=true,fromCalendar=false}={}){
   if(state.route==='mealview') updateBookNav('mealview');
   if(mealDraftDirty&&mealDraftDate===dateKey){renderShoppingList();return;}
+  const sameWeek=fromCalendar&&!mealDraftDirty&&lastShoppingPlan===state.mealPlan
+    &&$('#shoppingList')?.dataset.week===localDateKey(startOfMealWeek(dateKey));
   if(mealDraftDirty&&mealDraftDate) persistMealDraft({render:false,status:false});
   ensureMealPlan();
   mealDayStatus('');
@@ -2044,10 +2104,16 @@ function openMealDay(dateKey,{scroll=true}={}){
     const label=d.toLocaleDateString('ru-RU',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
     title.textContent=label.replace(/^./,char=>char.toUpperCase())+(mealDayIsWorkday(mealDraft)?' · рабочий день':'');
   }
-  renderMealCalendar();
+  if(sameWeek){
+    const grid=$('#mealCalendarGrid');
+    grid.querySelector('.selected')?.classList.remove('selected');
+    grid.querySelector('[data-meal-date="'+dateKey+'"]')?.classList.add('selected');
+  }else renderMealCalendar();
   renderMealDayEditor();
-  renderShoppingList();
-  if(scroll) setTimeout(()=>panel?.scrollIntoView({behavior:'smooth',block:'start'}),70);
+  if(!sameWeek) renderShoppingList();
+  if(scroll) requestAnimationFrame(()=>{
+    if(state.route==='mealview'&&mealDraftDate===dateKey) panel?.scrollIntoView({behavior:'smooth',block:'start'});
+  });
 }
 function persistMealDraft({sync=true,render=true,status=true}={}){
   if(!mealDraftDate||!mealDraft) return false;
@@ -2291,13 +2357,14 @@ async function ensureWeekRecipeDetails(plan,weekStart){
   const results=await Promise.allSettled([...ids].map(id=>loadBaseRecipeDetails(id)));
   return results.some(result=>result.status==='fulfilled');
 }
-function aggregateWeekShopping(plan,weekStart,missing=new Set()){
+function* weekShoppingSteps(plan,weekStart,missing){
   const items=new Map();
   for(let dayIndex=0;dayIndex<7;dayIndex++){
     const dateKey=localDateKey(addCalendarDays(weekStart,dayIndex));
     const day=normalizeMealDay(plan?.[dateKey]);
     for(const [slot] of MEAL_SLOTS) for(const ref of day[slot]){
       if(ref.skipShopping) continue;
+      yield;
       const recipe=getRecipeByRef(ref);
       if(recipe?.skipShopping) continue;
       const rows=shoppingIngredientRows(recipe,ref.servings);
@@ -2318,6 +2385,25 @@ function aggregateWeekShopping(plan,weekStart,missing=new Set()){
   }
   return [...items.values()].sort((a,b)=>a.name.localeCompare(b.name,'ru'));
 }
+function aggregateWeekShopping(plan,weekStart,missing=new Set()){
+  const work=weekShoppingSteps(plan,weekStart,missing);
+  let step;
+  do{step=work.next();}while(!step.done);
+  return step.value;
+}
+async function collectWeekShopping(plan,weekStart,missing,sequence){
+  const work=weekShoppingSteps(plan,weekStart,missing);
+  let deadline=performance.now()+6;
+  for(;;){
+    const step=work.next();
+    if(step.done) return step.value;
+    if(performance.now()<deadline) continue;
+    if(window.scheduler?.yield) await window.scheduler.yield();
+    else await new Promise(resolve=>setTimeout(resolve,0));
+    if(sequence!==shoppingRenderSequence) return;
+    deadline=performance.now()+6;
+  }
+}
 function shoppingQuantityText(item){
   const labels={g:'г',milliliter:'мл',piece:'шт.',tablespoon:'ст. л.',teaspoon:'ч. л.',slice:'ломт.',wedge:'дольк.',clove:'зубч.',bunch:'пуч.',portion:'порц.',can:'бан.',pack:'уп.',sprig:'вет.',leaf:'лист.'};
   const amounts=Object.entries(item.quantities).filter(([,value])=>value>0).map(([unit,value])=>{
@@ -2330,9 +2416,11 @@ function shoppingPurchaseDate(item,weekStart){const max=Number(item.storage?.fri
 const shoppingChecks=new Map();
 const shoppingShortDate=new Intl.DateTimeFormat('ru-RU',{weekday:'short',day:'numeric',month:'short'});
 const shoppingLongDate=new Intl.DateTimeFormat('ru-RU',{weekday:'long',day:'numeric',month:'long'});
-let shoppingRenderSequence=0,lastShoppingHtml=null;
+let shoppingRenderSequence=0,lastShoppingHtml=null,lastShoppingPlan=null,latestShoppingRender=null;
 function resetShoppingList(){
   shoppingRenderSequence++;
+  latestShoppingRender=null;
+  lastShoppingPlan=null;
   shoppingChecks.clear();
   lastShoppingHtml=null;
   const box=$('#shoppingList');
@@ -2348,9 +2436,15 @@ function shoppingSection(heading,list){
   if(!list.length) return '';
   return '<section class="shopping-group'+(list.length>4?' shopping-group-wide':'')+'"><h4>'+heading+'</h4><div class="shopping-group-items">'+list.map(shoppingItemHtml).join('')+'</div></section>';
 }
-async function renderShoppingList(){
+function renderShoppingList(){
+  // When the calendar and a loaded month both request a refresh, wait for the newest basket.
+  latestShoppingRender=refreshShoppingList();
+  return latestShoppingRender;
+}
+async function refreshShoppingList(){
   const box=$('#shoppingList'),panel=$('#shoppingPanel'),title=$('#shoppingWeekTitle'),summary=$('#shoppingSummary'),copy=$('#copyShoppingList');
   if(!box||!title) return;
+  lastShoppingPlan=null;
   const sequence=++shoppingRenderSequence;
   const weekStart=shoppingWeekStartDate(),weekEnd=addCalendarDays(weekStart,6),week=localDateKey(weekStart);
   const sameWeek=box.dataset.week===week;
@@ -2366,17 +2460,18 @@ async function renderShoppingList(){
   if(copy) copy.disabled=true;
   const monthKeys=[...new Set([monthKeyFromDate(weekStart),monthKeyFromDate(weekEnd)])];
   const loaded=cloudUser?await Promise.all(monthKeys.map(key=>loadMealMonth(key))):[];
-  if(sequence!==shoppingRenderSequence) return;
+  if(sequence!==shoppingRenderSequence) return latestShoppingRender;
   const plan=ensureMealPlan();
   const hasMeals=Array.from({length:7},(_,i)=>plan[localDateKey(addCalendarDays(weekStart,i))]).some(Boolean);
   const [references,updated]=hasMeals?await Promise.all([ensureLocalFoodReferences(),ensureWeekRecipeDetails(plan,weekStart)]):[true,false];
-  if(sequence!==shoppingRenderSequence) return;
+  if(sequence!==shoppingRenderSequence) return latestShoppingRender;
   if(updated&&state.route==='mealview'){
     renderMealCalendar();
     renderMealDayEditor();
   }
   const missing=new Set();
-  const items=aggregateWeekShopping(ensureMealPlan(),weekStart,missing);
+  const items=await collectWeekShopping(ensureMealPlan(),weekStart,missing,sequence);
+  if(sequence!==shoppingRenderSequence) return latestShoppingRender;
   const checks=shoppingChecks.get(week)||new Map();
   shoppingChecks.set(week,checks);
   if(shoppingChecks.size>12) shoppingChecks.delete(shoppingChecks.keys().next().value);
@@ -2416,6 +2511,7 @@ async function renderShoppingList(){
     summary.textContent=[items.length?count+' · '+later.length+' лучше купить позже':warning?'':'Список пока пуст',warning].filter(Boolean).join('. ');
   }
   box.dataset.copyText=text;
+  if(!warning) lastShoppingPlan=state.mealPlan;
   box.removeAttribute('aria-busy');
   if(copy) copy.disabled=!text;
 }

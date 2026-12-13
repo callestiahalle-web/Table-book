@@ -356,6 +356,9 @@ body #myview :is(.textarea,#myTitle,#myTime,#myCountry){text-align:left!importan
 body .meal-layout{align-items:start!important;max-width:1120px!important}
 body .meal-calendar-grid{gap:6px!important;align-content:start!important;grid-auto-rows:auto!important}
 body .meal-calendar-panel{height:auto!important;min-height:0!important;align-self:start!important}
+/* Keep the month at its measured height when the long shopping list scrolls into view. */
+body #mealview :is(.meal-calendar-panel,.meal-calendar-grid){content-visibility:visible!important}
+body #mealview .meal-slot{contain:layout style}
 body .meal-day:not(.meal-day-empty,.selected){background:var(--tb-paper)!important;color:var(--tb-ink)!important;border:1px solid var(--tb-rule)!important}
 body .meal-day.today:not(.selected){color:var(--berry)!important;border-color:var(--berry)!important}
 body .meal-day-number{color:inherit!important}
