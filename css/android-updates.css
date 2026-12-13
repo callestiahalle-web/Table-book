@@ -1,0 +1,29 @@
+/* Loaded only by the Android bundle. Keep the notice in the header flow. */
+#updateNotice[hidden]{display:none!important}
+#updateNotice{
+  display:flex;align-items:center;justify-content:center;flex-wrap:wrap;
+  gap:4px 20px;box-sizing:border-box;padding:10px 12px 8px;
+  color:var(--tb-ink);background:var(--sage);border-block:1px solid var(--tb-rule);
+}
+#updateNotice .update-message,#updateNotice .update-actions{
+  display:flex;align-items:center;justify-content:center;gap:10px;
+}
+#updateNotice .update-message{font:500 17px/1.35 var(--tb-serif);text-align:center}
+#updateNotice strong{font-weight:500;overflow-wrap:anywhere}
+#updateNotice span{color:var(--pine);font-weight:600;white-space:nowrap}
+#updateNotice svg{width:21px;height:21px;flex-shrink:0;color:var(--pine)}
+#updateNotice button{
+  min-height:44px;padding:0 20px;background:none;border:0;border-radius:12px;
+  font:600 15px/1.2 var(--ui);color:var(--pine);box-shadow:none;
+}
+#updateNotice #updateNow{background:var(--pine);color:var(--on-pine)}
+#updateNotice button:active{opacity:.74}
+#updateNotice button:focus-visible{outline:2px solid var(--tb-gold);outline-offset:2px}
+@media (max-width:530px){
+  #updateNotice .update-actions{width:100%;margin-top:4px}
+  #updateNotice button{flex:1;max-width:160px;padding:0 8px;white-space:normal}
+}
+@media (prefers-reduced-motion:no-preference){
+  #updateNotice:not([hidden]){animation:tb-update-enter .28s ease-out}
+  @keyframes tb-update-enter{from{opacity:0;transform:translateY(-10px)}}
+}

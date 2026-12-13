@@ -23,5 +23,5 @@ const index = join(output, 'index.html');
 const html = await readFile(index, 'utf8');
 if (!html.includes('</body>')) throw new Error('Missing mobile script insertion point');
 await cp(join(root, 'scripts/android-updates.js'), join(output, 'android-updates.js'));
-await writeFile(index, html.replace('</body>', '<script src="./android-updates.js" defer></script>\n</body>'));
+await writeFile(index, html.replace('</head>', '<link rel="stylesheet" href="./css/android-updates.css">\n</head>').replace('</body>', '<script src="./android-updates.js" defer></script>\n</body>'));
 console.log(`Mobile web assets prepared in ${output}`);

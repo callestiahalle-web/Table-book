@@ -4,6 +4,9 @@ import android.content.*;
 import android.content.pm.*;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
 import android.provider.Settings;
 import android.widget.Toast;
 import androidx.appcompat.app.AlertDialog;
@@ -19,7 +22,10 @@ import org.json.JSONObject;
 
 @CapacitorPlugin(name = "TableBookUpdates")
 public class TableBookUpdates extends Plugin {
-    private static final long CHECK_INTERVAL = 6 * 60 * 60 * 1000L;
+    private static final long CHECK_INTERVAL = TimeUnit.MINUTES.toMillis(5);
+    private final Handler timer = new Handler(Looper.getMainLooper());
+    private final Runnable poll = this::scheduleCheck;
+    private long nextCheck;
     private static final ExecutorService IO = Executors.newSingleThreadExecutor();
     private boolean busy, foreground, manual;
     private UpdateRelease afterSettings;
@@ -41,15 +47,27 @@ public class TableBookUpdates extends Plugin {
             afterSettings = null;
             if (canInstall()) prepare(release);
             else toast("Установка не разрешена. Обновление можно повторить позже.");
-        } else if (!busy && progress == null) {
-            long elapsed = System.currentTimeMillis() - prefs().getLong("checked", 0);
-            if (elapsed < 0 || elapsed >= CHECK_INTERVAL) startCheck(false);
         }
+        scheduleCheck();
     }
 
-    @Override protected void handleOnPause() { foreground = false; }
+    // Check on cold start, keep checking while visible, and catch up on resume.
+    private void scheduleCheck() {
+        timer.removeCallbacks(poll);
+        if (!foreground || busy) return;
+        long remaining = nextCheck - SystemClock.elapsedRealtime();
+        if (remaining > 0) timer.postDelayed(poll, remaining);
+        else startCheck(false);
+    }
+
+    @Override protected void handleOnPause() {
+        foreground = false;
+        timer.removeCallbacks(poll);
+    }
 
     @Override protected void handleOnDestroy() {
+        foreground = false;
+        timer.removeCallbacks(poll);
         pending = null;
         if (progress != null) progress.dismiss();
     }
@@ -92,6 +110,7 @@ public class TableBookUpdates extends Plugin {
     }
 
     private void startCheck(boolean requested) {
+        timer.removeCallbacks(poll);
         busy = true;
         manual = requested;
         if (requested) toast("Проверяю обновления…");
@@ -105,27 +124,30 @@ public class TableBookUpdates extends Plugin {
                         json.getString("sha256"), json.getLong("size"));
                 boolean newer = release.code > PackageInfoCompat.getLongVersionCode(installed);
                 if (!newer) apk().delete();
-                prefs().edit().putLong("checked", System.currentTimeMillis())
+                prefs().edit()
                         .putInt("availableCode", newer ? release.code : 0)
                         .putString("availableName", newer ? release.name : "").apply();
                 ui(() -> {
-                    busy = false;
+                    finishCheck();
                     notifyListeners("availability", availableVersion());
-                    if (newer) {
-                        if (manual || prefs().getInt("offeredCode", 0) != release.code) {
-                            offer(release, installed.versionName);
-                            prefs().edit().putInt("offeredCode", release.code).apply();
-                        }
-                    }
+                    // Automatic checks use the in-app notice. Only a user action opens confirmation.
+                    if (manual && newer) offer(release, installed.versionName);
                     else if (manual) toast("Установлена последняя версия Table book " + installed.versionName);
                 });
             } catch (Exception e) {
                 ui(() -> {
-                    busy = false;
+                    finishCheck();
+                    notifyListeners("availability", availableVersion());
                     if (manual) toast("Не удалось проверить обновления. Проверьте подключение к GitHub.");
                 });
             }
         });
+    }
+
+    private void finishCheck() {
+        busy = false;
+        nextCheck = SystemClock.elapsedRealtime() + CHECK_INTERVAL;
+        scheduleCheck();
     }
 
     private void offer(UpdateRelease release, String current) {
@@ -134,8 +156,8 @@ public class TableBookUpdates extends Plugin {
             .setTitle("Доступна новая версия Table book " + release.name)
             .setMessage("Сейчас установлена версия " + current + ". Скачать обновление с GitHub (" +
                     size + ")? Установку нужно будет подтвердить в Android.")
-            .setNegativeButton("Позже", null)
-            .setPositiveButton("Обновить", (d, w) -> prepare(release)).show();
+            .setNegativeButton("Отмена", null)
+            .setPositiveButton("Скачать", (d, w) -> prepare(release)).show();
     }
 
     private File apk() { return new File(getContext().getCacheDir(), "tablebook-update.apk"); }
@@ -167,6 +189,7 @@ public class TableBookUpdates extends Plugin {
                 progress.dismiss();
                 progress = null;
                 busy = false;
+                scheduleCheck();
                 if (verified) install(release);
                 else toast("Не удалось загрузить или проверить APK. Установка отменена.");
             });
@@ -176,6 +199,7 @@ public class TableBookUpdates extends Plugin {
             progress.dismiss();
             progress = null;
             busy = false;
+            scheduleCheck();
         });
     }
 
