@@ -38,6 +38,10 @@ const {chromium}=require('playwright'),fs=require('node:fs'),assert=require('nod
   await p.setViewportSize({width:390,height:850})
   await open()
   await count(376)
+  await click('#wheelList summary')
+  await p.waitForSelector('#wheelRows button')
+  assert.equal(await p.locator('#wheelRows button').count(),376)
+  await click('#wheelList summary')
   await shot('wheel41','#foodWheel')
   // Pin random output at the end of the range to prove the last recipe is eligible.
   const finalTitle=await p.evaluate(()=>{
@@ -82,6 +86,15 @@ const {chromium}=require('playwright'),fs=require('node:fs'),assert=require('nod
   await count(1)
   await type('яйца, яйцо, томаты, рис, курица')
   assert.equal(await p.locator('#wheelTags button').count(),5)
+  await count(3)
+  assert.equal(await p.getAttribute('[data-mode=matched]','aria-pressed'),'true')
+  await click('#wheelList summary')
+  await p.waitForSelector('#wheelRows button')
+  assert.equal(await p.locator('#wheelRows button').count(),3)
+  assert.match(await p.locator('#wheelRows button').last().textContent(),/Докупить — Молоко/)
+  assert.doesNotMatch(await p.textContent('#wheelRows'),/Заправка|Бульон/)
+  await click('#wheelList summary')
+  await click('[data-mode=ready]')
   await count(2)
   const a=await spin(),b=await spin()
   assert.deepEqual([a,b].sort(),['С рисом','С томатами'])
@@ -125,7 +138,30 @@ const {chromium}=require('playwright'),fs=require('node:fs'),assert=require('nod
     return box.x>=-150&&box.x+box.width<=150&&box.y>=-100&&box.y+box.height<=100
   }))
   await p.evaluate(()=>window.tableBookWheel.reset())
-  assert.equal(await p.locator('#foodWheel[open],#wheelDisk text,#wheelTags button').count(),0)
+  assert.equal(await p.locator('#foodWheel[open],#wheelDisk text,#wheelTags button,#wheelRows button').count(),0)
+  await p.evaluate(()=>{
+    myRecipes=[['Пирог',['Яйцо — 1 шт.','Цедра апельсина — 1 г','Мука — 60 г','Сахар — 20 г','Сметана — 50 г']],
+      ['Салат',['Томаты — 100 г','Лук репчатый — 1 шт.','Соль — по вкусу']],
+      ['Запеканка',['Куриная грудка — 100 г','Паприка копчёная — 3 г']],
+      ['Другое',['Куриный бульон — 200 мл','Яйца варёные — 2 шт.']]
+    ].map(([title,ingredients],i)=>({id:'picker'+i,title,category:'Разное',ingredients,servings:1,steps:['Смешать']}))
+  })
+  await open()
+  await p.selectOption('#wheelSource','custom')
+  await type('пастеризованное яйцо, апельсиновая цедра, курица, помидор, лук')
+  await count(3)
+  assert.deepEqual(await p.locator('#wheelModes span').allTextContents(),['3','4','1','1'])
+  await click('#wheelList summary')
+  await p.waitForSelector('#wheelRows button')
+  assert.deepEqual(await p.locator('#wheelRows strong').allTextContents(),['Салат','Запеканка','Пирог'])
+  assert.match(await p.locator('#wheelRows button').nth(1).textContent(),/Докупить — Паприка копчёная/)
+  assert.match(await p.locator('#wheelRows button').last().textContent(),/Совпало — Яйцо, Цедра апельсина/)
+  await click('[data-mode=ready]')
+  await count(1)
+  assert.equal(await p.textContent('#wheelRows strong'),'Салат')
+  await click('#wheelRows button')
+  await p.waitForSelector('#modal.open #planRecipe')
+  assert.match(await p.innerText('#modalTitle'),/Салат/)
   console.log('OK: wheel, full pool, navigation, matching, missing products, no repeats, mobile, meal planning')
   assert.deepEqual(errors,[])
  }finally{await browser.close()}

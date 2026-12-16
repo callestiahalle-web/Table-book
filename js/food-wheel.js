@@ -6,6 +6,7 @@ const dialog=byId('foodWheel'),input=byId('wheelInput'),tags=byId('wheelTags'),s
 const category=byId('wheelCategory'),basics=byId('wheelBasics').querySelector('input');
 const stage=byId('wheelStage'),disk=byId('wheelDisk'),spin=byId('wheelSpin');
 const info=byId('wheelInfo'),result=byId('wheelResult'),help=byId('wheelHelp');
+const list=byId('wheelList'),listRows=byId('wheelRows');
 const modes=[...dialog.querySelectorAll('[data-mode]')];
 const staple=new Set(['вода','соль','черный перец','растительное масло']);
 const products=new Map(),history=new Set();
@@ -13,6 +14,18 @@ let mode='any',rows=[],pool=[],choice=null,animation=null,generation=0,initializ
 const pluralDishes=n=>n+' '+plural(n,['блюдо','блюда','блюд']);
 const clean=normalizePortionName;
 const synonyms=[
+  [/^(?:цедра апельсина|апельсиновая цедра)$/,'апельсиновая цедра'],
+  [/^(?:цедра лимона|лимонная цедра)$/,'лимонная цедра'],
+  [/^(?:пастеризованн(?:ое|ые) (?:яйцо|яйца)|(?:яйцо|яйца) пастеризованн(?:ое|ые)|пастеризованный меланж)$/,'пастеризованное яйцо'],
+  [/^(?:фарш (?:из )?минтая|минтаевый фарш|минтай фарш)$/,'фарш минтая'],
+  [/^(?:фарш (?:из )?курицы|фарш куриный|куриный фарш(?: из бедер)?)$/,'куриный фарш'],
+  [/^(?:филе куриной грудки|куриная грудка|грудка куриная|грудка курицы|куриное филе|филе куриное|филе курицы)(?: без кожи| без кости| толщиной .*)?$/,'куриная грудка'],
+  [/^(?:филе куриного бедра|филе куриных бедер|куриные бедра|куриное бедро|бедро куриное|бедро курицы)(?: без (?:кожи|кости|костей)(?: и костей)?)?$/,'куриное бедро'],
+  [/^(?:сыр рикотта|рикотта(?: pretto)?)$/,'рикотта'],
+  [/^(?:макароны |паста )?спагетти(?: сухие| из твердых сортов пшеницы)?$/,'спагетти'],
+  [/^(?:паприка копченая|копченая паприка)$/,'копченая паприка'],
+  [/^(?:паприка сладкая|сладкая паприка)$/,'паприка'],
+  [/^(?:куриное яйцо|яйцо куриное|яйца куриные|яйцо для смазывания)$/,'яйца'],
   [/^вода для (?:риса|теста|варки|бульона)$/,'вода'],
   [/^(?:яблоки|яблоко)$/,'яблоко'],
   [/^(?:бананы|банан)$/,'банан'],
@@ -34,7 +47,8 @@ const synonyms=[
   [/^(?:картошка|картофель|очищенный картофель)$/,'картофель']
 ];
 function keyOf(text){
-  const value=clean(text).replace(/^(?:свежий|свежая|свежие|очищенные|очищенный) /,'');
+  const value=clean(text).replace(/^(?:свежий|свежая|свежие|очищенные|очищенный) /,'')
+    .replace(/ (?:по вкусу|по желанию|для подачи|без скорлупы|необязательно)$/,'');
   for(const [pattern,key] of synonyms)if(pattern.test(value))return key;
   // Resolve inflections without collapsing distinct ingredients into a parent
   // (rice vinegar, coconut milk, tomato paste, chicken stock, etc.).
@@ -46,23 +60,32 @@ function alternatives(name){
   return name.split(/\s+или\s+/i).map(keyOf).filter(Boolean);
 }
 function needed(recipe){
-  const lines=recipe.source==='custom'||recipe.userEdited?recipeIngredientLines(recipe):
-    recipe.ingredientSearch?.length?recipe.ingredientSearch:recipeIngredientLines(recipe);
+  const indexed=recipe.source!=='custom'&&!recipe.userEdited&&recipe.ingredientSearch?.length;
+  let lines=indexed?recipe.ingredientSearch:recipeIngredientLines(recipe);
+  if(!lines.length&&Array.isArray(recipe.ingredientNutrition))
+    lines=recipe.ingredientNutrition.map(row=>row?.name).filter(Boolean);
   const items=new Map();
   for(const line of lines){
-    if(/по желанию|необязательн/i.test(line))continue;
-    const raw=recipe.source==='custom'||recipe.userEdited?parseIngredientAmount(line).name:line;
-    const name=raw.replace(/\s*\([^)]*\)/g,'').trim();
+    const raw=indexed?line:parseIngredientAmount(line).name;
+    const name=String(raw||'').replace(/\s*\([^)]*\)/g,'').trim();
     const parts=/^фарш из /i.test(name)?[name]:name.split(/,\s*|\s+и\s+/i);
     for(const part of parts){
       const keys=alternatives(part);
-      if(keys.length)items.set(keys.join('|'),{keys,name:part});
+      const id=keys.join('|');
+      const optional=/по желанию|необязательн/i.test(parts.length===1?line:part);
+      if(keys.length&&(!optional||!items.has(id)))items.set(id,{keys,name:part,optional});
     }
   }
   return [...items.values()];
 }
 function available(have,key){
   if(have.has(key))return true;
+  if(key==='яйца'&&have.has('пастеризованное яйцо'))return true;
+  if(key==='томаты'&&have.has('черри'))return true;
+  if(key==='макароны'&&have.has('спагетти'))return true;
+  if(key==='рыбный фарш'&&have.has('фарш минтая'))return true;
+  if(key==='апельсиновая цедра'&&have.has('апельсин'))return true;
+  if(key==='лимонная цедра'&&have.has('лимон'))return true;
   if(have.has('курица')&&/^(?:курин(?:ая грудка|ое (?:филе|бедро)|ые (?:бедра|голени|крылья))|филе курицы)(?: |$)/.test(key))return true;
   if(key==='курица'&&[...have].some(k=>/^курин(?:ая грудка|ое филе|ое бедро|ые бедра)/.test(k)))return true;
   if(key==='рис готовый'&&have.has('рис'))return true;
@@ -74,23 +97,24 @@ function available(have,key){
 function matches(){
   const chosen=new Set(products.keys()),have=new Set(chosen);
   if(basics.checked)staple.forEach(k=>have.add(k));
-  const groups={ready:[],near:[],any:[]};
+  const groups={ready:[],near:[],matched:[],any:[]};
   for(const entry of rows){
     const {recipe,items}=entry;
     if(source.value!=='all'&&source.value!==recipe.source||category.value&&recipe.category!==category.value)continue;
     groups.any.push(entry);
     if(!products.size||!items.length)continue;
-    const missing=[];
-    let used=false;
+    const missing=[],used=[];
     for(const part of items){
-      if(part.keys.some(k=>available(have,k))){
-        if(part.keys.some(k=>available(chosen,k)))used=true;
-      }else missing.push(part.name);
+      if(part.keys.some(k=>available(chosen,k)))used.push(part.name);
+      else if(!part.optional&&!part.keys.some(k=>available(have,k)))missing.push(part.name);
     }
-    if(!used)continue;
-    if(!missing.length)groups.ready.push(entry);
-    else if(missing.length<=2)groups.near.push({...entry,missing});
+    if(!used.length)continue;
+    const match={...entry,missing,used};
+    groups.matched.push(match);
+    if(!missing.length)groups.ready.push(match);
+    else if(missing.length<=2)groups.near.push(match);
   }
+  groups.matched.sort((a,b)=>a.missing.length-b.missing.length||b.used.length-a.used.length);
   return groups;
 }
 function collect(){
@@ -130,7 +154,7 @@ function drawTags(){
 }
 function changedProducts(){
   if(!products.size)mode='any';
-  else if(mode==='any')mode='ready';
+  else if(mode==='any')mode='matched';
   drawTags();refresh();
 }
 function add(text){
@@ -259,21 +283,67 @@ function cancelSpin(){
   dialog.querySelector('.wheel-tools').inert=false;
   spin.removeAttribute('aria-busy');
 }
-function refresh(){
+function openEntry(entry){
+  dialog.close();
+  openRecipe(entry.recipe.id,entry.recipe.source);
+}
+function renderList(){
+  if(!list.open||list.hidden||listRows.childElementCount)return;
+  const fragment=document.createDocumentFragment();
+  for(const entry of pool){
+    const r=entry.recipe,button=document.createElement('button');
+    button.type='button';
+    button.onclick=()=>openEntry(entry);
+    const addLine=(tag,text,kind='')=>{
+      const el=document.createElement(tag);
+      el.className=kind;el.textContent=text;button.append(el);
+    };
+    addLine('strong',r.title);
+    addLine('small',[r.source==='custom'?'Мои рецепты':r.country,r.category].filter(Boolean).join(' · '));
+    if(entry.used){
+      addLine('small','Совпало — '+entry.used.join(', '),'wheel-available');
+      if(entry.missing.length)addLine('small','Докупить — '+entry.missing.join(', '),'wheel-missing');
+      else addLine('small','Всё есть','wheel-available');
+    }
+    fragment.append(button);
+  }
+  listRows.append(fragment);
+  listRows.scrollTop=0;
+}
+list.ontoggle=renderList;
+function refresh(preserve=false){
+  const selected=preserve&&choice;
   cancelSpin();
   history.clear();choice=null;result.hidden=help.hidden=true;
   const groups=matches();
   pool=groups[mode];
-  for(const btn of modes)btn.setAttribute('aria-pressed',String(btn.dataset.mode===mode));
+  for(const btn of modes){
+    btn.setAttribute('aria-pressed',String(btn.dataset.mode===mode));
+    btn.querySelector('span').textContent=products.size||btn.dataset.mode==='any'?groups[btn.dataset.mode].length:'';
+  }
+  listRows.replaceChildren();
+  list.hidden=!pool.length;
+  if(!pool.length)list.open=false;
+  list.querySelector('summary').textContent='Вся подборка · '+pluralDishes(pool.length);
+  renderList();
   byId('wheelBasics').hidden=mode==='any';
   spin.disabled=!pool.length;
   spin.textContent='Крутить колесо';spin.classList.remove('again');
   stage.hidden=!pool.length;
   spin.hidden=!pool.length;
   if(pool.length){
-    const text=mode==='any'?'':mode==='ready'?' Количество проверьте по рецепту.':' Покажем, что докупить.';
-    info.textContent='В подборке '+pluralDishes(pool.length)+'.'+text+(pool.length>4?' У каждого равный шанс.':'');
-    paint(sample(pool));
+    const text={
+      any:products.size?'Без учёта продуктов.':'Введите продукты или крутите сразу.',
+      matched:'Совпал хотя бы один продукт. В начале списка — блюда, для которых нужно докупить меньше всего.',
+      ready:'Количество проверьте по рецепту.',
+      near:'Не хватает одного или двух продуктов.'
+    };
+    info.textContent='В подборке '+pluralDishes(pool.length)+'. '+text[mode];
+    const retained=selected&&pool.find(entry=>entry.id===selected.id);
+    if(retained){
+      paint([retained],true);
+      announce(retained,true);
+    }else paint(sample(pool));
   }else if(!groups.any.length){
     info.textContent=source.value==='custom'?'Здесь пока нет личных рецептов с составом и шагами.':'Для этих фильтров нет блюд.';
     help.textContent='Показать все рецепты';help.hidden=false;
@@ -281,27 +351,27 @@ function refresh(){
   }else if(!products.size){
     info.textContent='Введите продукты через запятую или выберите «Любое».';
   }else{
-    const next=mode==='ready'&&groups.near.length?'near':mode==='near'&&groups.ready.length?'ready':'any';
-    info.textContent=mode==='ready'?'Из этих продуктов полного блюда пока не получается.':'Нет блюд, для которых нужно докупить один или два продукта.';
-    help.textContent=next==='near'?'Докупить 1–2 · '+pluralDishes(groups.near.length):next==='ready'?'Всё есть · '+pluralDishes(groups.ready.length):'Выбрать любое блюдо';
+    const next=groups.matched.length?'matched':'any';
+    info.textContent=mode==='ready'?'Нет блюд со всеми ингредиентами в наличии.':mode==='near'?'Нет блюд, для которых нужно докупить один или два продукта.':'Совпадений нет. Уточните названия продуктов или измените фильтры.';
+    help.textContent=next==='matched'?'Все совпадения · '+pluralDishes(groups.matched.length):'Выбрать любое блюдо';
     help.hidden=false;help.onclick=()=>switchMode(next);
   }
 }
-function announce(entry){
+function announce(entry,silent=false){
   choice=entry;
   history.add(entry.id);
   const r=entry.recipe;
   byId('wheelWinner').textContent=r.title;
   byId('wheelMeta').textContent=[r.source==='custom'?'Мои рецепты':r.country,r.category,r.totalTime||r.time].filter(v=>v&&v!=='—').join(' · ');
-  byId('wheelLacks').textContent=entry.missing?.length?'Докупить — '+entry.missing.join(', '):'';
+  byId('wheelLacks').textContent=entry.missing?.length?'Докупить — '+entry.missing.join(', '):entry.used?'Всё есть. Проверьте количество по рецепту.':'';
   result.hidden=false;
   spin.classList.add('again');
   spin.textContent='Крутить ещё';
   spin.disabled=pool.length===1;
   if(spin.disabled)spin.textContent='Единственный вариант';
-  if(spin.getBoundingClientRect().bottom>dialog.getBoundingClientRect().bottom)
+  if(!silent&&spin.getBoundingClientRect().bottom>dialog.getBoundingClientRect().bottom)
     spin.scrollIntoView({block:'nearest'});
-  vibe(18);
+  if(!silent)vibe(18);
 }
 spin.onclick=async()=>{
   if(animation)return;
@@ -333,10 +403,7 @@ spin.onclick=async()=>{
   announce(winner);
 };
 byId('wheelRecipe').onclick=()=>{
-  if(!choice)return;
-  const r=choice.recipe;
-  dialog.close();
-  openRecipe(r.id,r.source);
+  if(choice)openEntry(choice);
 };
 byId('wheelPlan').onclick=()=>{
   if(!choice)return;
@@ -350,9 +417,10 @@ async function openWheel(){
   const ticket=++generation;
   if(!initialized){
     add([...(state.pantryTags||[]),byId('pantryInput').value].join(','));
-    mode=products.size?'ready':'any';initialized=true;
+    mode=products.size?'matched':'any';initialized=true;
   }
   drawTags();
+  list.open=false;list.hidden=true;
   info.textContent='Подбираю блюда…';
   dialog.querySelector('.wheel-tools').inert=true;
   stage.hidden=spin.hidden=result.hidden=help.hidden=true;
@@ -363,9 +431,10 @@ async function openWheel(){
   collect();refresh();
   if(!ready)info.textContent='Не удалось загрузить весь каталог. Проверьте подключение и откройте колесо снова.';
   if(cloudUser&&cloudLibraryLoadedForUser!==cloudUser.id){
-    ensureCloudLibraryLoaded({silent:true}).then(()=>{
-      if(ticket!==generation||!dialog.open||animation||choice)return;
-      collect();refresh();
+    ensureCloudLibraryLoaded({silent:true}).then(async()=>{
+      if(animation)await animation.finished.catch(()=>{});
+      if(ticket!==generation||!dialog.open)return;
+      collect();refresh(true);
     }).catch(()=>{});
   }
 }
@@ -384,6 +453,8 @@ byId('wheelClose').onclick=()=>dialog.close();
 dialog.onclose=()=>{generation++;cancelSpin();};
 window.tableBookWheel={reset(){
   generation++;cancelSpin();dialog.close();initialized=false;
+  list.open=false;list.hidden=true;listRows.replaceChildren();
+  for(const btn of modes)btn.querySelector('span').textContent='';
   products.clear();history.clear();rows=[];pool=[];choice=null;
   category.value='';source.value='all';input.value='';basics.checked=true;
   for(const id of ['wheelTags','wheelSuggestions','wheelWinner','wheelMeta','wheelLacks','wheelDisk'])byId(id).replaceChildren();

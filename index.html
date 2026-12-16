@@ -27,7 +27,7 @@
 <script src="./js/app.js?v=20261216-wheel41" fetchpriority="high" defer></script>
 <script src="./js/barcode-digits.js?v=39" defer></script>
 <script src="./js/product-scan.js?v=41" defer></script>
-<script src="./js/food-wheel.js?v=41" defer></script>
+<script src="./js/food-wheel.js?v=42" defer></script>
 <script>
   // Both themes share the same watercolor files.
   const startsDark=(()=>{
@@ -61,7 +61,7 @@
 <link rel="stylesheet" href="./css/watercolor.css?v=1">
 <link rel="stylesheet" href="./css/winter.css?v=20261216-library35">
 <link rel="stylesheet" href="./css/product-scan.css?v=39">
-<link rel="stylesheet" href="./css/food-wheel.css?v=41">
+<link rel="stylesheet" href="./css/food-wheel.css?v=42">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
@@ -118,9 +118,10 @@
         <div id="wheelTags"></div>
       </form>
       <div id="wheelModes" role="group" aria-label="Какие блюда выбрать">
-        <button type="button" data-mode="ready">Всё есть</button>
-        <button type="button" data-mode="near">Докупить 1–2</button>
-        <button type="button" data-mode="any" aria-pressed="true">Любое</button>
+        <button type="button" data-mode="matched">По продуктам <span></span></button>
+        <button type="button" data-mode="any" aria-pressed="true">Любое <span></span></button>
+        <button type="button" data-mode="ready">Всё есть <span></span></button>
+        <button type="button" data-mode="near">Докупить 1–2 <span></span></button>
       </div>
       <div class="wheel-filters">
         <select id="wheelSource" aria-label="Сборник рецептов">
@@ -130,6 +131,10 @@
       </div>
       <label id="wheelBasics"><input type="checkbox" checked>Есть вода, соль, чёрный перец и растительное масло</label>
       <p id="wheelInfo" role="status"></p>
+      <details id="wheelList" hidden>
+        <summary>Все блюда подборки</summary>
+        <div id="wheelRows"></div>
+      </details>
       <button id="wheelHelp" type="button" hidden></button>
     </div>
     <div class="wheel-play">

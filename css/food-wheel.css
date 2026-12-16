@@ -61,12 +61,20 @@
   @media(max-width:365px){#foodWheel #wheelInput::placeholder{font-size:13px}}
   #foodWheel #wheelInput{font-size:16px!important;width:100%}
   #foodWheel .wheel-entry button{font:500 22px/1 var(--ui)!important}
-  #wheelTags{display:flex;gap:6px;flex-wrap:wrap;max-height:132px;overflow:auto;padding:2px}
+  #wheelTags{display:flex;gap:6px;flex-wrap:wrap;max-height:250px;overflow:auto;padding:2px}
   #foodWheel #wheelTags button{border-radius:24px!important;padding:6px 11px!important;min-height:36px!important;background:var(--sage)!important;color:var(--pine)!important;overflow-wrap:anywhere}
   #foodWheel #wheelTags button:last-child,#foodWheel #wheelHelp{background:none!important;color:var(--tb-gold)!important;border:0!important;text-decoration:underline;text-underline-offset:3px}
   #wheelModes,.wheel-filters,.wheel-actions{display:grid;grid-template-columns:1fr 1fr;gap:7px}
-  #wheelModes{grid-template-columns:1fr 1.55fr 1fr;gap:4px}
-  #foodWheel #wheelModes button{padding-inline:3px!important}
+  #wheelModes{gap:5px}
+  #foodWheel #wheelModes button{padding-inline:4px!important;display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:4px}
+  #wheelModes span{font-size:.92em;font-variant-numeric:tabular-nums}
+  #wheelModes span:not(:empty)::before{content:"· "}
+  #wheelList summary{cursor:pointer;min-height:44px;line-height:1.35;padding:10px 6px;color:var(--pine);font-weight:600}
+  #wheelRows{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;max-height:min(42dvh,340px);overflow:auto;padding:3px}
+  #foodWheel #wheelRows button{display:grid;gap:4px;text-align:left!important;overflow-wrap:anywhere;white-space:normal!important;content-visibility:auto;contain-intrinsic-size:auto 103px}
+  #wheelRows small{font:400 14px/1.35 var(--ui);color:var(--muted)}
+  #wheelRows .wheel-available{color:var(--pine)}
+  #wheelRows .wheel-missing{color:var(--berry)}
   #foodWheel #wheelModes button[aria-pressed=true],#foodWheel .wheel-entry button,#foodWheel #wheelSpin,#foodWheel #wheelRecipe{
     background:var(--pine)!important;color:var(--on-pine)!important;border-color:transparent!important
   }
