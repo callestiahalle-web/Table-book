@@ -394,6 +394,12 @@ function isLegacyDuplicateRecipe(recipe){
   return LEGACY_DUPLICATE_RECIPE_IDS.has(String(recipe?.id||''));
 }
 const duplicateCustomRecipeRefs=new Map();
+// A newer deletion must win over the legacy array and other devices' stale caches.
+const deletedRecipeTimes=new Map();
+function removedRecipe(recipe){
+  const deleted=deletedRecipeTimes.get(String(recipe?.id));
+  return Boolean(recipe?.deletedAt || (deleted && deleted>=recipeStamp(recipe)));
+}
 function normalizedRecipeTitle(value){
   return String(value||'').normalize('NFKC').trim().toLocaleLowerCase('ru-RU').replace(/\s+/g,' ');
 }
@@ -412,7 +418,7 @@ function canonicalCustomRecipeId(id){
 function withoutLegacyDuplicateRecipes(list){
   const unique=new Map();
   (Array.isArray(list)?list:[]).forEach(recipe=>{
-    if(!recipe||isLegacyDuplicateRecipe(recipe)) return;
+    if(!recipe||isLegacyDuplicateRecipe(recipe)||removedRecipe(recipe)) return;
     const normalizedRecipe=reconcileCustomRecipeNutrition(recipe);
     const title=normalizedRecipeTitle(normalizedRecipe.title);
     const key=title?`title::${title}`:`id::${String(recipe.id||'')}`;
@@ -488,6 +494,7 @@ function queueBackupSave(delay=650){
 }
 function clearInMemoryPersonalData(){
   endRecipeDraft();
+  deletedRecipeTimes.clear();
   productsView=false;
   closeLabelForm();
   $('#productFilter').value='';
@@ -3081,6 +3088,13 @@ function mergeRecipeLists(localList,cloudList){
 }
 function recipeListsSignature(list){return JSON.stringify((Array.isArray(list)?list:[]).map(r=>[r.id,r.updatedAt||'',r.title||'']));}
 function userRecipesFromCloudRows(rows){
+  for(const row of rows||[]){
+    const time=Date.parse(row?.recipe_data?.deletedAt);
+    if(row?.recipe_id&&Number.isFinite(time)){
+      const key=String(row.recipe_id);
+      deletedRecipeTimes.set(key,Math.max(time,deletedRecipeTimes.get(key)||0));
+    }
+  }
   return withoutLegacyDuplicateRecipes((Array.isArray(rows)?rows:[]).map(row=>{
     if(!row?.recipe_data||typeof row.recipe_data!=='object') return null;
     return Object.assign({},row.recipe_data,{id:String(row.recipe_id||row.recipe_data.id||''),updatedAt:row.recipe_data.updatedAt||row.updated_at||null});
@@ -3088,11 +3102,13 @@ function userRecipesFromCloudRows(rows){
 }
 async function loadUserRecipesFromCloud(){
   if(!cloud||!cloudUser) return [];
+  const owner=cloudUser.id;
   const {data,error}=await cloud.from(CLOUD_USER_RECIPE_TABLE)
     .select('recipe_id,recipe_data,updated_at')
     .eq('user_id',cloudUser.id)
     .order('updated_at',{ascending:false});
   if(error) throw error;
+  if(cloudUser?.id!==owner) throw Error('Аккаунт изменился');
   return userRecipesFromCloudRows(data);
 }
 async function saveUserRecipeToCloud(recipe,{silent=false}={}){
@@ -3107,22 +3123,26 @@ async function saveUserRecipeToCloud(recipe,{silent=false}={}){
 }
 async function deleteUserRecipeFromCloud(recipeId,{silent=false}={}){
   if(!cloud||!cloudUser||!recipeId) return false;
-  try{
-    const {error}=await cloud.from(CLOUD_USER_RECIPE_TABLE).delete().eq('user_id',cloudUser.id).eq('recipe_id',String(recipeId));
-    if(error) throw error;
-    if(!silent) cloudStatus('Рецепт удалён из облака.');
-    return true;
-  }catch(error){console.warn('User recipe delete failed',error);if(!silent) cloudStatus('Не удалось удалить рецепт: '+cloudErrorMessage(error));return false;}
+  const owner=cloudUser.id;
+  const id=String(recipeId),stamp=new Date().toISOString();
+  const saved=await saveUserRecipeToCloud({id,deletedAt:stamp,updatedAt:stamp},{silent:true});
+  if(!saved||cloudUser?.id!==owner) return false;
+  deletedRecipeTimes.set(id,Date.parse(stamp));
+  if(!silent) cloudStatus('Рецепт удалён из облака.');
+  return true;
 }
 async function syncUserRecipeLibraryToCloud(recipes,{removeMissing=false}={}){
   if(!cloud||!cloudUser) return false;
+  const owner=cloudUser.id;
   const list=withoutLegacyDuplicateRecipes(recipes);
   const rows=list.map(recipe=>({user_id:cloudUser.id,recipe_id:String(recipe.id),recipe_data:recipe,updated_at:recipe.updatedAt||new Date().toISOString()}));
   for(let offset=0;offset<rows.length;offset+=40){
+    if(cloudUser?.id!==owner) return false;
     const {error}=await cloud.from(CLOUD_USER_RECIPE_TABLE).upsert(rows.slice(offset,offset+40),{onConflict:'user_id,recipe_id'});
     if(error) throw error;
   }
   if(removeMissing){
+    if(cloudUser?.id!==owner) return false;
     const current=await loadUserRecipesFromCloud();
     const keep=new Set(list.map(recipe=>String(recipe.id)));
     await Promise.all(current.filter(recipe=>!keep.has(String(recipe.id))).map(recipe=>deleteUserRecipeFromCloud(recipe.id,{silent:true})));
@@ -3292,12 +3312,14 @@ async function syncCloudShellAfterLogin({silent=true}={}){
 }
 async function runCloudDataAfterLogin({silent=true,reason='login'}={}){
   if(!cloud || !cloudUser) return false;
+  const owner=cloudUser.id;
   try{
     const [{data,error},rowRecipes]=await Promise.all([
       cloud.from(CLOUD_TABLE).select('app_state,my_recipes,updated_at').eq('user_id',cloudUser.id).maybeSingle(),
       loadUserRecipesFromCloud()
     ]);
     if(error) throw error;
+    if(cloudUser?.id!==owner) return false;
     if(!data&&rowRecipes.length){
       await saveCloudData({silent:true});
       const result=applyCloudPayload({app_state:{},my_recipes:rowRecipes,updated_at:null},{replace:false,silent});
@@ -3319,13 +3341,15 @@ async function runCloudDataAfterLogin({silent=true,reason='login'}={}){
     const legacyRecipes=withoutLegacyDuplicateRecipes(data.my_recipes);
     const cloudRecipes=mergeRecipeLists(rowRecipes,legacyRecipes);
     const result=applyCloudPayload(Object.assign({},data,{my_recipes:cloudRecipes}),{replace:false,silent});
-    if(!rowRecipes.length&&legacyRecipes.length) await syncUserRecipeLibraryToCloud(legacyRecipes);
+    const remoteTimes=new Map(rowRecipes.map(r=>[String(r.id),recipeStamp(r)]));
+    const pending=myRecipes.filter(r=>!remoteTimes.has(String(r.id))||recipeStamp(r)>remoteTimes.get(String(r.id)));
+    if(pending.length) await syncUserRecipeLibraryToCloud(pending);
+    if(cloudUser?.id!==owner) return false;
     await migrateLegacyMealPlan();
     await flushDirtyMealDays();
     invalidateMealMonths();
     if(result.changed){
       if(!silent) cloudStatus(`Синхронизация выполнена: на устройстве ${result.localCount} ${plural(result.localCount,['рецепт','рецепта','рецептов'])}.`);
-      syncUserRecipeLibraryToCloud(myRecipes).catch(e=>console.warn('Merged recipe sync failed',e));
       saveCloudData({silent:true}).catch(e=>console.warn('Merged settings save failed',e));
     }else if(!silent){
       cloudStatus(result.cloudCount?`Синхронизация проверена: ${result.cloudCount} ${plural(result.cloudCount,['рецепт','рецепта','рецептов'])} уже на устройстве.`:'В облаке пока нет сохранённых рецептов.');
@@ -4440,7 +4464,22 @@ function bindLibraryCards(){
   $$('[data-del-custom]').forEach(b=>b.onclick=()=>deleteMyRecipe(b.dataset.delCustom));
 }
 function editMyRecipe(id){endRecipeDraft();const r=myRecipes.find(x=>x.id===id); if(!r) return; const lib=$('#myLibrary'), editor=$('#myRecipeEditor'); if(lib) lib.hidden=true; if(editor) editor.hidden=false; state.editingId=id; state.myCat=r.category||state.myCat||'Горячие блюда'; saveState(); $('#formTitle').textContent='Редактировать'; $('#myTitle').value=r.title||''; $('#myCategory').value=r.category||'Горячие блюда'; $('#myTime').value=r.time||''; $('#myServings').value=r.servings||''; $('#myCountry').value=r.country||''; $('#myDifficulty').value=r.difficulty||'легко'; const weightInput=$('#myWeight'); weightInput.value=r.weight||''; weightInput.dataset.autoEstimate=r.weightEstimated?'1':'0'; $('#myKcal100').value=r.nutrition100?.kcal??''; $('#myProtein100').value=r.nutrition100?.protein??''; $('#myFat100').value=r.nutrition100?.fat??''; $('#myCarbs100').value=r.nutrition100?.carbs??''; renderProductRows((r.ingredientNutrition&&r.ingredientNutrition.length)?r.ingredientNutrition:[{}]); $('#myIngredients').value=(r.ingredients||r.extraIngredients||[]).join('\n'); synchronizeProductsFromIngredients({force:true}); $('#mySteps').value=(r.steps||[]).join('\n'); $('#myTips').value=r.tips||''; updateKbjuPreview(); startRecipeDraft(r); window.scrollTo({top:0,behavior:'smooth'}); vibe(10);}
-function deleteMyRecipe(id){writeLocalBook(localBookKey('draft',id),null);myRecipes=myRecipes.filter(x=>x.id!==id); state.likedRecipes=normalizeLikedRecipes(state.likedRecipes).filter(item=>recipeKey(item.id,item.source)!==recipeKey(id,'custom')); saveMyRecipes(); persistLikedRecipes({sync:false}); if(cloudUser) deleteUserRecipeFromCloud(id,{silent:true}).catch(e=>console.warn('Immediate delete sync failed',e)); renderMyRecipes(); if(state.editingId===id) resetMyForm(); vibe(10);}
+async function deleteMyRecipe(id){
+  const owner=cloudUser?.id;
+  if(owner){
+    const ok=await deleteUserRecipeFromCloud(id,{silent:true});
+    if(cloudUser?.id!==owner) return;
+    if(!ok){alert('Не удалось удалить запись в облаке. Проверьте подключение и повторите попытку.');return;}
+  }
+  writeLocalBook(localBookKey('draft',id),null);
+  myRecipes=myRecipes.filter(x=>x.id!==id);
+  state.likedRecipes=normalizeLikedRecipes(state.likedRecipes).filter(item=>recipeKey(item.id,item.source)!==recipeKey(id,'custom'));
+  saveMyRecipes();
+  persistLikedRecipes({sync:false});
+  renderMyRecipes();
+  if(state.editingId===id) resetMyForm();
+  vibe(10);
+}
 function getCustomNutrition(){const servings=Math.max(1,Number($('#myServings').value)||1); const weight=Number($('#myWeight').value)||0; const productCalc=calcFromProducts(); if(productCalc){if(weight<=0) return {...productCalc,weight:0,nutrition100:null,nutrition:null,source:'products',requiresWeight:true}; const n100={kcal:productCalc.total.kcal/weight*100,protein:productCalc.total.protein/weight*100,fat:productCalc.total.fat/weight*100,carbs:productCalc.total.carbs/weight*100}; return {...productCalc,weight,nutrition100:n100,nutrition:{kcal:productCalc.total.kcal/servings,protein:productCalc.total.protein/servings,fat:productCalc.total.fat/servings,carbs:productCalc.total.carbs/servings},source:'products',requiresWeight:false};} const n100={kcal:Number($('#myKcal100').value)||0,protein:Number($('#myProtein100').value)||0,fat:Number($('#myFat100').value)||0,carbs:Number($('#myCarbs100').value)||0}; const hasManual=Object.values(n100).some(v=>v>0); if(!hasManual) return {weight:0,inputWeight:0,nutrition100:null,nutrition:null,total:null,products:[],source:null,requiresWeight:false}; if(weight<=0) return {weight:0,inputWeight:0,nutrition100:n100,nutrition:null,total:null,products:[],source:'manual',requiresWeight:true}; const total={kcal:n100.kcal*weight/100,protein:n100.protein*weight/100,fat:n100.fat*weight/100,carbs:n100.carbs*weight/100}; return {weight,inputWeight:0,nutrition100:n100,total,nutrition:{kcal:total.kcal/servings,protein:total.protein/servings,fat:total.fat/servings,carbs:total.carbs/servings},products:[],source:'manual',requiresWeight:false};}
 function nutritionLine(label,n){return `<div class="kbju-summary-section"><strong>${label}</strong><span><b>${fmt(n.kcal)} ккал</b> • Б ${fmt(n.protein)} г • Ж ${fmt(n.fat)} г • У ${fmt(n.carbs)} г</span></div>`;}
 function compactNutritionText(value){return `${fmt(value.kcal)} ккал · Б ${fmt(value.protein)} · Ж ${fmt(value.fat)} · У ${fmt(value.carbs)}`;}

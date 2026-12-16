@@ -59,6 +59,18 @@ const {chromium}=require('playwright'),fs=require('node:fs'),assert=require('nod
   await click('#mealPickerBack')
   await click('[data-pick-my-recipes]')
   assert.equal(await p.locator('[data-pick-slot]').count(),0)
+  const sync=await p.evaluate(()=>{
+    const old={id:'old',title:'Прежняя запись',updatedAt:'2026-01-01T00:00:00Z'}
+    const stamp='2026-02-01T00:00:00Z'
+    const fresh={...old,updatedAt:'2026-03-01T00:00:00Z'}
+    const rows=userRecipesFromCloudRows([{recipe_id:old.id,recipe_data:{deletedAt:stamp,updatedAt:stamp}}])
+    const cloudList=mergeRecipeLists(rows,[old])
+    const fromCache=mergeRecipeLists([old],cloudList)
+    const updated=mergeRecipeLists([fresh],cloudList)
+    clearInMemoryPersonalData()
+    return [rows.length,cloudList.length,fromCache.length,updated.length,withoutLegacyDuplicateRecipes([old]).length]
+  })
+  assert.deepEqual(sync,[0,0,0,1,1])
   assert.deepEqual(errors,[])
   console.log('OK: product transfer, nutrition, editing, search, widths, calendar and return')
  }finally{await browser.close()}
