@@ -158,6 +158,7 @@ el('downloadCodes').onclick=async()=>{
 let sequence=0,origin='',matched='',camera,frameTimer,photoURL,worker;
 function stopCamera(){
   clearTimeout(frameTimer);
+  resetViewfinder();
   camera?.getTracks().forEach(t=>t.stop());
   camera=null;
   el('cameraPreview').srcObject=null;
@@ -165,6 +166,7 @@ function stopCamera(){
 }
 function pause(){
   ++sequence;stopCamera();
+  el('cancelDigits').hidden=true;
   worker?.terminate();worker=null;
   if(!el('labelPreview').hidden&&el('applyLabel').disabled)closePhoto();
 }
@@ -183,6 +185,7 @@ function check(required=true){
 }
 function reset(){
   pause();closePhoto();check(false);
+  el('waterValues').hidden=true;
   matched=origin=message.textContent='';
   choices.replaceChildren();codeBox.readOnly=false;
   el('labelVersion').hidden=true;
@@ -214,6 +217,38 @@ function lookupReady(){
   if(!hasValues()||form.dataset.editId)return true;
   return confirm('Начать новый поиск? Несохранённые поля продукта будут очищены.');
 }
+function plainWater(title,brand){
+  const clean=s=>String(s||'').trim().toLowerCase().replace(/\s+/g,' ');
+  const name=clean(title).replace(/\s+\d+(?:[.,]\d+)?\s*(?:л|мл|ml|l)$/,'');
+  // Strict names only. Do not infer nutrition from a substring like «вода».
+  const plain=/^(?:вода(?: питьевая| минеральная)?(?: негазированная| газированная| без газа)?|(?:plain |drinking |spring |mineral |still |sparkling )?water)$/;
+  return (plain.test(name)&&!brand)||(!brand&&/^вода свят\.ист\.спорт \d+(?:[.,]\d+)?$/.test(name));
+}
+function setWater(){
+  if(keys.some(k=>Number(field(k).value)>0))return;
+  el('waterValues').hidden=true;
+  unit.value='ml';measure();
+  for(const key of keys)field(key).value=0;
+  origin='plain-water';check();
+  message.textContent='Для обычной воды выбраны мл и нулевые КБЖУ. Убедитесь, что в воде нет добавок, и укажите объём порции.';
+  choices.replaceChildren();
+}
+el('waterValues').onclick=setWater;
+function waterHint(){
+  el('waterValues').hidden=!!form.dataset.editId||!plainWater(field('title').value,'')||keys.some(k=>field(k).value!=='');
+}
+field('title').addEventListener('input',()=>{
+  if(origin==='plain-water'){
+    for(const k of keys)if(field(k).value==='0')field(k).value='';
+    message.textContent='Название изменилось. Сверьте значения с упаковкой.';
+    origin='';check();
+  }
+  waterHint();
+});
+for(const k of keys)field(k).addEventListener('input',()=>{
+  if(origin==='plain-water'){origin='';check();}
+  waterHint();
+});
 async function lookup(raw){
   const code=String(raw).replace(/\s/g,'');
   if(!valid(code)){message.textContent='Проверьте число цифр и контрольную цифру.';return;}
@@ -250,6 +285,13 @@ async function lookup(raw){
     const usable=(!reason||reason==='missing')&&!warning&&['100g','100ml'].includes(basis)&&
       (!['ml','g'].includes(packUnit)||basis==='100'+packUnit);
     if(!field('title').value&&title)field('title').value=name.slice(0,160);
+    if(!editing&&!warning&&(!reason||reason==='missing'||reason==='unit'||reason==='no_nutrition')&&values.every(v=>v==null||v===0)){
+      if(plainWater(title,brand)){setWater();return;}
+      if(/^(?:вода(?: питьевая| минеральная)?|(?:mineral |spring |drinking )?water)(?:\s|$)/i.test(title)
+          &&!/(вкус|аромат|лимон|сок|сахар|кокос|сироп|flavo|fruit|juice|lemon|sugar)/i.test(name)){
+        action('Это обычная вода без добавок · 0 ккал',setWater);
+      }
+    }
     const targetUnit=basis==='100ml'?'ml':'g';
     const compatible=!editing||unit.value===targetUnit;
     if(usable&&compatible){
@@ -284,7 +326,7 @@ function canvasFor(image,max){
   const scale=Math.min(1,max/Math.max(w,h));
   const canvas=document.createElement('canvas');
   canvas.width=Math.round(w*scale);canvas.height=Math.round(h*scale);
-  const context=canvas.getContext('2d',{willReadFrequently:true});
+  const context=canvas.getContext('2d');
   context.fillStyle='white';context.fillRect(0,0,canvas.width,canvas.height);
   context.drawImage(image,0,0,canvas.width,canvas.height);
   return canvas;
@@ -298,30 +340,211 @@ async function photoCanvas(file,max){
 function scanError(e){
   message.textContent=e.message==='multiple'?'В кадре несколько кодов. Оставьте один.':'Не удалось прочитать штрихкод. Снимите его целиком или введите цифры вручную.';
 }
+const video=el('cameraPreview'),view=el('cameraView'),zoom=el('cameraZoom'),snap=el('snapCode');
+const note=el('focusNote'),ring=el('focusRing'),contacts=new Map();
+let zoomFactor=1,hardwareZoom=1,hardwareLimit=1,focusTimer,pinch,focusRequest=0,zoomTask=null;
+function resetViewfinder(){
+  clearTimeout(focusTimer);
+  contacts.clear();pinch=null;focusRequest++;
+  ring.hidden=true;snap.disabled=true;
+  zoomTask=null;hardwareZoom=hardwareLimit=1;
+  zoom.value=1;syncZoom();
+  el('codeSources').hidden=false;
+}
+function syncZoom(){
+  zoomFactor=Number(zoom.value);
+  video.style.transform='scale('+zoomFactor/hardwareZoom+')';
+  el('zoomValue').value=Number(zoomFactor.toFixed(1)).toLocaleString('ru-RU')+'×';
+  el('zoomOut').disabled=zoomFactor<=1;el('zoomIn').disabled=zoomFactor>=Number(zoom.max);
+}
+function capabilities(track){
+  try{return track?.getCapabilities?.()||{};}catch{return {};}
+}
+function adjustZoom(value){
+  if(!camera)return;
+  zoom.value=String(value);syncZoom();
+  const track=camera.getVideoTracks()[0],ticket=sequence;
+  if(zoomTask||hardwareLimit<=1)return;
+  // Apply the visual change immediately. Only one camera request is active at a time.
+  zoomTask=(async()=>{
+    try{
+      let applied;
+      do{
+        applied=zoomFactor;
+        const target=Math.min(hardwareLimit,applied);
+        await track.applyConstraints({advanced:[{zoom:target}]});
+        if(ticket!==sequence)return;
+        hardwareZoom=track.getSettings?.().zoom||1;
+        syncZoom();
+      }while(applied!==zoomFactor);
+    }catch{
+      if(ticket===sequence){hardwareLimit=1;syncZoom();}
+    }finally{if(ticket===sequence)zoomTask=null;}
+  })();
+}
+zoom.oninput=()=>adjustZoom(zoom.value);
+el('zoomIn').onclick=()=>adjustZoom(zoomFactor+.5);
+el('zoomOut').onclick=()=>adjustZoom(zoomFactor-.5);
+function visibleArea(){
+  // Match object-fit: cover and the remaining digital zoom exactly.
+  const w=video.videoWidth,h=video.videoHeight;
+  const scale=Math.max(view.clientWidth/w,view.clientHeight/h)*zoomFactor/hardwareZoom;
+  const width=Math.min(w,view.clientWidth/scale),height=Math.min(h,view.clientHeight/scale);
+  return {x:(w-width)/2,y:(h-height)/2,width,height};
+}
+function capture(max){
+  const area=visibleArea();
+  const ratio=Math.min(1,max/Math.max(area.width,area.height));
+  const result=document.createElement('canvas');
+  result.width=Math.max(1,Math.round(area.width*ratio));
+  result.height=Math.max(1,Math.round(area.height*ratio));
+  result.getContext('2d').drawImage(video,area.x,area.y,area.width,area.height,0,0,result.width,result.height);
+  return result;
+}
+async function focusAt(clientX,clientY){
+  if(!camera||!video.videoWidth)return;
+  const rect=view.getBoundingClientRect(),area=visibleArea();
+  const px=Math.max(0,Math.min(1,(clientX-rect.left)/rect.width));
+  const py=Math.max(0,Math.min(1,(clientY-rect.top)/rect.height));
+  const point={x:(area.x+px*area.width)/video.videoWidth,y:(area.y+py*area.height)/video.videoHeight};
+  const track=camera.getVideoTracks()[0],caps=capabilities(track),modes=caps.focusMode||[];
+  const id=++focusRequest;
+  clearTimeout(focusTimer);
+  ring.style.left=px*100+'%';ring.style.top=py*100+'%';ring.hidden=false;
+  const settings={};
+  if(navigator.mediaDevices.getSupportedConstraints?.().pointsOfInterest||caps.pointsOfInterest)settings.pointsOfInterest=[point];
+  if(modes.includes('single-shot'))settings.focusMode='single-shot';
+  else if(modes.includes('continuous'))settings.focusMode='continuous';
+  try{
+    if(!Object.keys(settings).length)throw Error('fixed focus');
+    if(hardwareZoom>1)settings.zoom=hardwareZoom;
+    await track.applyConstraints({advanced:[settings]});
+    if(id!==focusRequest)return;
+    note.textContent=settings.pointsOfInterest?'Запрошен фокус в точке касания':'Автофокус по центру. Совместите код с рамкой.';
+  }catch{
+    if(id!==focusRequest)return;
+    note.textContent='Фокус по касанию недоступен. Чуть отдалите камеру.';
+  }
+  focusTimer=setTimeout(()=>{
+    ring.hidden=true;
+    if(settings.focusMode==='single-shot'&&modes.includes('continuous')&&id===focusRequest){
+      const next={focusMode:'continuous'};
+      if(hardwareZoom>1)next.zoom=hardwareZoom;
+      track.applyConstraints({advanced:[next]}).catch(()=>{});
+    }
+  },1500);
+}
+function distance(){
+  const [a,b]=contacts.values();
+  return Math.hypot(a.x-b.x,a.y-b.y);
+}
+view.onpointerdown=e=>{
+  if(!camera)return;
+  view.setPointerCapture(e.pointerId);
+  contacts.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  if(contacts.size===2)pinch={initial:Math.max(1,distance()),zoom:zoomFactor};
+};
+view.onpointermove=e=>{
+  if(!pinch||contacts.size!==2||!contacts.has(e.pointerId))return;
+  contacts.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  adjustZoom(pinch.zoom*distance()/pinch.initial);
+};
+view.onpointerup=view.onpointercancel=view.onlostpointercapture=e=>{
+  const start=contacts.get(e.pointerId);
+  if(!start)return;
+  if(!pinch&&e.type==='pointerup'&&Math.hypot(e.clientX-start.x,e.clientY-start.y)<12)focusAt(e.clientX,e.clientY);
+  contacts.delete(e.pointerId);
+  if(!contacts.size)pinch=null;
+};
+async function readCodePhoto(source){
+  pause();const ticket=sequence;
+  let job,timer;
+  const active=()=>ticket===sequence;
+  message.textContent='Читаю штрихкод…';
+  el('cancelDigits').hidden=false;
+  message.scrollIntoView({block:'center'});
+  try{
+    const image=source instanceof HTMLCanvasElement?source:await photoCanvas(source,2200);
+    if(!active())return;
+    let code;
+    try{code=await decode(pixels(image));}catch(e){if(e.message==='multiple')throw e;}
+    if(!active())return;
+    if(code)return lookup(code);
+    message.textContent='Читаю цифры под штрихкодом…';
+    await library('tesseract.min.js');
+    if(!active())return;
+    async function recognize(){
+      job=await Tesseract.createWorker(['eng'],1,{
+        workerPath:root+'worker.min.js',corePath:root.slice(0,-1),langPath:root.slice(0,-1),
+        gzip:false,workerBlobURL:false,cacheMethod:'none'
+      });
+      if(!active()){job.terminate();return;}
+      worker=job;
+      return window.recognizeBarcodeDigits(image,job,valid,active);
+    }
+    code=await Promise.race([recognize(),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('timeout')),45000);})]);
+    if(!active())return;
+    if(!code)throw Error('digits');
+    // Keep an OCR result editable until the user checks it against the package.
+    if(!lookupReady())return;
+    if(!form.dataset.editId){form.reset();reset();open();}
+    codeBox.value=code;check();
+    message.textContent='Прочитаны цифры '+code+'. Сверьте с упаковкой и нажмите «Найти».';
+    codeBox.scrollIntoView({block:'center'});
+  }catch(e){
+    if(active()){
+      if(e.message==='timeout')pause();
+      scanError(e);
+    }
+  }finally{
+    clearTimeout(timer);
+    if(worker===job)worker=null;
+    job?.terminate();
+    if(active())el('cancelDigits').hidden=true;
+  }
+}
+el('cancelDigits').onclick=()=>{pause();message.textContent='Распознавание отменено.';};
+snap.onclick=()=>{
+  if(!camera||video.readyState<2)return;
+  readCodePhoto(capture(2400));
+};
+el('cameraGallery').onclick=()=>el('barcodeFile').click();
 async function live(){
   pause();const ticket=sequence;
-  el('cameraBox').hidden=false;
+  el('cameraBox').hidden=false;el('codeSources').hidden=true;
   message.textContent='Разрешите доступ к камере для сканирования.';
   try{
-    const video=el('cameraPreview');
-    const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1280}},audio:false});
+    const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}},audio:false});
     if(ticket!==sequence){stream.getTracks().forEach(t=>t.stop());return;}
     camera=stream;video.srcObject=stream;
-    el('cameraBox').hidden=false;
     await video.play();
     if(ticket!==sequence)return;
+    const track=stream.getVideoTracks()[0],caps=capabilities(track);
+    hardwareLimit=caps.zoom?.max||1;
+    video.onresize=()=>{
+      if(ticket===sequence&&video.videoHeight)view.style.aspectRatio=String(Math.max(1.08,Math.min(2.25,video.videoWidth/video.videoHeight)));
+    };
+    video.onresize();
+    snap.disabled=false;
+    note.textContent=(caps.focusMode?.length||caps.pointsOfInterest||navigator.mediaDevices.getSupportedConstraints?.().pointsOfInterest)
+      ?'Коснитесь кода для фокуса. Масштаб можно менять двумя пальцами.'
+      :'Для увеличения разведите два пальца или нажмите «+».';
+    message.textContent='Поместите полосы и цифры в рамку. Если код не читается, нажмите круглую кнопку.';
     el('cameraBox').scrollIntoView({block:'center'});
-    message.textContent='Держите штрихкод целиком в кадре.';
     async function frame(){
       if(ticket!==sequence||!camera)return;
       try{
         if(video.readyState>=2){
-          const code=await decode(pixels(canvasFor(video,1280)));
+          const code=await decode(pixels(capture(1280)));
           if(ticket!==sequence)return;
           if(code){stopCamera();lookup(code);return;}
         }
-        frameTimer=setTimeout(frame,330);
-      }catch(e){if(ticket===sequence){stopCamera();scanError(e);}}
+        frameTimer=setTimeout(frame,360);
+      }catch(e){
+        if(ticket!==sequence)return;
+        if(e.message==='multiple'){scanError(e);frameTimer=setTimeout(frame,500);}
+        else message.textContent='Нажмите круглую кнопку для чтения цифр или введите их вручную.';
+      }
     }
     frame();
   }catch(e){
@@ -434,16 +657,7 @@ function fileInput(id,handler){
     if(file)handler(file);
   };
 }
-fileInput('codeImage',async file=>{
-  pause();const ticket=sequence;
-  message.textContent='Читаю штрихкод…';
-  try{
-    const code=await decode(pixels(await photoCanvas(file,2200)));
-    if(ticket!==sequence)return;
-    if(!code)throw Error('no code');
-    lookup(code);
-  }catch(e){if(ticket===sequence)scanError(e);}
-});
+fileInput('codeImage',readCodePhoto);
 fileInput('labelImage',readLabel);
 fileInput('labelCapture',readLabel);
 el('takeLabel').onclick=()=>{pause();el('labelCapture').click();};
@@ -456,9 +670,10 @@ el('stopCamera').onclick=()=>{pause();message.textContent='Камера выкл
 el('lookupCode').onclick=()=>lookup(codeValue());
 codeBox.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();lookup(codeValue());}};
 codeBox.oninput=()=>{
+  if(!el('cancelDigits').hidden||camera)pause();
   if(matched&&codeValue()!==matched){
     pause();choices.replaceChildren();message.textContent='';
-    if(origin==='off'&&!form.dataset.editId){
+    if((origin==='off'||origin==='plain-water')&&!form.dataset.editId){
       for(const k of [...keys,'title'])field(k).value='';
       origin='';unit.value='g';measure();
     }
@@ -474,4 +689,3 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden&&!el('camer
 window.addEventListener('pagehide',pause);
 window.productScan={open,reset,pause,valid,parseLabel,source:()=>origin,quick,endQuick,slot:()=>scanSlot};
 })();
-
