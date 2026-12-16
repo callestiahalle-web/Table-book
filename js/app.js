@@ -1900,7 +1900,8 @@ function mealDateSummary(day,limit){
       if(count++<limit) chips.push(label[0]+': '+(recipe?.title||item.title||'Рецепт').trim());
     }
   }
-  return {chips,calories:calories>0?'≈ '+fmt(calories)+' ккал':'',more:count>limit?'+'+(count-limit):''};
+  return {chips,calories:calories>0?'≈ '+fmt(calories)+' ккал':'',
+    compactCalories:calories>0?Math.round(calories)+' ккал':'',more:count>limit?'+'+(count-limit):''};
 }
 function mealCalendarMonthFirstDate(month){
   const start=new Date(month.getFullYear(),month.getMonth(),1);
@@ -1925,7 +1926,25 @@ function mealCalendarMonthCells(month){
   mealMonthCellsCache.set(key,cells);
   return cells;
 }
-// Reuse the same 42 cells while paging. Moving the selection only changes two button classes.
+function calendarHeading(month,start){
+  if(!start){
+    const name=month.toLocaleDateString('ru-RU',{month:'long'});
+    return name[0].toUpperCase()+name.slice(1)+' '+month.getFullYear();
+  }
+  const end=addCalendarDays(start,6);
+  if(start.getMonth()===end.getMonth()){
+    return start.getDate()+'–'+end.toLocaleDateString('ru-RU',{day:'numeric',month:'long'});
+  }
+  const short=d=>d.toLocaleDateString('ru-RU',{day:'numeric',month:'short'}).replace(/\.$/,'');
+  return short(start)+' – '+short(end);
+}
+const calendarWeekdays=['Пн','Вт','Ср','Чт','Пт','Сб','Вс'];
+function markCalendarSelection(button,selected){
+  if(!button)return;
+  button.classList.toggle('selected',selected);
+  button.setAttribute('aria-pressed',String(selected));
+}
+// Keep the same 42 nodes while paging, collapsing unused trailing weeks.
 function updateMealMonthGrid(grid,month,limit,start=null){
   const plan=ensureMealPlan(),today=localDateKey(new Date());
   const cells=start?weekCells(start):mealCalendarMonthCells(month);
@@ -1940,40 +1959,42 @@ function updateMealMonthGrid(grid,month,limit,start=null){
         button.className='meal-day meal-day-empty';
         button.setAttribute('aria-hidden','true');
         button.removeAttribute('data-meal-date');
+        button.removeAttribute('aria-current');
+        button.removeAttribute('aria-pressed');
+        button.removeAttribute('title');
+        button.removeAttribute('aria-label');
         button.lastElementChild.replaceChildren();
       }
+      button.classList.toggle('trailing-week',i>=28&&!cells[i-i%7].inMonth);
       return;
     }
     if(button.disabled){
+      button.classList.remove('trailing-week');
       button.disabled=false;
       button.removeAttribute('aria-hidden');
     }
     if(button.dataset.mealDate!==cell.key){
       button.dataset.mealDate=cell.key;
       button.firstElementChild.textContent=cell.day;
+      if(start)button.dataset.weekday=calendarWeekdays[i];
     }
     button.classList.toggle('today',cell.key===today);
+    if(cell.key===today)button.setAttribute('aria-current','date');
+    else button.removeAttribute('aria-current');
     button.classList.toggle('meal-day-empty',false);
-    button.classList.toggle('selected',cell.key===state.selectedMealDate);
+    markCalendarSelection(button,cell.key===state.selectedMealDate);
     const dots=button.lastElementChild,day=plan[cell.key];
     button.classList.toggle('has-meals',!!day);
-    button.setAttribute('aria-label',cell.date.toLocaleDateString('ru-RU',{day:'numeric',month:'long'})+(day?' · есть блюда':''));
+    button.setAttribute('aria-label',cell.date.toLocaleDateString('ru-RU',{weekday:'long',day:'numeric',month:'long'})+(day?' · есть блюда':''));
     if(!day){
-      if(dots.childElementCount) dots.replaceChildren();
+      button.removeAttribute('title');
+      if(dots.firstChild) dots.replaceChildren();
       return;
     }
-    const {calories,chips,more}=mealDateSummary(day,limit);
-    let at=0;
-    const field=(cls,value)=>{
-      const el=dots.children[at++]||dots.appendChild(document.createElement('span'));
-      if(el.className!==cls) el.className=cls;
-      if(el.textContent!==value) el.textContent=value;
-    };
-    if(calories) button.setAttribute('aria-label',button.getAttribute('aria-label')+' · '+calories);
-    if(calories) field('meal-calorie-chip',calories);
-    for(const title of chips) field('meal-chip',title);
-    if(more) field('meal-more',more);
-    while(dots.childElementCount>at) dots.lastElementChild.remove();
+    const {calories,compactCalories,chips,more}=mealDateSummary(day,limit);
+    if(calories)button.setAttribute('aria-label',button.getAttribute('aria-label')+' · '+calories);
+    button.title=[calories,...chips,more].filter(Boolean).join('\n');
+    if(dots.textContent!==compactCalories)dots.textContent=compactCalories;
   });
 }
 function bindMealCalendarGrid(grid,mode){
@@ -2020,18 +2041,18 @@ function renderMealCalendar(){
   const mealActive=$('#mealview')?.classList.contains('active');
   const now=new Date();
   const month=mealActive?currentMealMonthDate():new Date(now.getFullYear(),now.getMonth(),1);
-  const monthTitle=month.toLocaleDateString('ru-RU',{month:'long',year:'numeric'}).replace(/^./,c=>c.toUpperCase());
   const fullTitle=$('#mealMonthTitle'), fullGrid=$('#mealCalendarGrid');
   const homeGrid=$('#homeMealCalendarGrid');
-  if(fullTitle&&fullTitle.textContent!==monthTitle) fullTitle.textContent=monthTitle;
+
   if(mealActive && fullGrid){
     const start=calendarWeek?startOfMealWeek(state.selectedMealDate||now):null;
     $('#mealCalendarPanel').classList.toggle('week-mode',calendarWeek);
-    $('#calendarMode').textContent=calendarWeek?'Весь месяц':'Неделя';
-    if(start){
-      const label=date=>date.toLocaleDateString('ru-RU',{day:'numeric',month:'short'});
-      fullTitle.textContent=label(start)+' — '+label(addCalendarDays(start,6));
-    }
+    const heading=calendarHeading(month,start);
+    if(fullTitle.textContent!==heading)fullTitle.textContent=heading;
+    const mode=$('#calendarMode');
+    mode.title=calendarWeek?'Показать весь месяц':'Показать неделю';
+    mode.setAttribute('aria-label',heading+' · '+mode.title);
+    mode.setAttribute('aria-expanded',String(!calendarWeek));
     updateMealMonthGrid(fullGrid,month,3,start);
     bindMealCalendarGrid(fullGrid,'full');
     bindMealCalendarSwipe($('#mealCalendarPanel')||fullGrid);
@@ -2241,7 +2262,7 @@ function renderMealDayEditor(){
       const calories=mealRecipeNutrition(item,r).kcal;
       const servings=Math.max(1,Math.min(12,Math.round(Number(item.servings)||1)));
       const description=isPersonalProduct(r)?['Мои продукты',r.labelProduct&&r.weight?fmt(r.weight*servings)+(r.labelUnit==='ml'?' мл':' г'):null]:[mealCountryLabel(Object.assign({source:item.source},r)),r?.category];
-      const meta=r?[...description,calories>0||r.labelProduct?`≈ ${fmt(calories)} ккал`:null,item.mealBadge||r.mealBadge||r.batchLabel||null].filter(Boolean).join(' · '):'Рецепт недоступен';
+      const meta=r?[...description,calories>0||r.labelProduct?`≈ ${fmt(calories)} ккал`:null,item.mealBadge||(item.source==='custom'?null:r.mealBadge||r.batchLabel)].filter(Boolean).join(' · '):'Рецепт недоступен';
       const key=item.source+':'+item.id;
       if(open.dataset.openMeal!==key) open.dataset.openMeal=key;
       if(open.disabled!==!r) open.disabled=!r;
@@ -2280,8 +2301,8 @@ function openMealDay(dateKey,{scroll=true,fromCalendar=false}={}){
   }
   if(sameWeek&&$('#mealCalendarGrid').querySelector('[data-meal-date="'+dateKey+'"]')){
     const grid=$('#mealCalendarGrid');
-    grid.querySelector('.selected')?.classList.remove('selected');
-    grid.querySelector('[data-meal-date="'+dateKey+'"]')?.classList.add('selected');
+    markCalendarSelection(grid.querySelector('.selected'),false);
+    markCalendarSelection(grid.querySelector('[data-meal-date="'+dateKey+'"]'),true);
   }else renderMealCalendar();
   renderMealDayEditor();
   if(!sameWeek) renderShoppingList();
@@ -5077,8 +5098,12 @@ async function openRecipe(id,source='base',recipeOverride=null,{skipCloud=false,
   }
   activeSharedRecipe=normalizedSource==='shared'?r:null;
   const likeAction=normalizedSource==='shared'?'':likeButtonHtml(r.id,normalizedSource,'');
-  const menuTags=`${r.preparedAhead?'<span class="tag green">Приготовлено заранее</span>':''}${r.batchLabel?`<span class="tag">${esc(r.batchLabel)}</span>`:''}`;
-  $('#modalTags').innerHTML=`<span class="tag">${esc(r.country||'Мои рецепты')}</span><span class="tag">${esc(r.category||'Без категории')}</span>${r.healthy?'<span class="tag green">Полезный</span>':''}${menuTags}${likeAction}${shareButtonHtml(r.id||canonicalId,normalizedSource)}${revokeShareButtonHtml(r.id||canonicalId,normalizedSource)}`;
+  const menuTags=normalizedSource==='custom'?'':`${r.preparedAhead?'<span class="tag green">Приготовлено заранее</span>':''}${r.batchLabel?`<span class="tag">${esc(r.batchLabel)}</span>`:''}`;
+  const origin=esc(r.country||'Мои рецепты'),category=esc(r.category||'Без категории');
+  const tags=normalizedSource==='custom'
+    ?`<span class="personal-recipe-meta"><span>${origin}</span><span>${category}</span></span>`
+    :`<span class="tag">${origin}</span><span class="tag">${category}</span>${r.healthy?'<span class="tag green">Полезный</span>':''}${menuTags}`;
+  $('#modalTags').innerHTML=tags+likeAction+shareButtonHtml(r.id||canonicalId,normalizedSource)+revokeShareButtonHtml(r.id||canonicalId,normalizedSource);
   $('#modalTitle').innerHTML=`<span>${esc(r.title)}</span>${originLabel(r)?`<small>${esc(originLabel(r))}</small>`:''}`;
   let nut=r.nutrition||nutritionOf(r);
   const baseServings=Math.max(1,Math.round(Number(r.servings)||1));
