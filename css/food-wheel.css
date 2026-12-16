@@ -24,14 +24,8 @@
     max-width:100%;max-height:94vh;max-height:94dvh;border:1px solid var(--tb-rule);
     border-radius:24px;overscroll-behavior:contain;overflow:auto;box-shadow:0 20px 70px #08172340;
     color:var(--tb-ink);background:var(--tb-paper);font:16px/1.4 var(--ui);
-    --w1:#eac8ac;--w2:#c3d9cd;--w3:#f3dfb2;--w4:#c9dbe3;
-    --rim:#be8b4e;--hub:#2d5348;--print:#273d39;
   }
   #foodWheel::backdrop{background:#071d2ca8}
-  body.dark #foodWheel{
-    --w1:#673f46;--w2:#244e4c;--w3:#624c32;--w4:#274968;
-    --print:#fff6e3;--rim:#d7ac72;--hub:#162e42
-  }
   #foodWheel *{box-sizing:border-box;min-width:0}
   #foodWheel :is(h2,h3,p){margin:0;color:inherit}
   #foodWheel :is(button,input,select){
@@ -73,7 +67,7 @@
   #foodWheel #wheelSuggestions button{font-size:14px!important;padding:6px 10px!important;overflow-wrap:anywhere;min-height:40px!important;color:var(--pine)!important;border-radius:20px!important}
   #foodWheel #wheelTags button{border-radius:24px!important;padding:6px 11px!important;min-height:36px!important;background:var(--sage)!important;color:var(--pine)!important;overflow-wrap:anywhere}
   #foodWheel #wheelTags button:last-child,#foodWheel #wheelHelp{background:none!important;color:var(--tb-gold)!important;border:0!important;text-decoration:underline;text-underline-offset:3px}
-  .wheel-filters,.wheel-actions{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+  .wheel-actions{display:grid;grid-template-columns:1fr 1fr;gap:7px}
   #wheelModes{display:grid;grid-template-columns:1.04fr .83fr 1.13fr;gap:5px}
   #foodWheel #wheelModes button{padding-inline:2px!important;display:grid;justify-items:center;gap:3px;font-size:14px!important}
   #wheelModes span{font-weight:600;font-variant-numeric:tabular-nums}
@@ -83,10 +77,18 @@
   #foodWheel details[open] summary::after{transform:rotate(225deg)}
   #wheelList summary::before{content:'';width:16px;height:12px;flex:none;margin-inline:2px;background:linear-gradient(currentColor 0 0) center/100% 1.5px no-repeat;border-block:1.5px solid currentColor}
   #wheelList{border-top:1px solid var(--tb-rule)}
-  #wheelOptions .wheel-filters{margin-block:4px 8px}
-  #wheelRows{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;max-height:min(42dvh,340px);overflow:auto;padding:3px}
-  #foodWheel #wheelRows button{display:grid;gap:4px;text-align:left!important;overflow-wrap:anywhere;white-space:normal!important;content-visibility:auto;contain-intrinsic-size:auto 103px}
-  #wheelRows small{font:400 14px/1.35 var(--ui);color:var(--muted)}
+  #wheelOptions .wheel-filters{margin-block:2px 9px;display:grid;gap:8px}
+  #wheelSource,#wheelCategory{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+  #wheelCategory{border-top:1px solid var(--tb-rule);padding-top:8px}
+  #foodWheel .wheel-filters button{min-height:36px!important;border-radius:10px!important;
+    padding:5px 3px!important;font:500 clamp(12px,3.5vw,14px)/1.15 var(--ui)!important;overflow-wrap:anywhere}
+  #foodWheel .wheel-filters button[aria-pressed=true]{color:var(--on-pine)!important;background:var(--pine)!important;border-color:transparent!important}
+  @media(max-width:400px){#foodWheel .wheel-filters button{font-size:12px!important;padding-inline:1px!important}}
+  @media(max-width:359px){#wheelCategory{grid-template-columns:repeat(2,minmax(0,1fr))}}
+  @media(max-height:630px){#wheelCategory{max-height:130px;overflow:auto}}
+  #wheelRows{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;max-height:min(27dvh,224px);overflow:auto;padding:3px}
+  #foodWheel #wheelRows button{display:grid;gap:2px;padding:7px 10px!important;font-size:14px!important;text-align:left!important;overflow-wrap:anywhere;white-space:normal!important;content-visibility:auto;contain-intrinsic-size:auto 103px}
+  #wheelRows small{font:400 13px/1.25 var(--ui);color:var(--muted)}
   #wheelRows .wheel-available{color:var(--pine)}
   #wheelRows .wheel-missing{color:var(--berry)}
   #foodWheel #wheelModes button[aria-pressed=true],#foodWheel .wheel-entry button,#foodWheel #wheelSpin,#foodWheel #wheelRecipe{
@@ -96,19 +98,73 @@
   #foodWheel #wheelBasics input{flex:none!important;appearance:auto!important;width:19px!important;min-height:0!important;height:19px!important;accent-color:var(--pine)}
   #foodWheel #wheelInfo{font-size:14px;line-height:1.4;color:var(--muted);text-align:center}
   #foodWheel .wheel-play{text-align:center}
-  #wheelStage{position:relative;width:min(100%,400px,51dvh);margin:7px auto;aspect-ratio:1;isolation:isolate;container-type:inline-size}
-  #wheelDisk{position:absolute;inset:0;overflow:hidden;border-radius:50%;box-shadow:0 5px 16px #70451e20;border:2px solid var(--rim);background:var(--tb-wash)}
-  #wheelDisk svg{display:block;width:100%;height:100%;overflow:visible}
-  #wheelDisk text{fill:var(--print);font-family:var(--tb-serif);font-weight:600;letter-spacing:0}
-  #wheelStage .wheel-hub{position:absolute;inset:42%;border-radius:50%;
-    background:var(--tb-paper) url('../assets/winter/brand-book.webp') 46% 52% / 78% auto no-repeat;
-    color:transparent;border:2px solid #d6ad73;box-shadow:0 2px 6px #40271830}
-  #wheelStage .wheel-pin{position:absolute;inset:-3.5% 46.5% 92%;background:linear-gradient(90deg,#fbd994 49%,#b77e39 50%);clip-path:polygon(0 20%,50% 0,100% 20%,50% 100%);transform-origin:50% 465%;transform:rotate(var(--pointer,0deg))}
-  #wheelStage[data-size="1"] .wheel-hub{display:none}
-  #wheelStage[data-size="0"] .wheel-pin{display:none}
-  #wheelStage[data-size="0"] #wheelDisk{opacity:.45}
+  #foodWheel #wheelStage{
+    --face:#fffaf0;--seam:#c7ac87;--tint:#f8eedc;--gold-line:#d8aa63;
+    --inner:#f8e0cd;--dial-text:#815e3e;--garland:#315f52;
+    position:relative;width:min(100%,405px,49dvh);margin:7px auto 16px;
+    aspect-ratio:1;isolation:isolate;container-type:inline-size;
+    filter:drop-shadow(0 11px 9px #603a1c24)
+  }
+  body.dark #foodWheel #wheelStage{
+    --face:#233f53;--seam:#72838d;--tint:#1b3447;--gold-line:#cda36c;
+    --inner:#193246;--dial-text:#f9ddad;--garland:#1f4946
+  }
+  .wheel-lights{position:absolute;inset:0;border-radius:50%;
+    background:radial-gradient(circle closest-side,var(--garland) 91%,#487667 96%,var(--garland) 99%);
+    box-shadow:inset 0 0 0 1px #e6c691,inset 0 2px 3px #fff8,0 1px #9b723d,0 4px #264238,0 6px #b88d52}
+  .wheel-lights i{
+    position:absolute;top:1.45%;left:48.6%;width:2.8%;aspect-ratio:1;border-radius:50%;
+    background:radial-gradient(circle at 34% 30%,#fff 10%,var(--bulb,#ffe7a7) 59%,#bd854e 98%);
+    box-shadow:0 0 6px 1px #ffdca450,0 2px 1px #0f271f70;
+    transform-origin:50% 1734%;transform:rotate(var(--angle))
+  }
+  .wheel-lights i:nth-child(4n+2){--bulb:#ff9481}
+  .wheel-lights i:nth-child(4n){--bulb:#fffef0}
+  #wheelDisk{position:absolute;inset:5.7%;overflow:hidden;border-radius:50%;background:var(--face);box-shadow:0 0 0 1px #f4d395}
+  #wheelDisk svg{display:block;width:100%;height:100%}
+  #wheelDisk text{fill:var(--dial-text);font-family:var(--tb-serif);font-weight:600;letter-spacing:1px}
+  .wheel-sector{fill:currentColor}
+  .wheel-sector.ivory{color:var(--face)}
+  .wheel-sector.tint{color:var(--tint)}
+  .wheel-sector.gold{color:#d9aa67}
+  .wheel-sector.pine{color:#78a692}
+  .wheel-sector.red{color:#d68372}
+  .wheel-sector.landed{color:#ffd483}
+  body.dark .wheel-sector.landed{color:#715234}
+  #wheelStage.dense .wheel-sector.landed{color:#e44938}
+  #wheelStage .wheel-hub{position:absolute;inset:31%;border-radius:50%;background:radial-gradient(circle,var(--tb-paper),var(--inner));
+    box-shadow:0 0 0 1px var(--gold-line),inset 0 0 0 3px var(--inner),inset 0 0 0 4px #dab57977}
+  #wheelStage:not(.dense) .wheel-hub::before{content:'';position:absolute;inset:-1% 42% 76%;
+    background:linear-gradient(90deg,#fb8969,#c4453e 55%,#a4312c);clip-path:polygon(50% 0,100% 100%,0 100%)}
+  #foodWheel #wheelAgain{
+    display:grid;place-items:center;position:absolute;inset:36.5%;width:27%!important;height:27%!important;
+    padding:0 0 4cqw!important;min-height:0!important;opacity:1;border-radius:50%!important;
+    color:#fff9e6!important;font:600 clamp(17px,6.2cqw,26px)/1 var(--tb-serif)!important;
+    border:1px solid #fcd192!important;text-shadow:0 1px 2px #73201e90;
+    background:radial-gradient(circle at 38% 25%,#ef8b71,#c34540 65%,#952c30 90%)!important;
+    box-shadow:inset 0 2px 2px #ffcfad99,inset 0 0 0 1.3cqw #91273322,0 3px #8e342b,0 6px 12px #86252c52!important
+  }
+  #foodWheel #wheelAgain:active:not(:disabled){transform:translateY(2px)}
+  #wheelTotal{position:absolute;top:52%;width:100%;left:0;pointer-events:none;color:#fff4db;font:500 clamp(10px,3.45cqw,14px)/1.1 var(--ui)}
+  #wheelStage.dense::after{content:'';position:absolute;top:3.6%;width:4%;height:5.4%;left:48%;
+    background:linear-gradient(90deg,#ff9c6a 49%,#ac3936 50%);clip-path:polygon(50% 0,100% 24%,50% 100%,0 24%)}
+  @media(prefers-reduced-motion:no-preference){
+    #wheelStage[aria-busy] i{animation:winter-lamp .5s ease-in-out infinite alternate}
+    #wheelStage[aria-busy] i:nth-child(even){animation-delay:-.5s}
+    @keyframes winter-lamp{to{filter:brightness(1.35);box-shadow:0 0 9px 3px #ffdf97b0}}
+  }
+  #wheelTiming{display:grid;grid-template-columns:auto minmax(0,1fr) 44px;gap:12px;align-items:center;font:500 14px/1.2 var(--ui)}
+  #foodWheel #wheelDuration:not(:focus-visible){outline:none!important}
+  #wheelTiming label{color:var(--muted)}
+  #wheelTiming output{color:var(--pine);font-variant-numeric:tabular-nums}
+  #foodWheel #wheelDuration{
+    width:100%!important;min-width:0!important;min-height:36px!important;cursor:pointer;accent-color:var(--pine);
+    appearance:auto!important;border:none!important;background:transparent!important;padding:0!important
+  }
+  #wheelStage[aria-busy]~#wheelTiming{visibility:hidden}
+  #foodWheel[data-step=ready] .wheel-tools{gap:7px}
+  #foodWheel[data-step=ready] .wheel-body{gap:4px;padding-block-end:15px}
   #foodWheel #wheelSpin{font-size:17px!important;min-height:48px!important}
-  #foodWheel #wheelSpin.again{background:var(--tb-field)!important;color:var(--pine)!important;border-color:var(--tb-rule)!important}
   #wheelResult{gap:6px}
   #foodWheel #wheelWinner{font:600 22px/1.25 var(--tb-serif);overflow-wrap:anywhere}
   #foodWheel #wheelMeta,#foodWheel #wheelLacks{font-size:14px;color:var(--muted);overflow-wrap:anywhere}
@@ -121,9 +177,7 @@
     #foodWheel .wheel-body{grid-template-columns:100%;padding:12px 14px 16px;gap:14px}
     #foodWheel .wheel-tools,#foodWheel .wheel-play{gap:9px}
     #foodWheel #wheelInfo{padding:0 4px}
-    #wheelStage{width:min(100%,352px,45dvh)}
-    #foodWheel .wheel-filters select{padding-inline:7px!important}
-    #foodWheel .wheel-filters select,#foodWheel #wheelModes button,#foodWheel .wheel-actions button{font-size:14px!important}
+    #foodWheel #wheelModes button,#foodWheel .wheel-actions button{font-size:14px!important}
   }
   @media(max-width:365px){
     #foodWheel #wheelModes button{font-size:13px!important}
@@ -132,7 +186,7 @@
   @media(max-height:530px) and (min-width:550px){
     #foodWheel .wheel-body{grid-template-columns:1fr 1fr;gap:15px}
     #foodWheel{width:min(96vw,840px)}
-    #wheelStage{width:min(95%,58dvh)}
+    #foodWheel #wheelStage{width:min(96%,58dvh)}
   }
 }
 @layer winter {
@@ -161,13 +215,6 @@
   #foodWheel #wheelMeals button[aria-pressed=true],#foodWheel #wheelNext{background:var(--pine)!important;color:var(--on-pine)!important;border-color:transparent!important}
   #foodWheel #wheelNext{min-height:48px!important;font-size:17px!important}
   #wheelPantry label{text-align:center;font:400 14px/1.4 var(--ui);color:var(--muted)}
-  #foodWheel #wheelStage{width:min(94%,385px,46dvh);margin:12px auto 16px}
-  .wheel-lights{position:absolute;inset:-3%;border:1px solid #d5ab70;border-radius:50%;background:linear-gradient(145deg,#356051,#123c39 64%,#547663);z-index:-1;box-shadow:0 8px 18px #131c252b}
-  .wheel-lights i{position:absolute;top:.45%;left:49%;width:2%;aspect-ratio:1;border-radius:50%;background:#ffe5a0;box-shadow:0 0 7px 2px #f4be6385;transform-origin:50% 2477.5%;transform:rotate(var(--angle))}
-  .wheel-lights i:nth-child(4n+2){background:#ff9481;box-shadow:0 0 7px 2px #ff8863a1}
-  .wheel-lights i:nth-child(4n){background:#fffbea}
-  #wheelStage .wheel-pin{inset:-5% 46% 92%;transform-origin:50% 423%;background:linear-gradient(90deg,#ffcf78 49%,#bb793b 50%)}
-  #wheelStage .wheel-hub{box-shadow:0 0 0 3px #fff3,0 3px 8px #0002}
-  #foodWheel[data-step=play] .wheel-body{padding-top:clamp(34px,10vw,54px)}
+  #foodWheel[data-step=play] .wheel-body{padding-top:clamp(37px,11vw,57px)}
   @media(max-width:365px){#foodWheel #wheelPaths button{padding:12px!important;font-size:19px!important;gap:9px}}
 }

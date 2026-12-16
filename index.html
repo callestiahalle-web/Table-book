@@ -28,7 +28,7 @@
 <script src="./js/barcode-digits.js?v=39" defer></script>
 <script src="./js/product-scan.js?v=45" defer></script>
 <script src="./js/community-products.js?v=45" defer></script>
-<script src="./js/food-wheel.js?v=45" defer></script>
+<script src="./js/food-wheel.js?v=46" defer></script>
 <script>
   // Both themes share the same watercolor files.
   const startsDark=(()=>{
@@ -62,7 +62,7 @@
 <link rel="stylesheet" href="./css/watercolor.css?v=1">
 <link rel="stylesheet" href="./css/winter.css?v=20261216-library35">
 <link rel="stylesheet" href="./css/product-scan.css?v=45">
-<link rel="stylesheet" href="./css/food-wheel.css?v=45">
+<link rel="stylesheet" href="./css/food-wheel.css?v=46">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
@@ -141,10 +141,8 @@
       <details id="wheelOptions">
         <summary><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h3m6 0h9M3 17h9m6 0h3"/><circle cx="9" cy="7" r="3"/><circle cx="15" cy="17" r="3"/></svg><span>Сборник и категория</span></summary>
         <div class="wheel-filters">
-        <select id="wheelSource" aria-label="Сборник рецептов">
-          <option value="all">Все рецепты</option><option value="custom">Мои рецепты</option><option value="base">Кухни мира</option>
-        </select>
-        <select id="wheelCategory" aria-label="Категория"><option value="">Все категории</option></select>
+          <div id="wheelSource" role="group" aria-label="Сборник рецептов"></div>
+          <div id="wheelCategory" role="group" aria-label="Категория"></div>
         </div>
         <label id="wheelBasics"><input type="checkbox" checked>Есть вода, соль, чёрный перец и растительное масло</label>
       </details>
@@ -156,10 +154,12 @@
       <button id="wheelHelp" type="button" hidden></button>
     </div>
     <div class="wheel-play">
-      <div id="wheelStage">
-        <div id="wheelDisk"></div><div class="wheel-lights" aria-hidden="true"></div>
-        <div class="wheel-pin" aria-hidden="true"></div>
+      <div id="wheelStage" hidden>
+        <div class="wheel-lights" aria-hidden="true"></div>
+        <div id="wheelDisk"></div>
         <div class="wheel-hub" aria-hidden="true"></div>
+        <button id="wheelAgain" type="button" aria-label="Крутить ещё"></button>
+        <span id="wheelTotal"></span>
       </div>
       <div id="wheelResult" aria-live="polite" hidden>
         <h3 id="wheelWinner"></h3>
@@ -170,7 +170,12 @@
           <button type="button" id="wheelPlan">Добавить в меню</button>
         </div>
       </div>
-      <button id="wheelSpin" type="button" disabled>Крутить колесо</button>
+      <div id="wheelTiming">
+        <label for="wheelDuration">Вращение</label>
+        <input id="wheelDuration" type="range" min="0" max="10" step="1" value="3">
+        <output for="wheelDuration" id="wheelSeconds">3 с</output>
+      </div>
+      <button id="wheelSpin" type="button" disabled>Крутить</button>
     </div>
   </div>
 </dialog>

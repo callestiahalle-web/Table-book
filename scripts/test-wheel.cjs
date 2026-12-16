@@ -38,14 +38,31 @@ const {chromium}=require('playwright'),fs=require('node:fs'),assert=require('nod
   const count=async n=>assert.match(await p.innerText('#wheelList summary'),new RegExp('(^| )'+n+' блюд'))
   const personal=async()=>{
     await click('#wheelOptions summary')
-    await p.selectOption('#wheelSource','custom')
+    await click('#wheelSource [data-value=custom]')
     await click('#wheelOptions summary')
   }
   const spin=async()=>{
-    await click('#wheelSpin')
+    const expected=parseInt((await p.textContent('#wheelList summary')).match(/\d+/)[0],10)
+    const repeat=await p.isVisible('#wheelAgain')
+    await click(repeat?'#wheelAgain':'#wheelSpin')
+    if(!repeat&&expected===376){
+      assert(await p.isHidden('#wheelResult'))
+      assert.equal(await p.textContent('#wheelWinner'),'')
+      assert.equal(await p.evaluate(()=>document.querySelector('#wheelDisk').getAnimations()[0].effect.getTiming().duration),1000)
+    }
     await p.waitForSelector('#wheelResult:visible')
     const name=await p.innerText('#wheelWinner')
-    assert.equal(await p.locator('#wheelDisk text').first().getAttribute('data-title'),name)
+    assert.equal(await p.locator('#wheelDisk .wheel-sector').count(),expected)
+    assert.equal(await p.locator('#wheelDisk .landed').count(),1)
+    assert.equal(await p.locator('#wheelDisk [data-title]').count(),0)
+    assert(!(await p.locator('#wheelDisk').textContent()).includes(name))
+    assert(await p.evaluate(()=>{
+      const hit=document.querySelector('#wheelDisk .landed')
+      const a=Number(hit.getAttribute('transform').match(/[.0-9]+/)[0])
+      const b=parseFloat(document.getElementById('wheelDisk').style.transform.slice(7))
+      // Chromium serializes rotation in style with six significant digits.
+      return Math.abs(Math.sin((a+b)*Math.PI/360))<1e-5
+    }))
     return name
   }
   for(const width of [320,360,390,430,768,961,1121,1280,1440]){
@@ -58,7 +75,7 @@ const {chromium}=require('playwright'),fs=require('node:fs'),assert=require('nod
   await open()
   assert(await p.isHidden('#wheelSpin'))
   assert(await p.isHidden('#wheelStage'))
-  await shot('paths45','#foodWheel')
+  await shot('paths46','#foodWheel')
   await click('#wheelRandom')
   assert(await p.isHidden('#wheelStage'))
   await count(376)
@@ -70,7 +87,23 @@ const {chromium}=require('playwright'),fs=require('node:fs'),assert=require('nod
   await p.waitForSelector('#wheelRows button')
   assert.equal(await p.locator('#wheelRows button').count(),376)
   await click('#wheelList summary')
-  await shot('wheel45','#foodWheel')
+  await click('#wheelOptions summary')
+  assert.equal(await p.locator('#wheelOptions select').count(),0)
+  await shot('categories46','#foodWheel')
+  await click('#wheelCategory [data-value="Завтраки"]')
+  const filtered=await p.textContent('#wheelList summary')
+  assert(!filtered.includes('376'))
+  await click('#wheelCategory [data-value=""]')
+  await count(376)
+  await click('#wheelOptions summary')
+  assert.equal(await p.inputValue('#wheelDuration'),'3')
+  await p.press('#wheelDuration','End')
+  assert.equal(await p.innerText('#wheelSeconds'),'10 с')
+  await p.press('#wheelDuration','Home')
+  assert.equal(await p.innerText('#wheelSeconds'),'Выкл.')
+  await p.press('#wheelDuration','ArrowRight')
+  assert.equal(await p.innerText('#wheelSeconds'),'1 с')
+  await shot('wheel46','#foodWheel')
   // Pin random output at the end of the range to prove the last recipe is eligible.
   const finalTitle=await p.evaluate(()=>{
     const last=allRecipeOptions().at(-1).title
@@ -79,11 +112,16 @@ const {chromium}=require('playwright'),fs=require('node:fs'),assert=require('nod
     return last
   })
   assert.equal(await spin(),finalTitle)
+  assert.equal(await p.innerText('#wheelTotal'),'376 / 376')
   await click('#wheelRecipe')
   await p.waitForSelector('#modal.open #planRecipe')
   assert((await p.innerText('#modalTitle')).includes(finalTitle))
   await p.evaluate(()=>closeModalInstant())
+  await p.reload()
+  await p.waitForSelector('#countryGrid button')
+  assert.equal(await p.inputValue('#wheelDuration'),'1')
   await p.emulateMedia({reducedMotion:'reduce'})
+  await p.waitForFunction(()=>document.querySelector('#wheelDuration').value==='0')
   await p.evaluate(()=>{
     const make=(i,title,items,extra={})=>({id:'wheel'+i,title,source:'custom',steps:['Смешать'],category:'Завтраки',ingredients:items,servings:1,...extra})
     myRecipes=[
@@ -165,7 +203,7 @@ const {chromium}=require('playwright'),fs=require('node:fs'),assert=require('nod
   await count(3)
   await p.setViewportSize({width:320,height:680})
   await p.evaluate(()=>document.body.classList.add('dark'))
-  await shot('wheelDark45','#foodWheel')
+  await shot('wheelDark46','#foodWheel')
   const chosen=await spin()
   await click('#wheelPlan')
   await p.waitForSelector('#planDate')
@@ -194,8 +232,8 @@ const {chromium}=require('playwright'),fs=require('node:fs'),assert=require('nod
   await count(1)
   await spin()
   assert(await p.evaluate(()=>{
-    const el=document.querySelector('#wheelDisk text'),box=el.getBBox()
-    return box.x>=-150&&box.x+box.width<=150&&box.y>=-100&&box.y+box.height<=100
+    const el=document.getElementById('wheelWinner')
+    return el.scrollWidth<=el.clientWidth+1&&document.getElementById('wheelAgain').disabled
   }))
   await p.evaluate(()=>window.tableBookWheel.reset())
   assert.equal(await p.locator('#foodWheel[open],#wheelDisk text,#wheelTags button,#wheelRows button').count(),0)
@@ -260,6 +298,20 @@ const {chromium}=require('playwright'),fs=require('node:fs'),assert=require('nod
   await p.locator('#wheelRows button').filter({hasText:'Лепёшка'}).click()
   await p.waitForSelector('#modal.open #planRecipe')
   assert.match(await p.innerText('#modalTitle'),/Лепёшка/)
+  await p.evaluate(()=>{closeModalInstant();window.tableBookWheel.reset()})
+  for(const n of [4,8,17,32,33,430]){
+    await p.evaluate(n=>{
+      myRecipes=Array.from({length:n},(_,i)=>({id:'c'+i,title:'Блюдо '+i,ingredients:['Рис — 100 г'],steps:['Отварить'],category:'Гарниры'}))
+    },n)
+    await open()
+    await click('#wheelRandom')
+    await personal()
+    await count(n)
+    await spin()
+    assert.equal(await p.locator('.wheel-sector').count(),n)
+    await shot('wheel46-'+n,'#foodWheel')
+    await click('#wheelClose')
+  }
   console.log('OK: wheel, full pool, navigation, matching, missing products, no repeats, mobile, meal planning')
   assert.deepEqual(errors,[])
  }finally{await browser.close()}

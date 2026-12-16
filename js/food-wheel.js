@@ -1,4 +1,4 @@
-// Local recipe picker. The wheel is a preview, never a limit on the draw.
+// Local recipe picker. Every eligible recipe has one equal sector.
 (() => {
 'use strict';
 const byId=id=>document.getElementById(id);
@@ -200,10 +200,8 @@ function collect(){
     if(recipe.category)categories.add(recipe.category);
     items.forEach(item=>item.keys.forEach(key=>names.add(key)));
   }
-  const prev=category.value;
-  category.replaceChildren(new Option('Все категории',''));
-  [...categories].sort((a,b)=>a.localeCompare(b,'ru')).forEach(v=>category.add(new Option(v,v)));
-  if(categories.has(prev))category.value=prev;
+  if(!categories.has(category.value))category.value='';
+  makeFilter(category,[['','Все категории'],...[...categories].sort((a,b)=>a.localeCompare(b,'ru')).map(name=>[name,name])]);
   suggestions=[...names].map(label=>({label,search:clean(label),key:keyOf(label)}))
     .sort((a,b)=>a.label.length-b.label.length||a.label.localeCompare(b.label,'ru'));
 }
@@ -344,26 +342,39 @@ next.onclick=()=>{
   mode=productMode;showStep('ready');
 };
 for(const btn of modes)btn.onclick=()=>switchMode(btn.dataset.mode);
-category.onchange=source.onchange=basics.onchange=()=>refresh();
+const sources=[['all','Все рецепты'],['custom','Мои рецепты'],['base','Кухни мира']];
+function makeFilter(group,items){
+  const buttons=items.map(([value,label])=>{
+    const button=document.createElement('button');
+    button.type='button';
+    button.dataset.value=value;
+    button.textContent=label;
+    button.onclick=()=>{
+      if(group.value===value)return;
+      group.value=value;
+      refresh();
+    };
+    return button;
+  });
+  group.replaceChildren(...buttons);
+}
+function syncFilters(){
+  for(const group of [source,category]){
+    for(const button of group.children){
+      const key=button.dataset.value;
+      button.hidden=!!(group===category&&meal&&key&&!mealGroups[meal].includes(key));
+      button.setAttribute('aria-pressed',String(group.value===key));
+    }
+  }
+}
+makeFilter(source,sources);
+source.value='all';category.value='';
+basics.onchange=()=>refresh();
 function random(n){
   const limit=4294967296-4294967296%n;
   const value=new Uint32Array(1);
   do{crypto.getRandomValues(value);}while(value[0]>=limit);
   return value[0]%n;
-}
-function sample(list){
-  const copy=list.slice(),out=[];
-  while(copy.length&&out.length<4){
-    const i=random(copy.length);
-    out.push(copy[i]);copy[i]=copy[copy.length-1];copy.pop();
-  }
-  // The first item is uniform across the entire pool, including long names.
-  if(out.length>2){
-    const minSize=dialog.clientWidth<360?18:15;
-    const width=out.length===3?132:138;
-    if(out.some(entry=>fit(entry.recipe.title,width,84).size<minSize))out.length=2;
-  }
-  return out;
 }
 const ns='http://www.w3.org/2000/svg';
 function svg(name,attrs){
@@ -375,79 +386,160 @@ const point=(degrees,r)=>{
   const a=degrees*Math.PI/180;
   return [Math.sin(a)*r,-Math.cos(a)*r];
 };
-const layouts=[
-  [],
-  [[0,0,290,182]],
-  [[0,-108,222,102],[0,108,222,102]],
-  [[0,-106,182,89],[92,62,132,90],[-92,62,132,90]],
-  [[86,-86,138,84],[86,86,138,84],[-86,86,138,84],[-86,-86,138,84]]
-];
-const measure=document.createElement('canvas').getContext('2d');
-function fit(title,width,height){
-  // Use the same typeface and weight for measuring and painting the text.
-  for(let size=23;size>=8;size--){
-    measure.font='600 '+size+'px Lora,serif';
-    const fits=s=>measure.measureText(s).width<=width-3;
-    const lines=[];
-    // Keep words whole whenever a smaller font will fit.
-    if(size>11&&title.split(/\s+/).some(word=>!fits(word)))continue;
-    let current='';
-    for(const word of title.trim().split(/\s+/)){
-      if(current&&!fits(current+' '+word)){lines.push(current);current='';}
-      if(fits(word)){current+=(current?' ':'')+word;continue;}
-      for(const ch of word){
-        if(!fits(current+ch+'‐')){lines.push(current+'‐');current='';}
-        current+=ch;
+// Festive decorations never encode a recipe's name or category.
+const ornamentDefs=`
+  <linearGradient id="tb-satin" x2="0.9" y2="1">
+    <stop stop-color="#ffeac1"/><stop offset=".45" stop-color="#eeb763"/><stop offset=".7" stop-color="#be7939"/><stop offset="1" stop-color="#fbd488"/>
+  </linearGradient>
+  <radialGradient id="tb-berry" cx=".28" cy=".2" r=".87">
+    <stop stop-color="#ffab8b"/><stop offset=".5" stop-color="#dc6253"/><stop offset="1" stop-color="#9d3038"/>
+  </radialGradient>
+  <linearGradient id="tb-fir" x2=".8" y2="1">
+    <stop stop-color="#9fcdb1"/><stop offset=".5" stop-color="#52927a"/><stop offset="1" stop-color="#226356"/>
+  </linearGradient>
+  <g id="tb-present">
+    <rect x="-24" y="-13" width="48" height="41" rx="4" fill="url(#tb-berry)"/>
+    <path d="M-23-8H23V0H-23Z" fill="#912b27" opacity=".3"/>
+    <rect x="-27" y="-15" width="54" height="11" rx="3" fill="#ee7660"/>
+    <path d="M-5-15H5V28H-5Z" fill="url(#tb-satin)"/>
+    <path d="M0-15C-28-12-19-39-8-27L0-15C9-42 32-19 0-15ZM-4-15L-15-6M3-15L14-7" fill="none" stroke="url(#tb-satin)" stroke-width="5"/>
+    <path d="M-17 5l2 4 4 2-4 2-2 4-2-4-4-2 4-2ZM15 15l4 4-4 4-4-4Z" fill="#ffdd9c"/>
+  </g>
+  <g id="tb-tree">
+    <path d="M-5 17H5V30H-5Z" fill="#af6743"/>
+    <path d="M0-27L-18-6H-11L-22 8H-14L-27 23Q0 28 27 23L14 8H22L11-6H18Z" fill="url(#tb-fir)" stroke="#276653" stroke-width="1.5" stroke-linejoin="round"/>
+    <path d="M-15-7Q-2-3 15-7M-19 7Q1 13 19 7M-22 22Q0 27 22 22" fill="none" stroke="#fff1cd" stroke-width="3" stroke-linecap="round"/>
+    <path d="M0-34l3 6 7 1-5 5 1 7-6-4-6 4 1-7-5-5 7-1Z" fill="url(#tb-satin)"/>
+    <g fill="#f88567"><circle cx="-5" cy="0" r="3"/><circle cx="7" cy="15" r="3"/></g>
+  </g>
+  <g id="tb-cookie" stroke-linejoin="round">
+    <path id="tb-star" d="M0-29L9-10 30-8 15 7 19 28 0 18-19 28-15 7-30-8-9-10Z" fill="url(#tb-satin)" stroke="#b8743c" stroke-width="4"/>
+    <path d="M0-21L6-7 22-5 11 6 14 20 0 13-14 20-11 6-22-5-6-7Z" stroke="#fff8e2" stroke-width="3" fill="none"/>
+    <circle r="5" fill="#c44938"/>
+  </g>
+  <g id="tb-bauble">
+    <circle cy="-24" r="6" stroke="#cb943e" stroke-width="2.5" fill="none"/>
+    <rect x="-9" y="-21" width="18" height="9" rx="2" fill="url(#tb-satin)"/>
+    <circle cy="7" r="23" fill="url(#tb-berry)"/>
+    <path d="M0-10V24M-15-1L15 15M-15 15L15-1M-5-6L0 0 5-6M-5 20L0 14 5 20M-14 5L-7 3-9-4M14 9L7 11 9 18M-14 9L-7 11-9 18M14 5L7 3 9-4" stroke="#fff2cc" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+  </g>
+  <g id="tb-mug">
+    <path d="M16-5C37-10 35 14 16 15" fill="none" stroke="#51917b" stroke-width="6"/>
+    <path d="M-25-10H18Q20 26 3 26H-11Q-26 26-25-10" fill="url(#tb-fir)"/>
+    <ellipse cx="-3.5" cy="-10" rx="21" ry="5" fill="#83492f" stroke="#eed4a7" stroke-width="3"/>
+    <path d="M-14-19q-4-4 1-10M-4-18q4-6 0-13M5-18q-3-7 1-10" stroke="#c69a72" stroke-width="3" stroke-linecap="round" fill="none"/>
+    <path d="M-4 18C-26 4-7-3-4 6 0-3 17 4-4 18" fill="#fff3cf"/>
+  </g>
+  <g id="tb-bell">
+    <circle cy="21" r="7" fill="#c3803c"/>
+    <path d="M-23 19C-12 8-24-16 0-16S12 8 23 19Z" fill="url(#tb-satin)" stroke="#cc8c47" stroke-width="2"/>
+    <path d="M-10 9Q-11-3-6-7" stroke="#fff1bd" stroke-width="4" fill="none" stroke-linecap="round"/>
+    <rect x="-25" y="16" width="50" height="7" rx="3.5" fill="url(#tb-satin)"/>
+    <path d="M0-17C-23-38-25-6 0-17 23-38 25-6 0-17" fill="#ca524a" stroke="#c44c46" stroke-width="4"/>
+    <circle cy="-17" r="5" fill="#fa9a73"/>
+  </g>
+`;
+const motifs=['present','tree','cookie','bauble','mug','bell'];
+const again=byId('wheelAgain');
+const duration=byId('wheelDuration'),seconds=byId('wheelSeconds');
+const motionPreference=matchMedia('(prefers-reduced-motion: reduce)');
+// Keep a separate preference for reduced motion. A system change shouldn't
+// switch animation on just because the user previously chose a longer spin.
+const timingKey=()=>motionPreference.matches?'tb.wheel.reducedSeconds':'tb.wheel.seconds';
+function displayDuration(){
+  const time=duration.valueAsNumber;
+  seconds.textContent=time?time+' с':'Выкл.';
+  duration.setAttribute('aria-valuetext',time?time+' '+plural(time,['секунда','секунды','секунд']):'Без вращения');
+}
+function loadDuration(){
+  let stored;
+  try{stored=localStorage.getItem(timingKey());}catch{}
+  duration.value=/^(?:[0-9]|10)$/.test(stored)?stored:motionPreference.matches?'0':'3';
+  displayDuration();
+}
+duration.oninput=()=>{
+  displayDuration();
+  try{localStorage.setItem(timingKey(),duration.value);}catch{}
+};
+motionPreference.addEventListener?.('change',loadDuration);
+loadDuration();
+let angle=0;
+function paint(count){
+  angle=0;
+  disk.style.transform='rotate(0deg)';
+  stage.dataset.size=count;
+  stage.classList.toggle('dense',count>32);
+  const dense=count>32,arc=360/count;
+  const wheel=svg('svg',{viewBox:'-220 -220 440 440',role:'img','aria-label':'Колесо из '+count+' '+plural(count,['сектора','секторов','секторов'])});
+  const defs=svg('defs',{});
+  defs.innerHTML=ornamentDefs;
+  wheel.append(defs);
+  const mark=(kind,attrs)=>wheel.appendChild(svg(kind,attrs));
+  const ring=(r,stroke,width)=>mark('circle',{r,stroke,'stroke-width':width,fill:'none'});
+  mark('circle',{r:220,fill:'var(--face)'});
+  const edge=arc/2;
+  const inner=dense?171:94;
+  const shape='M'+point(-edge,inner)+' L'+point(-edge,218)+' A218 218 0 0 1 '+point(edge,218)+
+    ' L'+point(edge,inner)+' A'+inner+' '+inner+' 0 0 0 '+point(-edge,inner)+' Z';
+  const stripe=['ivory','gold','ivory','pine','ivory','red'];
+  for(let i=0;i<count;i++){
+    const tone=dense?(i===count-1&&count%2?'pine':stripe[i%6]):(i%2?'tint':'ivory');
+    const sector=mark(count===1?'circle':'path',{
+      ...(count===1?{r:218}:{d:shape}),
+      transform:'rotate('+i*arc+')',class:'wheel-sector '+tone
+    });
+    if(dense){
+      sector.setAttribute('stroke','currentColor');
+      sector.setAttribute('stroke-width','.45');
+    }else if(count>1){
+      mark('path',{d:'M'+point(i*arc-edge,98)+' L'+point(i*arc-edge,214),
+        stroke:'var(--seam)','stroke-width':1.4,'stroke-dasharray':'2 3'});
+    }
+  }
+  if(dense){
+    mark('circle',{r:172,fill:'var(--face)'});
+    ring(172,'var(--gold-line)',2);
+  }
+  // With very narrow slices the pictures form a decorative inner wreath.
+  const icons=dense?10:count,scale=dense ? .92 : Math.min(1.17,12/count);
+  for(let i=0;i<icons;i++){
+    const a=360*i/icons;
+    const g=mark('g',{transform:'rotate('+a+')'});
+    const pos=dense?-135:count>16?-159:-166;
+    g.append(svg('use',{href:'#tb-'+motifs[i%motifs.length],transform:'translate(0 '+pos+') scale('+scale+')'}));
+    if(!dense&&count<=16){
+      const label=svg('text',{x:0,y:-108,'text-anchor':'middle','font-size':count>12?17:20});
+      label.textContent=String(i+1).padStart(2,'0');
+      g.append(label);
+    }
+    if(!dense&&count<=8){
+      for(const x of [-36,36]){
+        g.append(svg('path',{transform:'translate('+x+' -139)',d:'M0-7L2-2 6 0 2 2 0 7-2 2-6 0-2-2Z',fill:'var(--gold-line)'}));
       }
     }
-    if(current)lines.push(current);
-    if(lines.length*size*1.14<=height)return {size,lines};
   }
-  const lines=title.match(/.{1,24}/gu)||[title];
-  return {size:Math.min(8,height/(1.14*lines.length)),lines};
-}
-function paint(entries,selected=false,colorOffset=0){
-  const n=entries.length,parts=n||4,arc=360/parts,offset=n===4?45:0;
-  stage.dataset.size=n;
-  stage.style.setProperty('--pointer',offset+'deg');
-  const wheel=svg('svg',{viewBox:'-210 -210 420 420',role:'img','aria-label':entries.map(e=>e.recipe.title).join(', ')||'Нет совпадений'});
-  for(let i=0;i<parts;i++){
-    const center=i*arc+offset;
-    const attrs={fill:'var(--w'+((i+colorOffset)%parts+1)+')',stroke:'var(--tb-paper)','stroke-width':2};
-    const from=point(center-arc/2,205),to=point(center+arc/2,205);
-    const shape=parts===1?svg('circle',{r:205,...attrs}):
-      svg('path',{d:'M0 0 L'+from+' A205 205 0 0 1 '+to+' Z',...attrs});
-    wheel.append(shape);
-    if(!n)continue;
-    const title=entries[i].recipe.title;
-    const [x,y,w,h]=layouts[n][i];
-    const {size,lines}=fit(title,w,h);
-    const text=svg('text',{'font-size':size,'text-anchor':'middle','data-title':title});
-    text.style.transformOrigin=x+'px '+y+'px';
-    lines.forEach((line,j)=>{
-      const row=svg('tspan',{x,y:y+size*(.32+(j-(lines.length-1)/2)*1.14)});
-      row.textContent=line;
-      text.append(row);
-    });
-    wheel.append(text);
-    if(selected&&i===0){
-      const edge=parts===1?svg('circle',{r:194}):svg('path',{d:'M'+point(center-arc/2+2,194)+' A194 194 0 0 1 '+point(center+arc/2-2,194)});
-      edge.setAttribute('stroke','var(--rim)');edge.setAttribute('stroke-width',5);edge.setAttribute('fill','none');
-      wheel.append(edge);
+  if(count<=4){
+    for(let i=0;i<16;i++){
+      const delta=Math.abs(((i*22.5+edge)%arc)-edge);
+      if(delta<30||(count>1&&edge-delta<10))continue;
+      const [x,y]=point(i*22.5,i%2?175:132);
+      mark('path',{d:'M-10 0H10 M0-10V10 M-7-7L7 7 M-7 7L7-7',transform:'translate('+x+' '+y+')',
+        stroke:'var(--gold-line)','stroke-linecap':'round','stroke-width':2,opacity:.65});
     }
   }
-  for(const r of [201,208])wheel.append(svg('circle',{r,stroke:'var(--rim)','stroke-width':1.5,fill:'none'}));
-  for(let i=0;i<32;i++){
-    const [cx,cy]=point(i*11.25,205);
-    wheel.append(svg('circle',{cx,cy,r:i%4?1.5:3,fill:'var(--rim)'}));
-  }
+  ring(217,'var(--gold-line)',3);
+  ring(95,'var(--gold-line)',1.5);
   disk.replaceChildren(wheel);
+}
+function highlight(slot){
+  const sectors=disk.querySelectorAll('.wheel-sector');
+  sectors[slot].classList.add('landed');
+  stage.classList.add('landed');
 }
 function cancelSpin(){
   animation?.cancel();animation=null;
-  disk.querySelectorAll('text').forEach(t=>t.getAnimations().forEach(a=>a.cancel()));
-  dialog.querySelector('.wheel-tools').inert=false;
-  spin.removeAttribute('aria-busy');
+  stage.removeAttribute('aria-busy');
+  duration.disabled=false;
 }
 function openEntry(entry){
   dialog.close();
@@ -480,7 +572,7 @@ list.ontoggle=renderList;
 function refresh(){
   cancelSpin();
   history.clear();choice=null;result.hidden=help.hidden=true;
-  spin.hidden=help.hidden=list.hidden=byId('wheelModes').hidden=true;
+  spin.hidden=list.hidden=byId('wheelModes').hidden=true;
   dialog.querySelector('.wheel-play').hidden=true;
   if(step!=='ready')return;
   optionsPanel.hidden=loading;
@@ -488,11 +580,11 @@ function refresh(){
   const groups=matches();
   pool=groups[mode];
   const randomMode=mode==='any';
-  for(const opt of category.options)opt.disabled=!!(meal&&opt.value&&!mealGroups[meal].includes(opt.value));
+  syncFilters();
   byId('wheelModes').hidden=randomMode||!products.size;
   const filters=[];
-  if(source.value!=='all')filters.push(source.selectedOptions[0].text);
-  if(category.value)filters.push(category.selectedOptions[0].text);
+  if(source.value!=='all')filters.push(sources.find(([key])=>key===source.value)[1]);
+  if(category.value)filters.push(category.value);
   optionsPanel.querySelector('summary span').textContent=filters.join(' · ')||'Сборник и категория';
   dialog.querySelector('.wheel-play').hidden=!pool.length;
   dialog.classList.toggle('wheel-empty',!pool.length);
@@ -507,7 +599,7 @@ function refresh(){
   renderList();
   byId('wheelBasics').hidden=mode==='any';
   spin.disabled=!pool.length;
-  spin.textContent='Крутить';spin.classList.remove('again');
+  spin.textContent='Крутить';
   stage.hidden=step!=='play'||!pool.length;
   spin.hidden=!pool.length;
   if(pool.length){
@@ -531,7 +623,7 @@ function refresh(){
     help.hidden=false;help.onclick=()=>switchMode(next);
   }
 }
-function announce(entry,silent=false){
+function announce(entry){
   choice=entry;
   history.add(entry.id);
   const r=entry.recipe;
@@ -539,44 +631,55 @@ function announce(entry,silent=false){
   byId('wheelMeta').textContent=[r.source==='custom'?'Мои рецепты':r.country,r.category,r.totalTime||r.time].filter(v=>v&&v!=='—').join(' · ');
   byId('wheelLacks').textContent=requirements(entry)||(entry.used?'Всё есть. Проверьте количество по рецепту.':'');
   result.hidden=false;
-  spin.classList.add('again');
-  spin.textContent='Крутить ещё';
-  spin.disabled=pool.length===1;
-  if(spin.disabled)spin.textContent='Единственный вариант';
-  if(!silent&&spin.getBoundingClientRect().bottom>dialog.getBoundingClientRect().bottom)
-    spin.scrollIntoView({block:'nearest'});
-  if(!silent)vibe(18);
+  again.disabled=pool.length===1;
+  again.textContent=again.disabled?'★':'Ещё';
+  again.setAttribute('aria-label',again.disabled?'Единственное блюдо':'Крутить ещё');
+  if(result.getBoundingClientRect().bottom>dialog.getBoundingClientRect().bottom)
+    result.scrollIntoView({block:'nearest'});
+  vibe(18);
 }
-spin.onclick=async()=>{
-  if(animation)return;
-  if(mode!=='any')commit();
-  if(!pool.length)return;
-  if(step!=='play')showStep('play');
+async function startSpin(){
+  if(animation||!pool.length||!dialog.open)return;
+  if(step==='ready'){
+    showStep('play');
+    spin.hidden=true;
+    paint(pool.length);
+  }else if(step!=='play'||pool.length===1)return;
   if(history.size>=pool.length){
     history.clear();
-    if(choice&&pool.length>1)history.add(choice.id);
+    if(choice)history.add(choice.id);
   }
-  const batch=sample(pool.filter(entry=>!history.has(entry.id)));
-  const winner=batch[0],slot=random(batch.length);
-  [batch[0],batch[slot]]=[batch[slot],batch[0]];
+  // Each sector keeps its recipe index across spins. Only unseen entries
+  // participate in the next draw, until the whole collection has had a turn.
+  const availableSlots=[];
+  pool.forEach((entry,index)=>{if(!history.has(entry.id))availableSlots.push(index);});
+  const slot=availableSlots[random(availableSlots.length)];
+  stage.classList.remove('landed');
+  disk.querySelector('.landed')?.classList.remove('landed');
   result.hidden=true;
-  spin.disabled=true;spin.classList.remove('again');
-  spin.setAttribute('aria-busy','true');spin.textContent='Выбираем блюдо…';
-  dialog.querySelector('.wheel-tools').inert=true;
-  const turn=360*(4-slot/batch.length);
-  const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
-  paint(batch);
-  const timing={duration:reduced?0:batch.length===1?700:2700,easing:'cubic-bezier(.18,.65,.14,1)',fill:'forwards'};
-  const rotate=deg=>[{transform:'rotate(0deg)'},{transform:'rotate('+deg+'deg)'}];
-  const motion=animation=disk.animate(rotate(turn),timing);
-  // Keep labels upright while their sectors turn.
-  for(const label of disk.querySelectorAll('text'))label.animate(rotate(-turn),timing);
+  byId('wheelWinner').textContent=byId('wheelMeta').textContent=byId('wheelLacks').textContent='';
+  again.disabled=true;
+  again.textContent='···';
+  byId('wheelTotal').textContent=pluralDishes(pool.length);
+  again.setAttribute('aria-label','Выбираем блюдо');
+  stage.setAttribute('aria-busy','true');
+  dialog.scrollTop=0;
+  const target=(360-slot*360/pool.length)%360;
+  const time=duration.valueAsNumber;
+  duration.disabled=true;
+  const turn=angle+360*Math.max(1,Math.round(time*.9))+(target-angle+360)%360;
+  const motion=animation=disk.animate([{transform:'rotate('+angle+'deg)'},{transform:'rotate('+turn+'deg)'}],
+    {duration:time*1000,easing:'cubic-bezier(.14,.46,.21,1)',fill:'forwards'});
   try{await motion.finished;}catch{return;}
   if(!dialog.open||motion!==animation)return;
+  angle=target;
+  disk.style.transform='rotate('+target+'deg)';
   cancelSpin();
-  paint(batch.slice(slot).concat(batch.slice(0,slot)),true,slot);
-  announce(winner);
-};
+  highlight(slot);
+  if(pool.length>32)byId('wheelTotal').textContent=(slot+1)+' / '+pool.length;
+  announce(pool[slot]);
+}
+spin.onclick=again.onclick=startSpin;
 byId('wheelRecipe').onclick=()=>{
   if(choice)openEntry(choice);
 };
@@ -619,9 +722,9 @@ async function openWheel(){
   }
 }
 const lights=dialog.querySelector('.wheel-lights');
-for(let i=0;i<32;i++){
+for(let i=0;i<28;i++){
   const lamp=document.createElement('i');
-  lamp.style.setProperty('--angle',i*11.25+'deg');
+  lamp.style.setProperty('--angle',i*360/28+'deg');
   lights.append(lamp);
 }
 byId('wheelCamera').append(byId('homeScan').querySelector('svg').cloneNode(true));
@@ -643,7 +746,7 @@ window.tableBookWheel={back:previous,reset(){
   for(const btn of modes)btn.querySelector('span').textContent='';
   products.clear();history.clear();rows=[];pool=[];choice=null;
   productMode='matched';mode='any';suggestions=[];hideHints();
-  category.value='';source.value='all';input.value='';basics.checked=true;
+  category.replaceChildren();category.value='';source.value='all';input.value='';basics.checked=true;
   for(const id of ['wheelTags','wheelSuggestions','wheelWinner','wheelMeta','wheelLacks','wheelDisk'])byId(id).replaceChildren();
 }};
 })();
