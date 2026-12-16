@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/scannerRoot" android:layout_width="match_parent"
+    android:layout_height="match_parent" android:orientation="vertical">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:gravity="center_vertical" android:orientation="horizontal">
+        <Button android:id="@+id/back" style="@style/ScannerButton" android:text="@string/scan_back"
+            android:layout_width="0dp" android:layout_weight="1"/>
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:text="@string/scan_title" android:fontFamily="serif"
+            android:textColor="#F4EAD7" android:textSize="21sp"/>
+        <Button android:id="@+id/torch" style="@style/ScannerButton" android:text="@string/scan_light"
+            android:layout_width="0dp" android:layout_weight="1" android:visibility="invisible"/>
+    </LinearLayout>
+    <FrameLayout android:layout_width="match_parent" android:layout_height="0dp"
+        android:layout_weight="1" android:background="#000000">
+        <androidx.camera.view.PreviewView android:id="@+id/preview"
+            android:layout_width="match_parent" android:layout_height="match_parent"/>
+        <ru.tablebook.app.ScanGuide android:id="@+id/guide"
+            android:layout_width="match_parent" android:layout_height="match_parent"/>
+    </FrameLayout>
+    <TextView android:id="@+id/hint" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:padding="10dp" android:gravity="center"
+        android:textColor="#F4EAD7" android:textSize="15sp" android:text="@string/scan_focus"/>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:gravity="center_vertical" android:orientation="horizontal">
+        <Button android:id="@+id/minus" style="@style/ScannerButton" android:text="@string/scan_dec"
+            android:textSize="24sp" android:contentDescription="@string/scan_minus"/>
+        <Button android:id="@+id/ratio" style="@style/ScannerButton" android:text="@string/scan_one"
+            android:contentDescription="@string/scan_reset"/>
+        <Button android:id="@+id/plus" style="@style/ScannerButton" android:text="@string/scan_inc"
+            android:textSize="24sp" android:contentDescription="@string/scan_plus"/>
+        <Button android:id="@+id/digits" style="@style/ScannerButton" android:text="@string/scan_digits"
+            android:layout_width="0dp" android:layout_weight="1" android:textColor="#FFDB91"/>
+    </LinearLayout>
+</LinearLayout>

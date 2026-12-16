@@ -69,6 +69,28 @@ const {chromium}=require('playwright'),fs=require('node:fs'),assert=require('nod
   await p.keyboard.press('Escape')
   await p.waitForSelector('#quickScan',{state:'hidden'})
   assert.equal(await p.locator('#myLibrary #labelForm').count(),1)
+  // Simulate only the Android activity result. No physical camera in this test.
+  if(process.env.MOBILE_WEB){
+    await p.evaluate(()=>{
+      window.nativeAnswers=[{status:'denied'},{status:'cancel'},{status:'digits'},{status:'found',code:'4607093920107'}]
+      window.Capacitor.Plugins={TableBookScanner:{scan:async()=>nativeAnswers.shift()}}
+    })
+    await click('#homeScan')
+    await p.waitForFunction(()=>document.querySelector('#codeMessage').innerText.includes('Нет доступа'))
+    assert(await p.isVisible('#barcodeFile'))
+    await click('#useCamera')
+    assert.equal(await p.inputValue('#barcodeInput'),'')
+    assert.equal(await p.evaluate(()=>requests),1)
+    await click('#useCamera')
+    await p.waitForFunction(()=>document.querySelector('#codeMessage').innerText.includes('недоступна'))
+    assert.equal(await p.evaluate(()=>requests),2)
+    await click('#useCamera')
+    await p.waitForFunction(()=>document.querySelector('[name=packageSize]').value==='750')
+    assert.equal(await p.inputValue('#labelUnit'),'ml')
+    assert.equal(await p.evaluate(()=>requests),2)
+    await click('#cancelLabel')
+    await p.evaluate(()=>{nativeAnswers.push({status:'found',code:'4607001850038'})})
+  }
   await click('#homeMealCalendarCard')
   await p.waitForSelector('[data-scan-meal]')
   await p.evaluate(()=>{
@@ -97,8 +119,13 @@ const {chromium}=require('playwright'),fs=require('node:fs'),assert=require('nod
   await p.selectOption('[data-meal-servings]','2')
   await click('[data-scan-meal=lunch]')
   assert.equal(await p.evaluate(()=>requests),2)
-  await p.fill('#barcodeInput','4607001850038')
-  await click('#lookupCode')
+  if(process.env.MOBILE_WEB){
+    assert.equal(await p.inputValue('#barcodeInput'),'4607001850038')
+    await p.evaluate(()=>{delete window.Capacitor.Plugins})
+  }else{
+    await p.fill('#barcodeInput','4607001850038')
+    await click('#lookupCode')
+  }
   await p.waitForFunction(()=>document.querySelector('[name=kcal]').value==='350')
   assert.deepEqual(await p.evaluate(()=>['0,75 л','2×125 г','1.25kg','33 cl','0.75','100 г / 200 мл'].map(productScan.parsePack)),[
     {size:750,unit:'ml'},{size:250,unit:'g'},{size:1250,unit:'g'},{size:330,unit:'ml'},null,null])

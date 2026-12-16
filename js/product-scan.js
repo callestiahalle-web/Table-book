@@ -735,6 +735,27 @@ snap.onclick=async()=>{
 };
 el('cameraGallery').onclick=()=>el('barcodeFile').click();
 async function live(){
+  const native=window.Capacitor?.isNativePlatform?.()&&window.Capacitor.Plugins?.TableBookScanner;
+  if(!native?.scan)return webCamera();
+  pause();
+  const ticket=sequence;
+  message.textContent='Открываю камеру…';
+  let result;
+  try{result=await native.scan();}catch{result={status:'unavailable'};}
+  if(ticket!==sequence||form.hidden)return;
+  message.textContent='';
+  if(result?.status==='found'&&valid(result.code))return lookup(result.code);
+  if(result?.status==='cancel')return;
+  if(result?.status==='denied'){
+    message.textContent='Нет доступа к камере. Разрешите его в настройках, выберите фото или введите цифры.';
+    return;
+  }
+  // Release the native camera before the alternate OCR view opens in WebView.
+  setTimeout(()=>{
+    if(ticket===sequence&&!form.hidden&&!document.hidden)webCamera();
+  },350);
+}
+async function webCamera(){
   pause();const ticket=sequence;
   el('cameraBox').hidden=false;el('codeSources').hidden=true;
   message.textContent='Разрешите доступ к камере для сканирования.';
