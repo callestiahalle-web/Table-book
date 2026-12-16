@@ -641,10 +641,10 @@ body #myLibrary [hidden],body #modal .recipe-tabs[hidden],body #modal #recipeSte
 body #myLibrary .library-switch{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;padding:4px;background:var(--tb-wash);border-radius:16px;width:min(100%,440px);margin:0 auto}
 body #myLibrary .library-switch button{min-width:0!important;padding:10px 4px!important;font-size:clamp(13px,3.8vw,16px)!important;border-color:transparent!important;background:transparent!important;color:var(--muted)!important}
 body #myLibrary .library-switch [aria-pressed=true]{background:var(--tb-field)!important;border-color:var(--tb-line)!important;color:var(--tb-ink)!important}
-body #myLibrary .label-form{padding:18px;display:grid;gap:12px;width:min(100%,580px);margin:auto}
-body #myLibrary .label-form fieldset{margin:0;min-width:0;padding:12px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;border:1px solid var(--tb-rule);border-radius:14px}
-body #myLibrary .label-form label{display:grid;min-width:0;gap:5px}
-body #myLibrary .label-form input{width:100%;min-width:0}
+body :is(#myLibrary,#quickScan) .label-form{padding:18px;display:grid;gap:12px;width:min(100%,580px);margin:auto}
+body :is(#myLibrary,#quickScan) .label-form fieldset{margin:0;min-width:0;padding:12px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;border:1px solid var(--tb-rule);border-radius:14px}
+body :is(#myLibrary,#quickScan) .label-form label{display:grid;min-width:0;gap:5px}
+body :is(#myLibrary,#quickScan) .label-form input{width:100%;min-width:0}
 body #myLibrary .product-library-grid{grid-column:1/-1;width:100%}
 body #myLibrary .compact-actions{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;min-width:0}
 body #myLibrary .compact-actions .btn{font-size:14px!important;padding:9px 5px!important;white-space:normal!important;min-width:0!important;min-height:42px}

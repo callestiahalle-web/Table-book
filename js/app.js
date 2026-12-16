@@ -1139,6 +1139,7 @@ function restoreRoute(route){
   showView('home','page');
 }
 function goBackPage(){
+  if($('#quickScan')?.open){closeLabelForm();return;}
   if($('.plan-recipe[open]')){$('.plan-recipe').close();return;}
   flushMealDraftBeforeNavigation();
   if($('#mealPickerModal') && !$('#mealPickerModal').hidden){closeMealDishPicker(); return;}
@@ -2181,9 +2182,14 @@ function renderMealDayEditor(){
   if(!box.childElementCount){
     box.innerHTML=dashboard+MEAL_SLOTS.map(([slot,label])=>
       '<div class="meal-slot"><div class="meal-slot-head"><div class="meal-slot-title"><h4>'+label+'</h4><span></span></div>'+
-      '<button class="meal-add-btn" type="button" data-add-meal="'+slot+'" aria-label="Добавить блюдо в '+label+'">+</button></div>'+
+      '<div class="meal-slot-actions"><button class="scan-shortcut" type="button" data-scan-meal="'+slot+'" aria-label="Сканировать продукт · '+label+'" title="Сканировать продукт"></button>'+
+      '<button class="meal-add-btn" type="button" data-add-meal="'+slot+'" aria-label="Добавить блюдо в '+label+'">+</button></div></div>'+
       '<div class="meal-dishes"></div></div>').join('');
     for(const btn of box.querySelectorAll('[data-add-meal]')) btn.onclick=()=>openMealDishPicker(btn.dataset.addMeal);
+    for(const btn of box.querySelectorAll('[data-scan-meal]')){
+      btn.append($('#homeScan svg').cloneNode(true));
+      btn.onclick=()=>window.productScan.quick(btn.dataset.scanMeal);
+    }
   }else if(box._dashboard!==dashboard){
     box.firstElementChild.outerHTML=dashboard;
   }
@@ -2206,7 +2212,8 @@ function renderMealDayEditor(){
       const r=getRecipeByRef(item),title=r?.title||item.title||'Рецепт удалён';
       const calories=mealRecipeNutrition(item,r).kcal;
       const servings=Math.max(1,Math.min(12,Math.round(Number(item.servings)||1)));
-      const meta=r?[mealCountryLabel(Object.assign({source:item.source},r)),r.category,calories>0?`≈ ${fmt(calories)} ккал · ${servings} ${plural(servings,['порция','порции','порций'])}`:null,item.mealBadge||r.mealBadge||r.batchLabel||null].filter(Boolean).join(' • '):'Рецепт недоступен';
+      const description=isPersonalProduct(r)?['Мои продукты',r.labelProduct&&r.weight?fmt(r.weight*servings)+(r.labelUnit==='ml'?' мл':' г'):null]:[mealCountryLabel(Object.assign({source:item.source},r)),r?.category];
+      const meta=r?[...description,calories>0||r.labelProduct?`≈ ${fmt(calories)} ккал`:null,item.mealBadge||r.mealBadge||r.batchLabel||null].filter(Boolean).join(' · '):'Рецепт недоступен';
       const key=item.source+':'+item.id;
       if(open.dataset.openMeal!==key) open.dataset.openMeal=key;
       if(open.disabled!==!r) open.disabled=!r;
@@ -2214,6 +2221,7 @@ function renderMealDayEditor(){
       if(open.firstElementChild.textContent!==title){
         open.firstElementChild.textContent=title;
         select.setAttribute('aria-label','Количество порций для '+title);
+        row.lastElementChild.setAttribute('aria-label','Убрать из меню · '+title);
       }
       if(open.lastElementChild.textContent!==meta) open.lastElementChild.textContent=meta;
       if(Number(select.value)!==servings) select.value=String(servings);
@@ -4391,6 +4399,10 @@ function editLibraryEntry(id){
   editMyRecipe(item.id);
 }
 function closeLabelForm(){
+  window.productScan?.endQuick();
+  resetLabelForm();
+}
+function resetLabelForm(){
   const form=$('#labelForm');
   window.productScan?.reset();
   form.reset();
@@ -4398,7 +4410,7 @@ function closeLabelForm(){
   form.hidden=true;
 }
 function openLabelForm(item){
-  closeLabelForm();
+  resetLabelForm();
   const form=$('#labelForm');
   if(item){
     form.dataset.editId=item.id;
@@ -4407,6 +4419,7 @@ function openLabelForm(item){
     }
   }
   form.hidden=false;
+  if($('#quickScan')?.open)return;
   window.productScan?.open(item);
   form.elements.namedItem('title').focus({preventScroll:true});
   form.scrollIntoView({block:'center'});
@@ -4414,7 +4427,8 @@ function openLabelForm(item){
 function saveLabelProduct(event){
   event.preventDefault();
   const form=event.currentTarget;
-  if(!productsView||form.hidden) return;
+  const quick=$('#quickScan')?.open;
+  if((!productsView&&!quick)||form.hidden) return;
   const data=new FormData(form),weight=Number(data.get('weight'));
   let title=data.get('title').trim(),id=form.dataset.editId;
   let original=myRecipes.find(r=>r.id===id);
@@ -4444,9 +4458,15 @@ function saveLabelProduct(event){
     ingredients,extraIngredients:ingredients,steps:[],weight,servings:1,nutritionMode:'manual',
     barcode,labelUnit,labelSource:window.productScan?.source()||original?.labelSource||'manual',
     nutrition100,nutrition,nutritionTotal:nutrition,ingredientNutrition:[]};
+  const scanSlot=quick?window.productScan.slot():null;
   closeLabelForm();
   $('#productFilter').value='';
   persistLibraryEntry(product);
+  if(quick)finishQuickScan(product,scanSlot);
+}
+function finishQuickScan(product,slot){
+  if(slot)planRecipe(product,'custom',1,slot,true);
+  else openRecipe(product.id,'custom');
 }
 function renderMyRecipes(){
   const box=$('#myRecipesList'), empty=$('#myEmpty');
@@ -4873,7 +4893,7 @@ function fodmapIngredientMark(value){
   return `<i class="fodmap-dot ${result.level}" title="${esc(result.label)}" aria-label="FODMAP: ${esc(result.short)}"></i>`;
 }
 function fodmapLegendHtml(){return '<div class="fodmap-legend" aria-label="Подсказка FODMAP"><span><i class="fodmap-dot green"></i>низкий</span><span><i class="fodmap-dot yellow"></i>зависит от порции</span><span><i class="fodmap-dot red"></i>высокий</span><small>Ориентир: переносимость и размер порции индивидуальны.</small></div>';}
-function planRecipe(recipe,source,servings,slot){
+function planRecipe(recipe,source,servings,slot,fromScan=false){
   const key=activeRecipeModalKey,generation=mealAccountGeneration;
   const dialog=document.createElement('dialog');
   dialog.className='plan-recipe';
@@ -4926,6 +4946,12 @@ function planRecipe(recipe,source,servings,slot){
     }
     if(state.route==='mealview'){renderMealCalendar();renderShoppingList();}
     const label=day.valueAsDate.toLocaleDateString('ru-RU',{timeZone:'UTC',day:'numeric',month:'long'});
+    if(fromScan){
+      dialog.close();
+      if(date!==mealDraftDate)openMealCalendar(date);
+      else mealDayStatus('✓ '+label+' · '+meal.selectedOptions[0].text+' · '+count.value+' порц.');
+      return;
+    }
     const actions=$('#recipeActions');
     actions.innerHTML='<small role="status"></small><button class="btn ghost">В календарь</button><button class="btn primary">К покупкам</button>';
     actions.firstChild.textContent='✓ '+label+' · '+meal.selectedOptions[0].text+' · '+count.value+' порц.';
@@ -5393,7 +5419,7 @@ const importBtn=$('#importData'), backupFile=$('#backupFile');
 if(importBtn&&backupFile) importBtn.onclick=()=>backupFile.click();
 if(backupFile) backupFile.onchange=()=>{importUserData(backupFile.files[0]); backupFile.value='';};
 document.addEventListener('click',e=>{const panel=$('#topAuthPanel'), wrap=$('#topAuth'); if(panel && wrap && !panel.hidden && !wrap.contains(e.target)) closeTopAuth();});
-document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('.plan-recipe[open]')){closeTopAuth(); closeModalInstant(); closeMealDishPicker();}});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('.plan-recipe[open]')&&!$('#quickScan')?.open){closeTopAuth(); closeModalInstant(); closeMealDishPicker();}});
 initializeNavigationIcons();
 function boot(){
 

@@ -4,6 +4,36 @@
 const el=id=>document.getElementById(id);
 const form=el('labelForm'), field=name=>form.elements.namedItem(name);
 const codeBox=el('barcodeInput'), unit=el('labelUnit'), message=el('codeMessage'), choices=el('codeChoices');
+// Move the same form into a native dialog so the underlying day and scroll position stay intact.
+const popup=document.createElement('dialog'),place=document.createComment('label form');
+form.before(place);
+popup.id='quickScan';
+popup.setAttribute('aria-labelledby','quickScanTitle');
+popup.innerHTML='<header><strong id="quickScanTitle"></strong><button class="btn ghost" type="button" aria-label="Закрыть сканер" autofocus>×</button></header>';
+document.body.append(popup);
+let scanSlot=null;
+function quick(slot=null){
+  if(popup.open)return;
+  if(!form.hidden&&hasValues()&&!confirm('Начать сканирование? Несохранённые поля продукта будут очищены.'))return;
+  if(slot)flushMealDraftBeforeNavigation();
+  scanSlot=slot;
+  el('quickScanTitle').textContent=slot?'Сканер · '+MEAL_SLOTS.find(([key])=>key===slot)[1]:'Сканировать продукт';
+  popup.append(form);
+  popup.showModal();
+  openLabelForm();
+  popup.scrollTop=0;
+  live();
+  if(cloudUser)ensureCloudLibraryLoaded({silent:true}).catch(()=>{});
+}
+function endQuick(){
+  if(form.parentNode!==popup)return;
+  scanSlot=null;
+  popup.close();
+  place.after(form);
+}
+popup.querySelector('button').onclick=closeLabelForm;
+popup.oncancel=e=>{e.preventDefault();closeLabelForm();};
+el('homeScan').onclick=()=>quick();
 const keys=['kcal','protein','fat','carbs'], captions=['Ккал','Белки','Жиры','Углеводы'];
 const root=new URL('./assets/scan/',document.baseURI).href;
 const sourceURL=window.Capacitor?.isNativePlatform?.()?'https://www.table-book.ru/':document.baseURI;
@@ -164,6 +194,7 @@ function measure(){
 }
 function open(item){
   el('guestProduct').hidden=!!cloudUser;
+  form.querySelector('[type=submit]').textContent=scanSlot?'Сохранить и выбрать порции':'Сохранить';
   if(!item)return;
   unit.value=item.labelUnit||'g';measure();
   codeBox.value=matched=item.barcode||'';
@@ -196,7 +227,12 @@ async function lookup(raw){
     .sort((a,b)=>String(b.updatedAt).localeCompare(String(a.updatedAt)));
   if(mine.length&&!editing){
     message.textContent='Уже есть в «Моих продуктах». Выберите упаковку для просмотра или уточнения.';
-    for(const entry of mine)action(entry.title,()=>openLabelForm(entry));
+    for(const entry of mine)action((popup.open?(scanSlot?'В меню · ':'Открыть · '):'')+entry.title,()=>{
+      if(!popup.open)return openLabelForm(entry);
+      const target=scanSlot;
+      closeLabelForm();
+      finishQuickScan(entry,target);
+    });
     action('Другая упаковка',()=>{openLabelForm(mine[0]);el('newVersion').checked=true;check();});
     return;
   }
@@ -436,6 +472,6 @@ el('dismissLabel').onclick=()=>{pause();closePhoto();};
 el('photoBasis').onchange=preview;el('photoAmount').oninput=preview;
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&!el('cameraBox').hidden)pause();});
 window.addEventListener('pagehide',pause);
-window.productScan={open,reset,pause,valid,parseLabel,source:()=>origin};
+window.productScan={open,reset,pause,valid,parseLabel,source:()=>origin,quick,endQuick,slot:()=>scanSlot};
 })();
 
