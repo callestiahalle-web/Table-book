@@ -27,7 +27,7 @@ const {chromium}=require('playwright'),fs=require('node:fs'),assert=require('nod
       const stream=window.testStream=canvas.captureStream(12),track=stream.getVideoTracks()[0]
       if(mockCamera){
         let zoom=1
-        track.getCapabilities=()=>({zoom:{min:1,max:2},focusMode:['single-shot','continuous'],pointsOfInterest:true})
+        track.getCapabilities=()=>({zoom:{min:1,max:2},torch:true,focusMode:['single-shot','continuous'],pointsOfInterest:true})
         track.getSettings=()=>({zoom})
         track.applyConstraints=async arg=>{const s=arg.advanced[0];requests.push(s);if(s.zoom)zoom=s.zoom}
       }
@@ -43,7 +43,11 @@ const {chromium}=require('playwright'),fs=require('node:fs'),assert=require('nod
     }
   })
   await click('#homeScan');await p.waitForSelector('#snapCode:enabled')
-  await shot('camera37')
+  await shot('camera39')
+  await click('#cameraLight')
+  assert.equal(await p.getAttribute('#cameraLight','aria-pressed'),'true')
+  assert(await p.evaluate(()=>requests.some(s=>s.torch)))
+  await click('#cameraLight')
   await click('#zoomIn')
   assert.equal(await p.inputValue('#cameraZoom'),'1.5')
   await click('#cameraView')
@@ -129,6 +133,52 @@ const {chromium}=require('playwright'),fs=require('node:fs'),assert=require('nod
   assert.equal(await p.inputValue('#labelUnit'),'g')
   assert.equal(await p.locator('#codeChoices button').count(),0)
   await click('#cancelLabel')
+  assert(await p.evaluate(()=>{
+    const confirm=softBarcode.agreement()
+    return !confirm('4607093920107',720)&&!confirm('4607093920107',720)&&
+      !confirm('4607001850038',840)&&confirm('4607093920107',600)==='4607093920107'
+  }))
+  if(process.env.SOFT_CODE){
+    await p.evaluate(async url=>{
+      window.samplePhoto=new Image();samplePhoto.src=url;await samplePhoto.decode()
+      navigator.mediaDevices.getUserMedia=async()=>{
+        const c=document.createElement('canvas'),ctx=c.getContext('2d')
+        c.width=2160;c.height=3840
+        const stream=window.bottle=c.captureStream(5)
+        const draw=()=>ctx.drawImage(samplePhoto,92,83,1096,1013,0,920,2160,2000)
+        draw()
+        const timer=setInterval(()=>stream.active?draw():clearInterval(timer),200)
+        return stream
+      }
+    },'data:image/jpeg;base64,'+fs.readFileSync(process.env.SOFT_CODE).toString('base64'))
+    await p.setViewportSize({width:390,height:920})
+    await click('#homeScan');await p.waitForSelector('#snapCode:enabled')
+    await p.evaluate(()=>{
+      const read=softBarcode.readGuide
+      softBarcode.readGuide=async(...args)=>{
+        window.startedReading=true
+        softBarcode.readGuide=read
+        return read(...args)
+      }
+    })
+    await p.waitForFunction(()=>window.startedReading)
+    await click('#stopCamera')
+    assert(await p.evaluate(()=>!bottle.active))
+    assert.equal(await p.inputValue('#barcodeInput'),'')
+    await click('#cancelLabel')
+    for(const mode of ['live','snap']){
+      await click('#homeScan');await p.waitForSelector('#snapCode:enabled')
+      if(mode==='snap')await click('#snapCode')
+      await p.waitForFunction(()=>document.querySelector('#barcodeInput').value,null,{timeout:20000}).catch(async e=>{
+        console.log('scan failed',mode,await msg(),await p.innerText('#focusNote'));throw e
+      })
+      assert.equal(await p.inputValue('#barcodeInput'),'4607093920107')
+      assert.equal(await p.inputValue('[name=title]'),'')
+      assert(await p.evaluate(()=>!bottle.active))
+      console.log('Soft bottle OK',mode)
+      await click('#cancelLabel')
+    }
+  }
   await click('#homeScan');await p.waitForSelector('#snapCode:enabled')
   await click('#stopCamera')
   await p.fill('#labelForm [name=title]','Вода питьевая')

@@ -162,6 +162,8 @@ function stopCamera(){
   camera?.getTracks().forEach(t=>t.stop());
   camera=null;
   el('cameraPreview').srcObject=null;
+  el('cameraLight').hidden=true;
+  el('cameraLight').setAttribute('aria-pressed','false');
   el('cameraBox').hidden=el('nativeCode').hidden=true;
 }
 function pause(){
@@ -460,6 +462,19 @@ function syncZoom(){
 function capabilities(track){
   try{return track?.getCapabilities?.()||{};}catch{return {};}
 }
+const light=el('cameraLight');
+light.onclick=async()=>{
+  if(!camera)return;
+  const ticket=sequence,track=camera.getVideoTracks()[0];
+  const torch=light.getAttribute('aria-pressed')!=='true';
+  light.disabled=true;
+  try{
+    await track.applyConstraints({advanced:[{torch}]});
+    if(ticket===sequence)light.setAttribute('aria-pressed',String(track.getSettings?.().torch??torch));
+  }catch{
+    if(ticket===sequence){light.hidden=true;note.textContent='Подсветка недоступна на этой камере.';}
+  }finally{light.disabled=false;}
+};
 function adjustZoom(value){
   if(!camera)return;
   zoom.value=String(value);syncZoom();
@@ -539,7 +554,7 @@ function distance(){
   return Math.hypot(a.x-b.x,a.y-b.y);
 }
 view.onpointerdown=e=>{
-  if(!camera)return;
+  if(!camera||e.target===light)return;
   view.setPointerCapture(e.pointerId);
   contacts.set(e.pointerId,{x:e.clientX,y:e.clientY});
   if(contacts.size===2)pinch={initial:Math.max(1,distance()),zoom:zoomFactor};
@@ -565,7 +580,63 @@ function centerDetail(image){
   canvas.getContext('2d').drawImage(image,Math.floor((image.width-w)/2),Math.floor((image.height-h)/2),w,h,0,0,w,h);
   return canvas;
 }
-async function readCodePhoto(source,backup=[]){
+async function digitWorker(active){
+  await library('tesseract.min.js');
+  if(!active())return;
+  const job=await Tesseract.createWorker(['eng'],1,{
+    workerPath:root+'worker.min.js',corePath:root.slice(0,-1),langPath:root.slice(0,-1),
+    gzip:false,workerBlobURL:false,cacheMethod:'none'
+  });
+  if(!active()){job.terminate();return;}
+  return worker=job;
+}
+function offerDigits(code){
+  // OCR is a suggestion. The user must check it before any product lookup.
+  if(!lookupReady())return;
+  if(!form.dataset.editId){form.reset();reset();open();}
+  codeBox.value=code;check();
+  message.textContent='Прочитаны цифры '+code+'. Сверьте с упаковкой и нажмите «Найти».';
+  codeBox.scrollIntoView({block:'center'});
+}
+const scanWidths=[720,840,600,1024,680];
+function liveDigitReader(ticket){
+  const active=()=>ticket===sequence&&!!camera;
+  let job,busy=false,next=performance.now()+1200,attempt=0,lastBand=0;
+  let agree=softBarcode.agreement();
+  return async()=>{
+    if(!active()||busy||performance.now()<next||contacts.size||zoomTask)return;
+    busy=true;
+    try{
+      const width=scanWidths[attempt%scanWidths.length];
+      const area=visibleArea();
+      const available=Math.max(area.width,area.height);
+      const image=capture(available<840?Math.round(available*width/1024):width);
+      if(!softBarcode.stripeBand(image))return;
+      if(performance.now()-lastBand>5000)agree=softBarcode.agreement();
+      lastBand=performance.now();
+      if(!job)job=await digitWorker(active);
+      if(!active()||!job)return;
+      attempt++;
+      const code=await softBarcode.readGuide(image,job,valid,active);
+      if(!active())return;
+      if(agree(code,image.width)){
+        pause();
+        offerDigits(code);
+      }else if(code){
+        note.textContent='Проверяю цифры. Задержите штрихкод в рамке.';
+      }else if(attempt%3===0){
+        note.textContent='Чуть отдалите телефон, коснитесь кода для фокуса и уберите блик.';
+      }
+    }catch{
+      // The manual shutter and the regular barcode decoder remain available.
+      next=Infinity;
+    }finally{
+      busy=false;
+      if(next!==Infinity)next=performance.now()+650;
+    }
+  };
+}
+async function readCodePhoto(source,backup=[],guide=[]){
   pause();const ticket=sequence;
   let job,timer;
   const active=()=>ticket===sequence;
@@ -594,15 +665,19 @@ async function readCodePhoto(source,backup=[]){
       if(code)return lookup(code);
     }
     message.textContent='Читаю цифры под штрихкодом…';
-    await library('tesseract.min.js');
-    if(!active())return;
     async function recognize(){
-      job=await Tesseract.createWorker(['eng'],1,{
-        workerPath:root+'worker.min.js',corePath:root.slice(0,-1),langPath:root.slice(0,-1),
-        gzip:false,workerBlobURL:false,cacheMethod:'none'
-      });
-      if(!active()){job.terminate();return;}
-      worker=job;
+      job=await digitWorker(active);
+      if(!active()||!job)return;
+      const viewfinder=source instanceof HTMLCanvasElement?source:backup[0];
+      if(viewfinder&&softBarcode.stripeBand(canvasFor(viewfinder,720))){
+        const agree=softBarcode.agreement();
+        for(const width of scanWidths){
+          if(!active())return;
+          const frame=guide.find(c=>c.width===width)||canvasFor(viewfinder,width);
+          const code=await softBarcode.readGuide(frame,job,valid,active);
+          if(agree(code,frame.width))return code;
+        }
+      }
       for(const frame of frames){
         if(!active())return;
         const digits=await window.recognizeBarcodeDigits(frame,job,valid,active);
@@ -612,12 +687,7 @@ async function readCodePhoto(source,backup=[]){
     code=await Promise.race([recognize(),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('timeout')),45000);})]);
     if(!active())return;
     if(!code)throw Error('digits');
-    // Keep an OCR result editable until the user checks it against the package.
-    if(!lookupReady())return;
-    if(!form.dataset.editId){form.reset();reset();open();}
-    codeBox.value=code;check();
-    message.textContent='Прочитаны цифры '+code+'. Сверьте с упаковкой и нажмите «Найти».';
-    codeBox.scrollIntoView({block:'center'});
+    offerDigits(code);
   }catch(e){
     if(active()){
       if(e.message==='timeout')pause();
@@ -646,10 +716,14 @@ snap.onclick=async()=>{
   if(!camera||video.readyState<2||snap.disabled)return;
   snap.disabled=true;
   clearTimeout(frameTimer);
+  worker?.terminate();worker=null;
   const ticket=++sequence,track=camera.getVideoTracks()[0];
   note.textContent='Делаю снимок. Держите телефон неподвижно…';
   // Save both views before takePhoto(), which can suspend the video track.
   const crop=capture(2400),full=canvasFor(video,2200);
+  // Scale directly from the video texture, avoiding another interpolation
+  // of soft edges when downsampling the saved full-size canvas.
+  const guide=[capture(scanWidths[1])];
   const frames=[crop];
   if(full.width!==crop.width||full.height!==crop.height)frames.push(full);
   let photo,timer;
@@ -657,7 +731,7 @@ snap.onclick=async()=>{
     photo=await Promise.race([stillPhoto(track),new Promise(resolve=>{timer=setTimeout(resolve,3000);})]);
   }catch{}finally{clearTimeout(timer);}
   if(ticket!==sequence)return;
-  readCodePhoto(photo?.size?photo:frames.shift(),frames);
+  readCodePhoto(photo?.size?photo:frames.shift(),frames,guide);
 };
 el('cameraGallery').onclick=()=>el('barcodeFile').click();
 async function live(){
@@ -678,6 +752,7 @@ async function live(){
     if(ticket!==sequence)return;
     const track=stream.getVideoTracks()[0],caps=capabilities(track);
     hardwareLimit=caps.zoom?.max||1;
+    light.hidden=!(caps.torch===true||caps.torch?.includes?.(true));
     if(caps.focusMode?.includes('continuous')){
       track.applyConstraints({advanced:[{focusMode:'continuous'}]}).catch(()=>{});
     }
@@ -693,8 +768,9 @@ async function live(){
     note.textContent=(caps.focusMode?.length||caps.pointsOfInterest||navigator.mediaDevices.getSupportedConstraints?.().pointsOfInterest)
       ?'Коснитесь кода для фокуса. Масштаб можно менять двумя пальцами.'
       :'Для увеличения разведите два пальца или нажмите «+».';
-    message.textContent='Поместите полосы и цифры в рамку. Если код не читается, нажмите круглую кнопку.';
+    message.textContent='Держите полосы и цифры в рамке несколько секунд.';
     el('cameraBox').scrollIntoView({block:'center'});
+    const tryDigits=liveDigitReader(ticket);
     let pass=0;
     async function frame(){
       if(ticket!==sequence||!camera)return;
@@ -703,7 +779,8 @@ async function live(){
           // Alternate a fast overview with a more detailed pass for narrow bars.
           const code=await decode(pixels(capture(++pass%3?1280:2200)));
           if(ticket!==sequence)return;
-          if(code){stopCamera();lookup(code);return;}
+          if(code){pause();lookup(code);return;}
+          if(pass%2===0)void tryDigits();
         }
         frameTimer=setTimeout(frame,360);
       }catch(e){

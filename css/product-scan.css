@@ -114,6 +114,10 @@ body #quickScan #labelForm .input{min-width:0!important;height:44px!important;fo
 body #quickScan #labelForm .actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 body #quickScan #labelForm .actions button:first-child{flex:1}
 }
+@layer winter {
+ body #labelForm #cameraBox #cameraLight:not([hidden]){position:absolute;z-index:2;right:7px;top:6px;min-height:40px!important;padding:4px 10px!important;border-radius:20px!important;background:#07141ec4!important;color:#fff!important;font:14px var(--ui)!important}
+ body #labelForm #cameraBox #cameraLight[aria-pressed=true]:not([hidden]){background:#ffdb91!important;color:#332610!important}
+}
 #videoSize{position:absolute;z-index:1;top:7px;left:8px;pointer-events:none;background:#07141e99;color:#fff;border-radius:6px;padding:3px 6px;font:12px var(--ui)}
 #labelForm #codeSources{grid-template-columns:1fr 1.25fr 1fr;gap:5px}
 body :is(#myLibrary,#quickScan) #labelForm #codeSources .btn{padding-inline:3px!important;overflow-wrap:normal!important}

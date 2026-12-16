@@ -25,8 +25,8 @@
 <script src="./js/nutrition-additions.js?v=20261212-kbju1" defer></script>
 <script src="./js/nutrition-measures.js?v=20261213-30" defer></script>
 <script src="./js/app.js?v=20261216-scan37" fetchpriority="high" defer></script>
-<script src="./js/barcode-digits.js?v=36" defer></script>
-<script src="./js/product-scan.js?v=38" defer></script>
+<script src="./js/barcode-digits.js?v=39" defer></script>
+<script src="./js/product-scan.js?v=39" defer></script>
 <script>
   // Both themes share the same watercolor files.
   const startsDark=(()=>{
@@ -59,7 +59,7 @@
 <link rel="stylesheet" href="./css/style.css?v=20261212-drag" />
 <link rel="stylesheet" href="./css/watercolor.css?v=1">
 <link rel="stylesheet" href="./css/winter.css?v=20261216-library35">
-<link rel="stylesheet" href="./css/product-scan.css?v=38">
+<link rel="stylesheet" href="./css/product-scan.css?v=39">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
@@ -184,6 +184,7 @@
     <div id="cameraBox" hidden>
       <div id="cameraView">
         <video muted playsinline id="cameraPreview" aria-label="Камера для чтения штрихкода"></video>
+        <button type="button" id="cameraLight" hidden aria-pressed="false" aria-label="Фонарик">Фонарик</button>
         <span id="videoSize" aria-hidden="true"></span>
         <div id="scanFrame" aria-hidden="true"></div>
         <span id="focusRing" hidden></span>

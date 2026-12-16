@@ -1,4 +1,4 @@
-// Digit recovery for photographed barcodes. Loaded with the scanner, OCR runs only on demand.
+// Digit recovery for photographed barcodes. Loaded with the scanner, OCR runs locally after a scan or when bars stay unreadable.
 (() => {
 'use strict';
 function findBars(canvas){
@@ -74,6 +74,51 @@ function digitStrip(image,bars,curve=0,threshold=0){
   ctx.putImageData(frame,0,0);
   return c;
 }
+// A soft lens or curved bottle can merge adjacent bars. Look for repeated
+// horizontal intensity changes that persist vertically before running OCR.
+function stripeBand(canvas){
+  const w=canvas.width,h=canvas.height;
+  if(w<128||h<64)return false;
+  const data=canvas.getContext('2d').getImageData(0,0,w,h).data;
+  const step=Math.max(2,Math.round(w/280)),dy=step*w*4*3;
+  for(let y=Math.max(3*step,Math.floor(h*.2));y<Math.min(h-3*step,h*.8);y+=step*3){
+    let changes=0,sign=0,last=0;
+    for(let x=step;x<w;x++){
+      const i=(y*w+x)*4+1;
+      const diff=data[i]-data[i-step*4];
+      if(Math.abs(diff)<10||Math.abs(data[i+dy]-data[i-dy])>Math.abs(diff)+7)continue;
+      if(x-last>w*.045){changes=0;sign=0;}
+      last=x;
+      if(Math.sign(diff)!==sign){changes++;sign=Math.sign(diff);}
+      if(changes>=20)return true;
+    }
+  }
+  return false;
+}
+// Use the guide area at independent resolutions. The digits are read as
+// printed, never completed from the checksum or a catalog match.
+async function readGuide(canvas,job,valid,current){
+  if(!current())return;
+  const w=canvas.width,h=canvas.height;
+  const area=document.createElement('canvas');
+  area.width=Math.round(w*.88);area.height=Math.round(h*.62);
+  area.getContext('2d').drawImage(canvas,-Math.round(w*.06),-Math.round(h*.19));
+  await job.setParameters({tessedit_pageseg_mode:'6',tessedit_char_whitelist:'0123456789'});
+  if(!current())return;
+  const {data}=await job.recognize(area);
+  const codes=new Set(data.text.split('\n').map(s=>s.replace(/\s/g,'')).filter(s=>s.length===13&&valid(s)));
+  if(codes.size===1)return [...codes][0];
+}
+function agreement(){
+  const votes=new Map();
+  return (code,width)=>{
+    if(!code)return;
+    if(!votes.has(code))votes.set(code,new Set());
+    votes.get(code).add(width);
+    if(votes.get(code).size>=2)return code;
+  };
+}
+window.softBarcode={stripeBand,readGuide,agreement};
 async function recognizeDigits(image,job,valid,current){
   const bars=findBars(image);
   await job.setParameters({tessedit_pageseg_mode:'7',tessedit_char_whitelist:'0123456789'});
@@ -100,7 +145,14 @@ async function recognizeDigits(image,job,valid,current){
   if(!current())return;
   // Also handle cropped photos with only the printed digits visible.
   await job.setParameters({tessedit_pageseg_mode:'6'});
-  return read(image);
+  const fallback=await read(image);
+  // Whole-frame OCR can drop the leading digit of an EAN-13, producing a
+  // plausible UPC. Require independent confirmation for ambiguous lengths.
+  if(!fallback||fallback.length===13)return fallback;
+  const smaller=document.createElement('canvas');
+  smaller.width=Math.round(image.width*.75);smaller.height=Math.round(image.height*.75);
+  smaller.getContext('2d').drawImage(image,0,0,smaller.width,smaller.height);
+  if(await read(smaller)===fallback)return fallback;
 }
 window.recognizeBarcodeDigits=recognizeDigits;
 })();
