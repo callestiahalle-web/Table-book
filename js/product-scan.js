@@ -184,7 +184,7 @@ function check(required=true){
   el('labelVerified').checked=false;
 }
 function reset(){
-  pause();closePhoto();check(false);
+  pause();closePhoto();check(false);markMissing(false);
   el('waterValues').hidden=true;
   matched=origin=message.textContent='';
   choices.replaceChildren();codeBox.readOnly=false;
@@ -241,7 +241,43 @@ function updateAmount(){
   el('packActions').hidden=!(sizeField.valueAsNumber>0);
   el('amountSummary').textContent=summary(Object.fromEntries(keys.map(k=>[k,field(k).value])),amount.valueAsNumber,unit.value);
 }
-form.addEventListener('input',updateAmount);
+const missingLink=el('fillMissing');
+const productFields=['title','packageSize','weight',...keys].map(field);
+const fieldNames={title:'название',weight:'порцию',kcal:'калорийность',protein:'белки',fat:'жиры',carbs:'углеводы'};
+let showMissing=false;
+function markMissing(enabled=true){
+  showMissing=enabled;
+  const required=[];
+  for(const input of productFields){
+    const missing=enabled&&!input.value.trim();
+    input.classList.toggle('scan-missing',missing);
+    if(input.required){
+      if(missing){
+        input.setAttribute('aria-invalid','true');
+        input.placeholder='Заполните';
+        required.push(input);
+      }else{
+        input.removeAttribute('aria-invalid');
+        input.removeAttribute('placeholder');
+      }
+    }
+  }
+  missingLink.hidden=!required.length;
+  if(required.length){
+    const text=required.length>2?'К незаполненным полям':'Указать '+required.map(input=>fieldNames[input.name]).join(' и ');
+    if(missingLink.textContent!==text)missingLink.textContent=text;
+  }
+}
+missingLink.onclick=()=>{
+  const first=form.querySelector('input.scan-missing:required');
+  if(!first)return;
+  first.focus({preventScroll:true});
+  first.scrollIntoView({block:'center'});
+};
+form.addEventListener('input',event=>{
+  updateAmount();
+  if(showMissing&&productFields.includes(event.target))markMissing();
+});
 function measure(){
   el('amountLabel').textContent=unit.value==='ml'?'Сколько выпила, мл':'Сколько съела, г';
   updateAmount();
@@ -283,7 +319,7 @@ function setWater(){
   unit.value='ml';measure();
   for(const key of keys)field(key).value=0;
   updateAmount();
-  origin='plain-water';check();
+  origin='plain-water';check();markMissing();
   message.textContent='Для обычной воды выбраны мл и нулевые КБЖУ. Убедитесь, что в воде нет добавок, и укажите объём порции.';
   choices.replaceChildren();
 }
@@ -325,13 +361,13 @@ async function lookup(raw){
     action('Другая упаковка',()=>{openLabelForm(mine[0]);el('newVersion').checked=true;check();});
     return;
   }
-  message.textContent='Ищу в мировой базе…';
+  message.textContent='Ищу продукт…';
   try{
     const index=await manifest();
     const r=await part(index,'products',code)||await part(index,'review',code);
     if(ticket!==sequence||code!==codeValue())return;
     if(!editing&&(hasValues()||sizeField.value||amount.value!=='100')){message.textContent='Вы уже начали заполнять карточку. Поля оставлены без изменений.';return;}
-    if(!r){message.textContent='Код не найден. Укажите название и снимите этикетку.';return;}
+    if(!r){message.textContent='Код не найден. Заполните карточку или снимите этикетку.';markMissing();return;}
     const [,title,brand,qty,basis,kcal,p,f,c,kj,,,reason,packUnit]=r;
     const values=[kcal,p,f,c];
     const warning=index.flags[code];
@@ -361,10 +397,14 @@ async function lookup(raw){
       });
       origin='off';updateAmount();
     }
-    message.textContent='Open Food Facts · '+(name||'товар без названия')+'. '+
-      (warning?warning+'. ':'')+(unitConflict?'Единица упаковки отличается от единицы КБЖУ. ':'')+
-      (!usable||!compatible?'Проверьте КБЖУ по фотографии упаковки. Числа не подставлены.':
-        (reason?'Данные неполные. Дополните их по фото. ':'Сверьте значения с этикеткой. ')+(kj?'Ккал пересчитаны из кДж.':''));
+    // The title is already in its editable field. Keep only actionable warnings here.
+    message.textContent=[
+      warning?warning+'.':'',
+      unitConflict?'Единица упаковки отличается от единицы КБЖУ.':'',
+      (!usable||!compatible)&&values.some(v=>v!=null)?'Сверьте КБЖУ с этикеткой. Числа не подставлены.':'',
+      usable&&compatible&&kj?'Ккал пересчитаны из кДж.':''
+    ].filter(Boolean).join(' ');
+    markMissing();
   }catch(e){
     if(ticket===sequence)message.textContent='Не удалось проверить код. Проверьте сеть или заполните данные по фото.';
   }
@@ -775,7 +815,7 @@ function apply(){
   unit.value=target;measure();
   selected.forEach(input=>field(input.dataset.key).value=input.value);
   if(form.dataset.editId)el('newVersion').checked=true;
-  updateAmount();origin='label';check();closePhoto();
+  updateAmount();origin='label';check();closePhoto();markMissing();
   el('ocrMessage').textContent='Выбранные значения перенесены. Проверьте карточку и сохраните её.';
 }
 function fileInput(id,handler){
@@ -801,7 +841,7 @@ codeBox.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();lookup(codeValue())
 codeBox.oninput=()=>{
   if(!el('cancelDigits').hidden||camera)pause();
   if(matched&&codeValue()!==matched){
-    pause();choices.replaceChildren();message.textContent='';
+    pause();choices.replaceChildren();message.textContent='';markMissing(false);
     sizeField.value='';amount.value=100;updateAmount();
     if((origin==='off'||origin==='plain-water')&&!form.dataset.editId){
       for(const k of [...keys,'title'])field(k).value='';
