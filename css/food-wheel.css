@@ -51,8 +51,15 @@
   #foodWheel #wheelClose{width:44px;font:400 25px/1 var(--ui)!important}
   #foodWheel .wheel-body{padding:22px;display:grid;grid-template-columns:minmax(0,.95fr) minmax(0,1.05fr);gap:26px;align-items:center}
   #foodWheel .wheel-tools,#foodWheel .wheel-play,#wheelPantry,#wheelResult{display:grid;gap:13px;grid-template-columns:minmax(0,1fr)}
+  #foodWheel.wheel-empty{width:min(96vw,480px)}
+  #foodWheel.wheel-empty .wheel-body{grid-template-columns:minmax(0,1fr)}
+  #foodWheel #wheelQuestion{font:500 clamp(20px,3vw,26px)/1.3 var(--tb-serif);text-align:center}
+  #wheelPaths{display:grid;grid-template-columns:.86fr 1.14fr;gap:5px;padding:4px;background:var(--tb-wash);border-radius:16px}
+  #wheelPaths svg,#wheelOptions svg{width:20px;height:20px;flex:none;stroke:currentColor;fill:none;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+  #foodWheel #wheelPaths button{display:flex;align-items:center;justify-content:center;gap:7px;background:transparent!important;border-color:transparent!important;padding-inline:3px!important}
+  #foodWheel #wheelPaths button[aria-pressed=true]{background:var(--pine)!important;color:var(--on-pine)!important}
   #wheelPantry{gap:9px}
-  #wheelPantry label{font:500 21px/1.3 var(--tb-serif)}
+  #wheelPantry label{font:500 17px/1.3 var(--tb-serif)}
   #foodWheel .wheel-entry{display:grid;grid-template-columns:minmax(0,1fr) 44px 44px;gap:6px}
   #foodWheel .wheel-entry #wheelCamera{display:grid;place-items:center;padding:0!important;color:var(--pine)!important;background:var(--tb-field)!important;border-color:var(--tb-rule)!important}
   #wheelCamera svg{width:24px;height:24px;stroke:currentColor;fill:none;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
@@ -62,14 +69,21 @@
   #foodWheel #wheelInput{font-size:16px!important;width:100%}
   #foodWheel .wheel-entry button{font:500 22px/1 var(--ui)!important}
   #wheelTags{display:flex;gap:6px;flex-wrap:wrap;max-height:250px;overflow:auto;padding:2px}
+  #wheelSuggestions{display:flex;gap:5px;flex-wrap:wrap}
+  #foodWheel #wheelSuggestions button{font-size:14px!important;padding:6px 10px!important;overflow-wrap:anywhere;min-height:40px!important;color:var(--pine)!important;border-radius:20px!important}
   #foodWheel #wheelTags button{border-radius:24px!important;padding:6px 11px!important;min-height:36px!important;background:var(--sage)!important;color:var(--pine)!important;overflow-wrap:anywhere}
   #foodWheel #wheelTags button:last-child,#foodWheel #wheelHelp{background:none!important;color:var(--tb-gold)!important;border:0!important;text-decoration:underline;text-underline-offset:3px}
-  #wheelModes,.wheel-filters,.wheel-actions{display:grid;grid-template-columns:1fr 1fr;gap:7px}
-  #wheelModes{gap:5px}
-  #foodWheel #wheelModes button{padding-inline:4px!important;display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:4px}
-  #wheelModes span{font-size:.92em;font-variant-numeric:tabular-nums}
-  #wheelModes span:not(:empty)::before{content:"· "}
-  #wheelList summary{cursor:pointer;min-height:44px;line-height:1.35;padding:10px 6px;color:var(--pine);font-weight:600}
+  .wheel-filters,.wheel-actions{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+  #wheelModes{display:grid;grid-template-columns:1.04fr .83fr 1.13fr;gap:5px}
+  #foodWheel #wheelModes button{padding-inline:2px!important;display:grid;justify-items:center;gap:3px;font-size:14px!important}
+  #wheelModes span{font-weight:600;font-variant-numeric:tabular-nums}
+  #foodWheel :is(#wheelList,#wheelOptions) summary{cursor:pointer;min-height:44px;padding:8px 4px;color:var(--pine);font:500 15px/1.35 var(--ui);display:flex;align-items:center;gap:9px;list-style:none}
+  #foodWheel summary::-webkit-details-marker{display:none}
+  #foodWheel summary::after{content:'';margin-left:auto;margin-right:6px;flex:none;width:7px;height:7px;border:solid currentColor;border-width:0 1.6px 1.6px 0;transform:rotate(45deg) translateY(-2px)}
+  #foodWheel details[open] summary::after{transform:rotate(225deg)}
+  #wheelList summary::before{content:'';width:16px;height:12px;flex:none;margin-inline:2px;background:linear-gradient(currentColor 0 0) center/100% 1.5px no-repeat;border-block:1.5px solid currentColor}
+  #wheelList{border-top:1px solid var(--tb-rule)}
+  #wheelOptions .wheel-filters{margin-block:4px 8px}
   #wheelRows{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;max-height:min(42dvh,340px);overflow:auto;padding:3px}
   #foodWheel #wheelRows button{display:grid;gap:4px;text-align:left!important;overflow-wrap:anywhere;white-space:normal!important;content-visibility:auto;contain-intrinsic-size:auto 103px}
   #wheelRows small{font:400 14px/1.35 var(--ui);color:var(--muted)}
@@ -80,15 +94,15 @@
   }
   #foodWheel #wheelBasics{display:flex;align-items:center;text-align:left;gap:9px;color:var(--muted);font-size:14px}
   #foodWheel #wheelBasics input{flex:none!important;appearance:auto!important;width:19px!important;min-height:0!important;height:19px!important;accent-color:var(--pine)}
-  #foodWheel #wheelInfo{font-size:15px;line-height:1.42;padding:12px 14px;border:1px solid var(--tb-rule);border-radius:14px;background:var(--tb-wash)}
+  #foodWheel #wheelInfo{font-size:14px;line-height:1.4;color:var(--muted);text-align:center}
   #foodWheel .wheel-play{text-align:center}
   #wheelStage{position:relative;width:min(100%,400px,51dvh);margin:7px auto;aspect-ratio:1;isolation:isolate;container-type:inline-size}
   #wheelDisk{position:absolute;inset:0;overflow:hidden;border-radius:50%;box-shadow:0 5px 16px #70451e20;border:2px solid var(--rim);background:var(--tb-wash)}
   #wheelDisk svg{display:block;width:100%;height:100%;overflow:visible}
   #wheelDisk text{fill:var(--print);font-family:var(--tb-serif);font-weight:600;letter-spacing:0}
-  #wheelStage .wheel-hub{position:absolute;inset:43%;display:grid;place-items:center;
-    border-radius:50%;background:var(--hub);color:#ffe0a2;border:2px solid #d6ad73;
-    box-shadow:0 2px 6px #40271830;font:normal 8cqw/1 serif}
+  #wheelStage .wheel-hub{position:absolute;inset:42%;border-radius:50%;
+    background:var(--tb-paper) url('../assets/winter/brand-book.webp') 46% 52% / 78% auto no-repeat;
+    color:transparent;border:2px solid #d6ad73;box-shadow:0 2px 6px #40271830}
   #wheelStage .wheel-pin{position:absolute;inset:-3.5% 46.5% 92%;background:linear-gradient(90deg,#fbd994 49%,#b77e39 50%);clip-path:polygon(0 20%,50% 0,100% 20%,50% 100%);transform-origin:50% 465%;transform:rotate(var(--pointer,0deg))}
   #wheelStage[data-size="1"] .wheel-hub{display:none}
   #wheelStage[data-size="0"] .wheel-pin{display:none}
@@ -106,10 +120,14 @@
     #foodWheel .wheel-head{padding:6px 12px}
     #foodWheel .wheel-body{grid-template-columns:100%;padding:12px 14px 16px;gap:14px}
     #foodWheel .wheel-tools,#foodWheel .wheel-play{gap:9px}
-    #foodWheel #wheelInfo{padding:8px 10px;font-size:14px}
+    #foodWheel #wheelInfo{padding:0 4px}
     #wheelStage{width:min(100%,352px,45dvh)}
     #foodWheel .wheel-filters select{padding-inline:7px!important}
     #foodWheel .wheel-filters select,#foodWheel #wheelModes button,#foodWheel .wheel-actions button{font-size:14px!important}
+  }
+  @media(max-width:365px){
+    #foodWheel #wheelModes button{font-size:13px!important}
+    #foodWheel #wheelPaths button{gap:4px;font-size:14px!important}
   }
   @media(max-height:530px) and (min-width:550px){
     #foodWheel .wheel-body{grid-template-columns:1fr 1fr;gap:15px}

@@ -7,6 +7,9 @@ const category=byId('wheelCategory'),basics=byId('wheelBasics').querySelector('i
 const stage=byId('wheelStage'),disk=byId('wheelDisk'),spin=byId('wheelSpin');
 const info=byId('wheelInfo'),result=byId('wheelResult'),help=byId('wheelHelp');
 const list=byId('wheelList'),listRows=byId('wheelRows');
+const optionsPanel=byId('wheelOptions'),pantry=byId('wheelPantry'),hints=byId('wheelSuggestions');
+const surprise=byId('wheelRandom'),withFood=byId('wheelWithFood');
+let suggestions=[],productMode='matched';
 const modes=[...dialog.querySelectorAll('[data-mode]')];
 const staple=new Set(['вода','соль','черный перец','растительное масло']);
 const products=new Map(),history=new Set();
@@ -179,7 +182,7 @@ function matches(){
   return groups;
 }
 function collect(){
-  const suggestions=new Set(productTagSystem?.availableTags||[]);
+  const names=new Set(productTagSystem?.availableTags||[]);
   const categories=new Set();
   rows=[];
   // Use the same collections as their respective screens. An imported personal
@@ -194,13 +197,42 @@ function collect(){
     if(!items.length)continue;
     rows.push({id:recipe.source+':'+recipe.id,recipe,items});
     if(recipe.category)categories.add(recipe.category);
-    items.forEach(item=>item.keys.forEach(key=>suggestions.add(key)));
+    items.forEach(item=>item.keys.forEach(key=>names.add(key)));
   }
   const prev=category.value;
   category.replaceChildren(new Option('Все категории',''));
   [...categories].sort((a,b)=>a.localeCompare(b,'ru')).forEach(v=>category.add(new Option(v,v)));
   if(categories.has(prev))category.value=prev;
-  byId('wheelSuggestions').replaceChildren(...[...suggestions].sort((a,b)=>a.localeCompare(b,'ru')).map(v=>new Option(v,v)));
+  suggestions=[...names].map(label=>({label,search:clean(label),key:keyOf(label)}))
+    .sort((a,b)=>a.label.length-b.label.length||a.label.localeCompare(b.label,'ru'));
+}
+function hideHints(){
+  hints.hidden=true;
+  hints.replaceChildren();
+}
+function showHints(){
+  hideHints();
+  const start=Math.max(input.value.lastIndexOf(','),input.value.lastIndexOf(';'))+1;
+  const prefix=input.value.slice(0,start);
+  const query=clean(input.value.slice(start));
+  if(query.length<2)return;
+  const seen=new Set(products.keys());
+  for(const item of suggestions){
+    if(seen.has(item.key)||!(item.search.startsWith(query)||item.search.includes(' '+query)))continue;
+    seen.add(item.key);
+    const b=document.createElement('button');
+    b.type='button';
+    b.textContent=item.label;
+    b.onpointerdown=e=>e.preventDefault();
+    b.onclick=()=>{
+      input.value=prefix+item.label;
+      commit();
+      input.focus({preventScroll:true});
+    };
+    hints.append(b);
+    if(hints.childElementCount===3)break;
+  }
+  hints.hidden=!hints.childElementCount;
 }
 function drawTags(){
   tags.replaceChildren();
@@ -219,8 +251,7 @@ function drawTags(){
   }
 }
 function changedProducts(){
-  if(!products.size)mode='any';
-  else if(mode==='any')mode='matched';
+  if(!products.size||mode==='any')mode=productMode='matched';
   drawTags();refresh();
 }
 function add(text){
@@ -230,22 +261,35 @@ function add(text){
   }
 }
 function commit(){
+  hideHints();
   if(!input.value.trim())return false;
   add(input.value);input.value='';changedProducts();
   return true;
 }
-byId('wheelPantry').onsubmit=e=>{e.preventDefault();commit();};
+pantry.onsubmit=e=>{e.preventDefault();if(!commit())input.focus();};
 input.oninput=e=>{
-  if(e.inputType==='insertReplacementText'||/[,;]$/.test(input.value))commit();
-  else if(!animation&&pool.length)spin.disabled=!!choice&&pool.length===1&&!input.value.trim();
+  if(e.isComposing)return;
+  if(/[,;]$/.test(input.value))commit();
+  else{
+    showHints();
+    if(!animation&&pool.length)spin.disabled=!!choice&&pool.length===1&&!input.value.trim();
+  }
 };
-input.onchange=()=>{if(dialog.open)commit();};
-function switchMode(next){
+// Keep a typed prefix out of the pantry when a suggestion receives focus.
+pantry.onfocusout=e=>{
+  if(!dialog.open||!e.relatedTarget||pantry.contains(e.relatedTarget)||e.relatedTarget===surprise||e.relatedTarget===spin)return;
   commit();
+};
+function switchMode(next){
+  if(next!=='any'&&mode!=='any')commit();
+  if(next!=='any')productMode=next;
+  hideHints();
+  if(mode==='any'||next==='any')list.open=false;
   mode=next;
   refresh();
-  if(!products.size&&mode!=='any')input.focus();
 }
+surprise.onclick=()=>{if(mode!=='any')switchMode('any');};
+withFood.onclick=()=>{if(mode==='any')switchMode(productMode);};
 for(const btn of modes)btn.onclick=()=>switchMode(btn.dataset.mode);
 category.onchange=source.onchange=basics.onchange=()=>refresh();
 function random(n){
@@ -261,8 +305,11 @@ function sample(list){
     out.push(copy[i]);copy[i]=copy[copy.length-1];copy.pop();
   }
   // The first item is uniform across the entire pool, including long names.
-  const maxLength=dialog.clientWidth<360?33:43;
-  if(out.some(entry=>entry.recipe.title.length>maxLength))out.length=Math.min(2,out.length);
+  if(out.length>2){
+    const minSize=dialog.clientWidth<360?18:15;
+    const width=out.length===3?132:138;
+    if(out.some(entry=>fit(entry.recipe.title,width,84).size<minSize))out.length=2;
+  }
   return out;
 }
 const ns='http://www.w3.org/2000/svg';
@@ -383,9 +430,20 @@ function refresh(preserve=false){
   history.clear();choice=null;result.hidden=help.hidden=true;
   const groups=matches();
   pool=groups[mode];
+  const randomMode=mode==='any';
+  surprise.setAttribute('aria-pressed',String(randomMode));
+  withFood.setAttribute('aria-pressed',String(!randomMode));
+  pantry.hidden=randomMode;
+  byId('wheelModes').hidden=randomMode||!products.size;
+  const filters=[];
+  if(source.value!=='all')filters.push(source.selectedOptions[0].text);
+  if(category.value)filters.push(category.selectedOptions[0].text);
+  optionsPanel.querySelector('summary span').textContent=filters.join(' · ')||'Сборник и категория';
+  dialog.querySelector('.wheel-play').hidden=!pool.length;
+  dialog.classList.toggle('wheel-empty',!pool.length);
   for(const btn of modes){
     btn.setAttribute('aria-pressed',String(btn.dataset.mode===mode));
-    btn.querySelector('span').textContent=products.size||btn.dataset.mode==='any'?groups[btn.dataset.mode].length:'';
+    btn.querySelector('span').textContent=products.size?groups[btn.dataset.mode].length:'';
   }
   listRows.replaceChildren();
   list.hidden=!pool.length;
@@ -399,12 +457,12 @@ function refresh(preserve=false){
   spin.hidden=!pool.length;
   if(pool.length){
     const text={
-      any:products.size?'Без учёта продуктов.':'Введите продукты или крутите сразу.',
-      matched:'Совпал хотя бы один продукт. В начале списка — блюда, для которых нужно докупить меньше всего.',
-      ready:'Количество проверьте по рецепту.',
+      any:'',
+      matched:'Совпал хотя бы один продукт.',
+      ready:'Проверьте количество по рецепту.',
       near:'Не хватает одного или двух продуктов.'
     };
-    info.textContent='В подборке '+pluralDishes(pool.length)+'. '+text[mode];
+    info.textContent=text[mode];
     const retained=selected&&pool.find(entry=>entry.id===selected.id);
     if(retained){
       paint([retained],true);
@@ -415,11 +473,11 @@ function refresh(preserve=false){
     help.textContent='Показать все рецепты';help.hidden=false;
     help.onclick=()=>{category.value='';source.value='all';refresh();};
   }else if(!products.size){
-    info.textContent='Введите продукты через запятую или выберите «Любое».';
+    info.textContent='Введите продукты через запятую или отсканируйте штрихкод.';
   }else{
     const next=groups.matched.length?'matched':'any';
     info.textContent=mode==='ready'?'Нет блюд со всеми ингредиентами в наличии.':mode==='near'?'Нет блюд, для которых нужно докупить один или два продукта.':'Совпадений нет. Уточните названия продуктов или измените фильтры.';
-    help.textContent=next==='matched'?'Все совпадения · '+pluralDishes(groups.matched.length):'Выбрать любое блюдо';
+    help.textContent=next==='matched'?'Все совпадения · '+pluralDishes(groups.matched.length):'Выбрать наугад';
     help.hidden=false;help.onclick=()=>switchMode(next);
   }
 }
@@ -441,7 +499,7 @@ function announce(entry,silent=false){
 }
 spin.onclick=async()=>{
   if(animation)return;
-  commit();
+  if(mode!=='any')commit();
   if(!pool.length)return;
   if(history.size>=pool.length){
     history.clear();
@@ -486,6 +544,8 @@ async function openWheel(){
     mode=products.size?'matched':'any';initialized=true;
   }
   drawTags();
+  hideHints();
+  optionsPanel.open=false;
   list.open=false;list.hidden=true;
   info.textContent='Подбираю блюда…';
   dialog.querySelector('.wheel-tools').inert=true;
@@ -522,6 +582,7 @@ window.tableBookWheel={reset(){
   list.open=false;list.hidden=true;listRows.replaceChildren();
   for(const btn of modes)btn.querySelector('span').textContent='';
   products.clear();history.clear();rows=[];pool=[];choice=null;
+  productMode='matched';mode='any';suggestions=[];hideHints();
   category.value='';source.value='all';input.value='';basics.checked=true;
   for(const id of ['wheelTags','wheelSuggestions','wheelWinner','wheelMeta','wheelLacks','wheelDisk'])byId(id).replaceChildren();
 }};
