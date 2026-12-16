@@ -1,6 +1,6 @@
 {
   "name": "table-book",
-  "version": "1.0.32",
+  "version": "1.0.33",
   "private": true,
   "description": "Table book web and Android application",
   "scripts": {

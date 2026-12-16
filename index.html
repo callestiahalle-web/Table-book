@@ -15,7 +15,7 @@
 <link rel="manifest" href="./site.webmanifest?v=28" />
 <link rel="preload" href="./css/style.css?v=20261212-drag" as="style" />
 <link rel="preload" href="./css/watercolor.css?v=1" as="style">
-<link rel="preload" href="./css/winter.css?v=20261213-nutrition30" as="style">
+<link rel="preload" href="./css/winter.css?v=20261216-library33" as="style">
 <script src="./js/recipe-catalog.js?v=20261212-index" fetchpriority="high" defer></script>
 <script src="./js/product-tags.js?v=20261212-search" defer></script>
 <script src="./js/fodmap-reference.js?v=20260818-profile" defer></script>
@@ -24,7 +24,7 @@
 <script src="./js/chef-food-reference.js?v=20261212-kbju1" defer></script>
 <script src="./js/nutrition-additions.js?v=20261212-kbju1" defer></script>
 <script src="./js/nutrition-measures.js?v=20261213-30" defer></script>
-<script src="./js/app.js?v=20261213-nutrition31" fetchpriority="high" defer></script>
+<script src="./js/app.js?v=20261216-library33" fetchpriority="high" defer></script>
 <script>
   // Both themes share the same watercolor files.
   const startsDark=(()=>{
@@ -56,7 +56,7 @@
 </script>
 <link rel="stylesheet" href="./css/style.css?v=20261212-drag" />
 <link rel="stylesheet" href="./css/watercolor.css?v=1">
-<link rel="stylesheet" href="./css/winter.css?v=20261213-nutrition30">
+<link rel="stylesheet" href="./css/winter.css?v=20261216-library33">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
@@ -152,7 +152,25 @@
 <section id="likedview" class="view"><section class="custom-head"><span class="winter-snow" aria-hidden="true"></span><div><button class="back-btn" id="likedBackBtn" type="button">← Назад</button><h1>Избранное</h1><p>Здесь собраны рецепты, которые вы отметили сердечком.</p></div><div class="country-meta"><span class="pill" id="likedMetaCount">0 блюд</span></div></section><div id="likedRecipesList" class="recipe-grid liked-recipes-grid"></div><div id="likedEmpty" class="empty-box" hidden>Пока нет сохранённых блюд. Нажмите сердечко на карточке или на странице рецепта.</div></section>
 <section id="encyclopediaview" class="view"><section class="custom-head"><span class="winter-snow" aria-hidden="true"></span><div><button class="back-btn" id="encyclopediaBackBtn" type="button">← Назад</button><h1>Энциклопедия</h1><p>Посуда, оборудование, техники приготовления, термины и ориентиры по питанию.</p></div></section><div class="encyclopedia-filters" id="encyclopediaFilters"></div><div class="encyclopedia-grid" id="encyclopediaGrid"></div></section>
 <section id="myview" class="view"><section class="custom-head"><span class="winter-snow" aria-hidden="true"></span><div><button class="back-btn" id="myBackBtn">← Назад</button><h1>Мои рецепты</h1><p>Выберите категорию или добавьте новый рецепт.</p></div><div class="country-meta"><span class="pill" id="myMetaCount">0 рецептов</span><button class="btn primary my-create-btn" id="createMyRecipe" type="button">+ Добавить рецепт</button></div></section>
-<section class="my-library" id="myLibrary"><div class="section-title my-section-title"><div><h2>Категории</h2><p>Блюдо после сохранения появится в выбранной категории.</p></div></div><div class="category-choice my-category-choice" id="myCategoryChoice"></div><div id="myRecipesList" class="my-list my-list-grid"></div><div id="myEmpty" class="empty-box" hidden>Выберите категорию или нажмите «Создать», чтобы добавить первый рецепт.</div></section>
+<section class="my-library" id="myLibrary">
+<div class="library-switch" role="group" aria-label="Личная коллекция">
+  <button type="button" class="btn ghost" id="showRecipes" aria-pressed="true">Мои рецепты</button>
+  <button type="button" class="btn ghost" id="showProducts" aria-pressed="false">Мои продукты</button>
+</div>
+<input class="input" type="search" id="productFilter" placeholder="Найти продукт" aria-label="Найти продукт" hidden>
+<form class="panel label-form" id="labelForm" hidden>
+  <h2>Продукт по этикетке</h2>
+  <label>Название<input class="input" name="title" maxlength="160" required></label>
+  <label>Вес одной порции, г<input class="input" name="weight" type="number" step="any" min="0.01" value="100" required></label>
+  <fieldset><legend>Пищевая ценность на 100 г</legend>
+    <label>Ккал<input class="input" name="kcal" type="number" step="any" min="0" max="1000" required></label>
+    <label>Белки, г<input class="input" name="protein" type="number" step="any" min="0" max="100" required></label>
+    <label>Жиры, г<input class="input" name="fat" type="number" step="any" min="0" max="100" required></label>
+    <label>Углеводы, г<input class="input" name="carbs" type="number" step="any" min="0" max="100" required></label>
+  </fieldset>
+  <div class="actions"><button type="submit" class="btn primary">Сохранить</button><button type="button" id="cancelLabel" class="btn ghost">Отмена</button></div>
+</form>
+<div class="section-title my-section-title"><div><h2>Категории</h2><p>Блюдо после сохранения появится в выбранной категории.</p></div></div><div class="category-choice my-category-choice" id="myCategoryChoice"></div><div id="myRecipesList" class="my-list my-list-grid"></div><div id="myEmpty" class="empty-box" hidden>Выберите категорию или нажмите «Создать», чтобы добавить первый рецепт.</div></section>
 <div class="form-layout my-editor-wrap" id="myRecipeEditor" hidden><section class="panel my-editor-panel"><div class="my-editor-head"><div><h3 id="formTitle">Создание рецепта</h3><p>Заполните карточку, ингредиенты и шаги приготовления.</p></div><button class="btn ghost my-editor-close" id="closeMyEditor" type="button">К категориям</button></div><p id="draftNotice" role="status"></p><div class="field-grid"><input class="input" id="myTitle" placeholder="Название"><select class="select" id="myCategory"></select><input class="input" id="myTime" placeholder="Время, например 20 мин"><input class="input" id="myServings" type="number" min="1" step="1" placeholder="Порции"><input class="input" id="myCountry" placeholder="Страна / стиль"><select class="select" id="myDifficulty"><option value="легко">легко</option><option value="средне">средне</option><option value="сложно">сложно</option></select></div><div class="wide-field ingredient-entry"><label class="block-label" for="myIngredients">Ингредиенты рецепта</label><textarea class="textarea recipe-textarea" id="myIngredients" placeholder="Каждый продукт с новой строки, например: куриное яйцо — 2 шт. или молоко — 250 мл."></textarea><small>Название вводится свободно. Каждый новый продукт автоматически появится в расчёте КБЖУ ниже.</small></div><section class="product-calc"><div class="product-calc-head"><div><h4>Расчёт КБЖУ</h4><p>Продукты добавляются из списка ингредиентов. Справочные значения и средний вес подставляются автоматически; их можно изменить по этикетке именно для этого рецепта.</p></div><button class="btn ghost compact-btn product-add-btn" id="addProductRow" type="button"><span aria-hidden="true">＋</span>Добавить вручную</button></div><div class="product-rows" id="productRows"></div><label class="finished-weight-field" for="myWeight"><span><b>Вес готового блюда, г</b><small>Взвесьте блюдо после приготовления — по этому весу рассчитывается КБЖУ на 100 г.</small></span><input class="input" id="myWeight" type="number" min="0" step="1" inputmode="decimal" placeholder="например 850"></label></section><details class="manual-kbju"><summary>Или ввести КБЖУ готового блюда на 100 г вручную</summary><div class="kbju-grid kbju-grid-readable"><label class="field-label"><span>Ккал / 100 г</span><input class="input" id="myKcal100" type="number" min="0" step="1" placeholder="например 145"></label><label class="field-label"><span>Белки / 100 г</span><input class="input" id="myProtein100" type="number" min="0" step="0.1" placeholder="например 8.5"></label><label class="field-label"><span>Жиры / 100 г</span><input class="input" id="myFat100" type="number" min="0" step="0.1" placeholder="например 4.2"></label><label class="field-label"><span>Углеводы / 100 г</span><input class="input" id="myCarbs100" type="number" min="0" step="0.1" placeholder="например 18"></label></div></details><div class="kbju-preview" id="myKbjuPreview">КБЖУ рассчитается после ввода продуктов или итоговых значений.</div><div class="wide-field"><label class="block-label" for="mySteps">Шаги приготовления</label><textarea class="textarea recipe-textarea tall" id="mySteps" placeholder="Каждый шаг с новой строки: нарежьте, прогрейте, добавьте, тушите/запеките, проверьте готовность."></textarea></div><div class="wide-field"><label class="block-label" for="myTips">Заметки</label><textarea class="textarea recipe-textarea" id="myTips" placeholder="Температура, замены продуктов, признаки готовности, как подавать."></textarea></div><div class="actions my-editor-actions"><button class="btn primary" id="saveMyRecipe">Сохранить</button><button class="btn ghost" id="resetMyRecipe">Очистить</button></div></section></div></section>
 <section id="mealview" class="view"><section class="custom-head"><span class="winter-snow" aria-hidden="true"></span><div><button class="back-btn" id="mealBackBtn">← Назад</button><h1>Календарь питания</h1><p>Планируйте завтрак, обед, ужин и перекусы, а список покупок соберётся автоматически.</p></div><div class="country-meta"><span class="pill" id="mealMetaCount">0 дней</span></div></section>
 <div class="meal-account-reminder">Войдите в учётную запись, чтобы меню дня сохранялось и было доступно на других устройствах.</div>
