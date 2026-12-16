@@ -1,0 +1,14 @@
+Table Book • Справочник продуктов 16.12.2026
+Источник данных — Open Food Facts contributors
+https://huggingface.co/datasets/openfoodfacts/product-database/tree/22e0ccad1b65d7c3d9234610dbf3924b53f70e73
+База и её производные распространяются на условиях ODbL 1.0
+https://opendatacommons.org/licenses/odbl/1-0/
+Содержимое записей DbCL https://opendatacommons.org/licenses/dbcl/1-0/
+Машиночитаемые данные — https://www.table-book.ru/data/barcodes.json и части /catalog/20261216/<первые 20 знаков SHA-256>.bin
+products и review содержат массивы [первый код, SHA-256, [[первый код блока, длина блока в байтах], ...]]. Каждый блок gzip содержит строки JSON [код, название, марка, фасовка, единица исходной записи, ккал, белки, жиры, углеводы, признак пересчёта кДж, время изменения, страны продажи, причина проверки, единица упаковки]. У основной части два последних поля отсутствуют. Все числа справочные. Сверяйте с этикеткой.
+Отдельные предупреждения flags основаны на сравнении с данными Роскачества https://rskrf.ru/ и не являются частью выгрузки OFF.
+ZXing WASM 3.1.9 https://github.com/Sec-ant/zxing-wasm (MIT, ZXing-LICENSE.txt)
+ZXing-C++ https://github.com/zxing-cpp/zxing-cpp (Apache 2.0)
+Tesseract.js 7.0.0, Tesseract.js-core and language models eng, rus 4.0.0_best_int @tesseract.js-data 1.0.0
+https://github.com/naptha/tesseract.js https://github.com/tesseract-ocr/tessdata_fast (Apache 2.0, core-LICENSE.txt)
+

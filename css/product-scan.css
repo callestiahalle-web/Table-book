@@ -1,0 +1,30 @@
+body #myLibrary #scanTools{grid-column:1/-1;display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:8px;width:min(100%,580px);margin:0 auto 6px}
+#scanTools details{flex-basis:100%;text-align:center;padding:6px}
+#scanTools summary,#labelPreview summary{cursor:pointer;color:var(--tb-gold);padding:5px 0}
+#scanTools p,#labelForm small,#labelForm [role=status],#downloadStatus,#photoValues p{font:14px/1.45 var(--ui);margin:0;overflow-wrap:anywhere}
+#scanTools p{margin:8px auto}
+#scanTools a{color:inherit;text-decoration:underline}
+#downloadStatus{display:block}
+body #myLibrary #labelForm{box-sizing:border-box;min-width:0;margin:10px auto 18px;scroll-margin-top:90px;grid-template-columns:minmax(0,1fr)}
+body #myLibrary #labelForm h2{margin:0;font:500 clamp(22px,5vw,28px)/1.2 var(--tb-serif)}
+#labelForm .scan-box,#labelPreview,#photoValues,#codeChoices{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;min-width:0}
+#labelForm .scan-box{background:var(--tb-wash);border:1px solid var(--tb-rule);border-radius:16px;padding:12px}
+#labelForm .code-line,#labelForm .portion-line,#labelForm .scan-line{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:8px}
+#labelForm .scan-line{grid-template-columns:repeat(2,minmax(0,1fr));align-items:stretch}
+#labelForm .portion-line{grid-template-columns:minmax(0,1fr) minmax(94px,30%)}
+body #myLibrary #labelForm .btn,body #myLibrary #scanTools .btn{min-width:0!important;min-height:44px;white-space:normal!important;height:auto!important;line-height:1.2!important;overflow-wrap:anywhere;font-size:15px!important;padding:10px 12px!important}
+body #myLibrary #labelForm .verify-label{display:flex;gap:10px;align-items:center;font:15px/1.4 var(--ui);cursor:pointer;padding:6px 0}
+body #myLibrary #labelForm input[type=checkbox]{flex:none;width:21px;height:21px;accent-color:var(--tb-gold)}
+#labelForm input,#labelForm select{font-size:16px!important;max-width:100%;min-height:42px}
+#labelForm #barcodeInput{padding-inline:9px!important;letter-spacing:0;font-variant-numeric:tabular-nums}
+#cameraPreview,#labelPhoto{display:block;width:100%;max-height:42vh;object-fit:contain;border-radius:12px;margin-bottom:8px}
+#cameraPreview{background:#132f29}
+#labelPreview pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:145px;overflow:auto}
+body #myLibrary #labelForm [hidden],body #myLibrary #scanTools[hidden],body #myLibrary #labelForm[hidden],#labelForm [role=status]:empty,#codeChoices:empty{display:none!important}
+#labelForm #codeMessage,#labelForm #ocrMessage{color:var(--tb-ink)}
+#labelForm fieldset legend{white-space:normal}
+body #myLibrary #labelForm>label:not(.verify-label){width:100%;justify-self:stretch}
+body #myLibrary #labelForm input[type=checkbox]{min-height:0!important;padding:0!important;box-shadow:none!important;border:none!important;outline-offset:3px}
+body #myLibrary #labelForm .verify-label{justify-content:flex-start;text-align:left}
+body #myLibrary #labelForm #photoValues{gap:4px}
+@media(max-width:440px){body #myLibrary #labelForm{padding:10px;gap:10px}#labelForm .scan-box{padding:8px}body #myLibrary #labelForm .btn{padding:9px 7px!important;font-size:14px!important}body #myLibrary #labelForm fieldset{padding:9px}#scanTools .btn{flex:1 1 124px}}

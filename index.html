@@ -24,7 +24,8 @@
 <script src="./js/chef-food-reference.js?v=20261212-kbju1" defer></script>
 <script src="./js/nutrition-additions.js?v=20261212-kbju1" defer></script>
 <script src="./js/nutrition-measures.js?v=20261213-30" defer></script>
-<script src="./js/app.js?v=20261216-sync33" fetchpriority="high" defer></script>
+<script src="./js/app.js?v=20261216-scan34" fetchpriority="high" defer></script>
+<script src="./js/product-scan.js?v=34" defer></script>
 <script>
   // Both themes share the same watercolor files.
   const startsDark=(()=>{
@@ -57,6 +58,7 @@
 <link rel="stylesheet" href="./css/style.css?v=20261212-drag" />
 <link rel="stylesheet" href="./css/watercolor.css?v=1">
 <link rel="stylesheet" href="./css/winter.css?v=20261216-library33">
+<link rel="stylesheet" href="./css/product-scan.css?v=34">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
@@ -157,17 +159,55 @@
   <button type="button" class="btn ghost" id="showRecipes" aria-pressed="true">Мои рецепты</button>
   <button type="button" class="btn ghost" id="showProducts" aria-pressed="false">Мои продукты</button>
 </div>
-<input class="input" type="search" id="productFilter" placeholder="Найти продукт" aria-label="Найти продукт" hidden>
+<section id="scanTools" hidden>
+  <button type="button" class="btn primary" id="startBarcode">Сканировать штрихкод</button>
+  <button type="button" class="btn ghost" id="enterBarcode">Ввести код</button>
+  <details><summary>Мировая база · 4,66 млн кодов</summary>
+    <p>Поиск загружает только нужные части. Для поиска без сети после открытия страницы можно сохранить всю базу на этом устройстве.</p>
+    <button class="btn ghost" type="button" id="downloadCodes">Скачать базу · 143 МБ</button>
+    <span id="downloadStatus" role="status"></span>
+    <p>Данные <a href="https://world.openfoodfacts.org/data" target="_blank" rel="noopener">Open Food Facts</a> · <a href="./assets/scan/NOTICE.txt" target="_blank" rel="noopener">ODbL и источники</a>. Отдельные предупреждения по данным <a href="https://rskrf.ru/" target="_blank" rel="noopener">Роскачества</a>.</p>
+  </details>
+</section>
+<input class="input" type="search" id="productFilter" placeholder="Название или штрихкод" aria-label="Найти продукт" hidden>
 <form class="panel label-form" id="labelForm" hidden>
   <h2>Продукт по этикетке</h2>
+  <div class="scan-box">
+    <label>Штрихкод <span class="code-line"><input class="input" type="text" name="barcode" id="barcodeInput" inputmode="numeric" autocomplete="off" maxlength="24" placeholder="Цифры под кодом"><button class="btn" type="button" id="lookupCode">Найти</button></span></label>
+    <div class="scan-line"><button class="btn ghost" type="button" id="useCamera">Камера</button><button class="btn ghost" type="button" id="barcodeFile">Фото штрихкода</button></div>
+    <input id="codeImage" type="file" accept="image/*" hidden>
+    <div id="codeMessage" role="status"></div><div id="codeChoices"></div>
+    <div id="cameraBox" hidden><video muted playsinline id="cameraPreview"></video><button class="btn" type="button" id="stopCamera">Закрыть камеру</button></div>
+  </div>
   <label>Название<input class="input" name="title" maxlength="160" required></label>
-  <label>Вес одной порции, г<input class="input" name="weight" type="number" step="any" min="0.01" value="100" required></label>
-  <fieldset><legend>Пищевая ценность на 100 г</legend>
+  <div class="portion-line">
+    <label>Одна порция<input class="input" name="weight" type="number" step="any" min="0.01" value="100" required></label>
+    <label>Единица<select class="input" id="labelUnit" name="labelUnit"><option value="g">г</option><option value="ml">мл</option></select></label>
+  </div>
+  <div class="scan-box">
+    <div class="scan-line"><button class="btn" type="button" id="takeLabel">Снять этикетку</button><button class="btn ghost" type="button" id="pickLabel">Из галереи</button></div>
+    <small>Снимите крупно только таблицу КБЖУ. Фото обрабатывается на устройстве.</small>
+    <input id="labelCapture" type="file" accept="image/*" capture="environment" hidden>
+    <input id="labelImage" type="file" accept="image/*" hidden>
+    <div id="ocrMessage" role="status"></div>
+    <div id="labelPreview" hidden>
+      <img alt="Этикетка для сверки" id="labelPhoto">
+      <label>На этикетке указано<select class="input" id="photoBasis"><option value="">Выберите единицу</option><option value="g">На 100 г</option><option value="ml">На 100 мл</option><option value="portion-g">На порцию в граммах</option><option value="portion-ml">На порцию в мл</option></select></label>
+      <label id="photoAmountLabel" hidden>Размер порции с этикетки<input type="number" min="0.01" step="any" id="photoAmount" class="input"></label>
+      <div id="photoValues"></div>
+      <details><summary>Распознанный текст</summary><pre id="photoText"></pre></details>
+      <div class="scan-line"><button type="button" class="btn" id="applyLabel">Применить выбранное</button><button type="button" class="btn ghost" id="dismissLabel">Отменить</button></div>
+    </div>
+  </div>
+  <fieldset><legend id="labelLegend">Пищевая ценность на 100 г</legend>
     <label>Ккал<input class="input" name="kcal" type="number" step="any" min="0" max="1000" required></label>
     <label>Белки, г<input class="input" name="protein" type="number" step="any" min="0" max="100" required></label>
     <label>Жиры, г<input class="input" name="fat" type="number" step="any" min="0" max="100" required></label>
     <label>Углеводы, г<input class="input" name="carbs" type="number" step="any" min="0" max="100" required></label>
   </fieldset>
+  <label class="verify-label" id="labelVersion" hidden><input type="checkbox" id="newVersion">Сохранить отдельной версией для новой упаковки</label>
+  <label class="verify-label" id="labelCheck" hidden><input type="checkbox" id="labelVerified">Сверила название, КБЖУ и единицу с упаковкой</label>
+  <small id="guestProduct" hidden>Без входа продукт останется только до закрытия страницы.</small>
   <div class="actions"><button type="submit" class="btn primary">Сохранить</button><button type="button" id="cancelLabel" class="btn ghost">Отмена</button></div>
 </form>
 <div class="section-title my-section-title"><div><h2>Категории</h2><p>Блюдо после сохранения появится в выбранной категории.</p></div></div><div class="category-choice my-category-choice" id="myCategoryChoice"></div><div id="myRecipesList" class="my-list my-list-grid"></div><div id="myEmpty" class="empty-box" hidden>Выберите категорию или нажмите «Создать», чтобы добавить первый рецепт.</div></section>
