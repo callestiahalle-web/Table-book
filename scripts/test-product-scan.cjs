@@ -65,7 +65,27 @@ const os=require('node:os'),path=require('node:path')
   await p.waitForFunction(()=>document.querySelector('#codeMessage').innerText.includes('Open Food')).catch(async e=>{console.log(await msg(),await p.evaluate(()=>document.querySelector('video#cameraPreview').readyState));throw e})
   assert(await p.evaluate(()=>window.testStream.getTracks().every(t=>t.readyState==='ended')))
   await click('#cancelLabel');await click('#enterBarcode')
+  // High resolution photo succeeds even though the viewfinder is blank.
+  await p.evaluate(()=>{
+    window.ImageCapture=class {
+      async getPhotoCapabilities(){return {imageWidth:{max:4032},imageHeight:{max:3024}}}
+      async takePhoto(settings){window.requested=settings;return new Promise(done=>testCanvas.toBlob(done))}
+    }
+    navigator.mediaDevices.getUserMedia=async constraints=>{
+      window.requestedVideo=constraints.video
+      const c=document.createElement('canvas'),s=c.captureStream(10)
+      const id=setInterval(()=>{if(!s.active)return clearInterval(id);c.getContext('2d').fillRect(0,0,50,50)},50)
+      return s
+    }
+  })
+  await click('#startBarcode');await p.waitForSelector('#snapCode:enabled');await click('#snapCode')
+  await p.waitForFunction(()=>document.querySelector('[name=kcal]').value==='350')
+  assert.deepEqual(await p.evaluate(()=>requested),{imageWidth:4032,imageHeight:3024})
+  assert.equal(await p.evaluate(()=>requestedVideo.width.ideal),3840)
+  assert.equal(await p.inputValue('[name=packageSize]'),'450')
+  await click('#cancelLabel');await click('#enterBarcode')
   await search('4810268027345')
+  assert.equal(await p.inputValue('[name=packageSize]'),'')
   assert((await msg()).includes('не подставлены'))
   assert.equal(await p.inputValue('[name=kcal]'),'')
   await p.setInputFiles('#labelImage',await photo('label'))

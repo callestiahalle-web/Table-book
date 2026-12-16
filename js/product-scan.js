@@ -162,7 +162,7 @@ function stopCamera(){
   camera?.getTracks().forEach(t=>t.stop());
   camera=null;
   el('cameraPreview').srcObject=null;
-  el('cameraBox').hidden=true;
+  el('cameraBox').hidden=el('nativeCode').hidden=true;
 }
 function pause(){
   ++sequence;stopCamera();
@@ -189,21 +189,74 @@ function reset(){
   matched=origin=message.textContent='';
   choices.replaceChildren();codeBox.readOnly=false;
   el('labelVersion').hidden=true;
-  el('useCamera').hidden=el('barcodeFile').hidden=el('lookupCode').hidden=false;
+  el('useCamera').hidden=el('takeCode').hidden=el('barcodeFile').hidden=el('lookupCode').hidden=false;
   el('labelLegend').textContent='Пищевая ценность на 100 г';
 }
+// The catalog title for this SKU ends in "0.75" without a unit.
+// https://shop.assortyidey.ru/catalog/group_47398/product_53874/
+const verifiedPacks=new Map([['4607093920107',{size:750,unit:'ml'}]]);
+function parsePack(text){
+  const value=String(text||'').trim().toLowerCase();
+  const match=value.match(/^(?:(\d{1,3})\s*[xх×*]\s*)?(\d+(?:[.,]\d+)?)\s*(кг|kg|г|гр|g|л|l|cl|сл|мл|ml)\.?(?:\s*[xх×*]\s*(\d{1,3}))?$/u);
+  if(!match||match[1]&&match[4])return null;
+  const u=match[3],unit=/^(кг|kg|г|гр|g)$/.test(u)?'g':'ml';
+  const factor=/^(кг|kg|л|l)$/.test(u)?1000:/^(сл|cl)$/.test(u)?10:1;
+  const size=Number((Number(match[2].replace(',','.'))*factor*Number(match[1]||match[4]||1)).toFixed(4));
+  return size>=.01&&size<=1e6?{size,unit}:null;
+}
+function packageFrom(code,qty,title){
+  const known=parsePack(qty)||verifiedPacks.get(code);
+  if(known)return known;
+  // Only an unambiguous trailing quantity. Never treat a nutrition basis as a pack.
+  const text=String(title||'').trim();
+  if(qty||/(?:на|per)\s*\d|\d\s*(?:[xх×*/+-]|\s\d)|\d\s*(?:к?г|k?g|м?л|m?l)\s+\d/iu.test(text))return null;
+  return parsePack(text.match(/(?:^|\s)(\d+(?:[.,]\d+)?\s*[a-zа-я]{1,2}\.?)$/iu)?.[1]);
+}
+function packSize(item){
+  if(!item?.labelProduct)return 0;
+  if(Object.hasOwn(item,'packageSize'))return Number(item.packageSize)||0;
+  const pack=packageFrom(item.barcode,'',item.title);
+  return pack?.unit===(item.labelUnit||'g')?pack.size:0;
+}
+const sizeField=field('packageSize'),amount=field('weight');
+function summary(value,total,measureUnit){
+  if(!value||!(total>0)||keys.some(k=>value[k]==null||value[k]===''||!Number.isFinite(Number(value[k]))))return '';
+  const n=scaleMacros(value,total/100);
+  return fmt(total)+(measureUnit==='ml'?' мл':' г')+' · '+fmt(n.kcal)+' ккал · Б '+fmt(n.protein)+' · Ж '+fmt(n.fat)+' · У '+fmt(n.carbs);
+}
+function fractions(box,input,getSize){
+  for(const [text,divisor] of [['¼',4],['½',2],['Вся упаковка',1]]){
+    const button=document.createElement('button');
+    button.type='button';button.className='btn ghost';button.textContent=text;
+    button.setAttribute('aria-label',divisor===4?'Четверть упаковки':divisor===2?'Половина упаковки':text);
+    button.onclick=()=>{
+      input.value=String(Number((getSize()/divisor).toFixed(4)));
+      input.dispatchEvent(new Event('input',{bubbles:true}));
+    };
+    box.append(button);
+  }
+}
+fractions(el('packActions'),amount,()=>sizeField.valueAsNumber);
+function updateAmount(){
+  el('packActions').hidden=!(sizeField.valueAsNumber>0);
+  el('amountSummary').textContent=summary(Object.fromEntries(keys.map(k=>[k,field(k).value])),amount.valueAsNumber,unit.value);
+}
+form.addEventListener('input',updateAmount);
 function measure(){
+  el('amountLabel').textContent=unit.value==='ml'?'Сколько выпила, мл':'Сколько съела, г';
+  updateAmount();
   el('labelLegend').textContent='Пищевая ценность на 100 '+(unit.value==='ml'?'мл':'г');
 }
 function open(item){
   el('guestProduct').hidden=!!cloudUser;
   form.querySelector('[type=submit]').textContent=scanSlot?'Сохранить и выбрать порции':'Сохранить';
-  if(!item)return;
+  if(!item){measure();return;}
+  sizeField.value=packSize(item)||'';
   unit.value=item.labelUnit||'g';measure();
   codeBox.value=matched=item.barcode||'';
   if(matched){
     codeBox.readOnly=true;
-    el('useCamera').hidden=el('barcodeFile').hidden=el('lookupCode').hidden=true;
+    el('useCamera').hidden=el('takeCode').hidden=el('barcodeFile').hidden=el('lookupCode').hidden=true;
     message.textContent='Продукт из вашей коллекции.';
   }
   el('labelVersion').hidden=false;
@@ -229,6 +282,7 @@ function setWater(){
   el('waterValues').hidden=true;
   unit.value='ml';measure();
   for(const key of keys)field(key).value=0;
+  updateAmount();
   origin='plain-water';check();
   message.textContent='Для обычной воды выбраны мл и нулевые КБЖУ. Убедитесь, что в воде нет добавок, и укажите объём порции.';
   choices.replaceChildren();
@@ -276,14 +330,21 @@ async function lookup(raw){
     const index=await manifest();
     const r=await part(index,'products',code)||await part(index,'review',code);
     if(ticket!==sequence||code!==codeValue())return;
-    if(!editing&&hasValues()){message.textContent='Вы уже начали заполнять карточку. Поля оставлены без изменений.';return;}
+    if(!editing&&(hasValues()||sizeField.value||amount.value!=='100')){message.textContent='Вы уже начали заполнять карточку. Поля оставлены без изменений.';return;}
     if(!r){message.textContent='Код не найден. Укажите название и снимите этикетку.';return;}
     const [,title,brand,qty,basis,kcal,p,f,c,kj,,,reason,packUnit]=r;
     const values=[kcal,p,f,c];
     const warning=index.flags[code];
     const name=[title,brand&&!title?.toLowerCase().includes(brand.toLowerCase())?brand:'',qty].filter(Boolean).join(' · ');
-    const usable=(!reason||reason==='missing')&&!warning&&['100g','100ml'].includes(basis)&&
+    const pack=packageFrom(code,qty,title);
+    const unitConflict=pack&&['100g','100ml'].includes(basis)&&basis!=='100'+pack.unit;
+    const usable=!unitConflict&&(!reason||reason==='missing')&&!warning&&['100g','100ml'].includes(basis)&&
       (!['ml','g'].includes(packUnit)||basis==='100'+packUnit);
+    const targetUnit=basis==='100ml'?'ml':'g';
+    if(!editing&&pack){
+      sizeField.value=pack.size;
+      unit.value=pack.unit;measure();
+    }
     if(!field('title').value&&title)field('title').value=name.slice(0,160);
     if(!editing&&!warning&&(!reason||reason==='missing'||reason==='unit'||reason==='no_nutrition')&&values.every(v=>v==null||v===0)){
       if(plainWater(title,brand)){setWater();return;}
@@ -292,17 +353,16 @@ async function lookup(raw){
         action('Это обычная вода без добавок · 0 ккал',setWater);
       }
     }
-    const targetUnit=basis==='100ml'?'ml':'g';
     const compatible=!editing||unit.value===targetUnit;
     if(usable&&compatible){
       unit.value=targetUnit;measure();
       keys.forEach((k,i)=>{
         if(field(k).value===''&&values[i]!=null&&values[i]>=0&&values[i]<=(i?100:1000))field(k).value=values[i];
       });
-      origin='off';
+      origin='off';updateAmount();
     }
     message.textContent='Open Food Facts · '+(name||'товар без названия')+'. '+
-      (warning?warning+'. ':'')+
+      (warning?warning+'. ':'')+(unitConflict?'Единица упаковки отличается от единицы КБЖУ. ':'')+
       (!usable||!compatible?'Проверьте КБЖУ по фотографии упаковки. Числа не подставлены.':
         (reason?'Данные неполные. Дополните их по фото. ':'Сверьте значения с этикеткой. ')+(kj?'Ккал пересчитаны из кДж.':''));
   }catch(e){
@@ -338,7 +398,7 @@ async function photoCanvas(file,max){
   try{return canvasFor(img,max);}finally{img.close();}
 }
 function scanError(e){
-  message.textContent=e.message==='multiple'?'В кадре несколько кодов. Оставьте один.':'Не удалось прочитать штрихкод. Снимите его целиком или введите цифры вручную.';
+  message.textContent=e.message==='multiple'?'В кадре несколько кодов. Оставьте один.':'Код не прочитан. Нажмите «Снять фото» и захватите полосы вместе с цифрами.';
 }
 const video=el('cameraPreview'),view=el('cameraView'),zoom=el('cameraZoom'),snap=el('snapCode');
 const note=el('focusNote'),ring=el('focusRing'),contacts=new Map();
@@ -456,7 +516,16 @@ view.onpointerup=view.onpointercancel=view.onlostpointercapture=e=>{
   contacts.delete(e.pointerId);
   if(!contacts.size)pinch=null;
 };
-async function readCodePhoto(source){
+// Preserve the original pixels around the code even on high-resolution phone photos.
+function centerDetail(image){
+  const w=Math.min(image.width,2200),h=Math.min(image.height,1400);
+  if(w===image.width&&h===image.height)return null;
+  const canvas=document.createElement('canvas');
+  canvas.width=w;canvas.height=h;
+  canvas.getContext('2d').drawImage(image,Math.floor((image.width-w)/2),Math.floor((image.height-h)/2),w,h,0,0,w,h);
+  return canvas;
+}
+async function readCodePhoto(source,backup=[]){
   pause();const ticket=sequence;
   let job,timer;
   const active=()=>ticket===sequence;
@@ -464,12 +533,26 @@ async function readCodePhoto(source){
   el('cancelDigits').hidden=false;
   message.scrollIntoView({block:'center'});
   try{
-    const image=source instanceof HTMLCanvasElement?source:await photoCanvas(source,2200);
-    if(!active())return;
+    const images=[];
+    if(source instanceof HTMLCanvasElement)images.push(source);
+    else if(source.size<=30000000){
+      try{
+        const photo=await createImageBitmap(source);
+        try{
+          if(!active())return;
+          images.push(canvasFor(photo,2200),centerDetail(photo));
+        }finally{photo.close();}
+      }catch(e){if(!backup.length)throw e;}
+    }
+    const frames=[...images,...backup].filter(Boolean);
+    if(!frames.length)throw Error('photo');
     let code;
-    try{code=await decode(pixels(image));}catch(e){if(e.message==='multiple')throw e;}
-    if(!active())return;
-    if(code)return lookup(code);
+    for(const frame of frames){
+      if(!active())return;
+      try{code=await decode(pixels(frame));}catch(e){if(e.message==='multiple')throw e;}
+      if(!active())return;
+      if(code)return lookup(code);
+    }
     message.textContent='Читаю цифры под штрихкодом…';
     await library('tesseract.min.js');
     if(!active())return;
@@ -480,7 +563,11 @@ async function readCodePhoto(source){
       });
       if(!active()){job.terminate();return;}
       worker=job;
-      return window.recognizeBarcodeDigits(image,job,valid,active);
+      for(const frame of frames){
+        if(!active())return;
+        const digits=await window.recognizeBarcodeDigits(frame,job,valid,active);
+        if(digits)return digits;
+      }
     }
     code=await Promise.race([recognize(),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('timeout')),45000);})]);
     if(!active())return;
@@ -504,9 +591,33 @@ async function readCodePhoto(source){
   }
 }
 el('cancelDigits').onclick=()=>{pause();message.textContent='Распознавание отменено.';};
-snap.onclick=()=>{
-  if(!camera||video.readyState<2)return;
-  readCodePhoto(capture(2400));
+async function stillPhoto(track){
+  if(!window.ImageCapture)return;
+  const device=new ImageCapture(track);
+  let caps;
+  try{caps=await device.getPhotoCapabilities?.();}catch{}
+  const width=caps?.imageWidth?.max,height=caps?.imageHeight?.max;
+  if(width&&height){
+    try{return await device.takePhoto({imageWidth:width,imageHeight:height});}catch{}
+  }
+  return device.takePhoto();
+}
+snap.onclick=async()=>{
+  if(!camera||video.readyState<2||snap.disabled)return;
+  snap.disabled=true;
+  clearTimeout(frameTimer);
+  const ticket=++sequence,track=camera.getVideoTracks()[0];
+  note.textContent='Делаю снимок. Держите телефон неподвижно…';
+  // Save both views before takePhoto(), which can suspend the video track.
+  const crop=capture(2400),full=canvasFor(video,2200);
+  const frames=[crop];
+  if(full.width!==crop.width||full.height!==crop.height)frames.push(full);
+  let photo,timer;
+  try{
+    photo=await Promise.race([stillPhoto(track),new Promise(resolve=>{timer=setTimeout(resolve,3000);})]);
+  }catch{}finally{clearTimeout(timer);}
+  if(ticket!==sequence)return;
+  readCodePhoto(photo?.size?photo:frames.shift(),frames);
 };
 el('cameraGallery').onclick=()=>el('barcodeFile').click();
 async function live(){
@@ -514,28 +625,43 @@ async function live(){
   el('cameraBox').hidden=false;el('codeSources').hidden=true;
   message.textContent='Разрешите доступ к камере для сканирования.';
   try{
-    const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}},audio:false});
+    const options={facingMode:{ideal:'environment'},width:{ideal:3840},height:{ideal:2160},frameRate:{ideal:24}};
+    let stream;
+    try{stream=await navigator.mediaDevices.getUserMedia({video:options,audio:false});}
+    catch(e){
+      if(ticket!==sequence||!['OverconstrainedError','NotReadableError'].includes(e.name))throw e;
+      stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:options.facingMode},audio:false});
+    }
     if(ticket!==sequence){stream.getTracks().forEach(t=>t.stop());return;}
     camera=stream;video.srcObject=stream;
     await video.play();
     if(ticket!==sequence)return;
     const track=stream.getVideoTracks()[0],caps=capabilities(track);
     hardwareLimit=caps.zoom?.max||1;
+    if(caps.focusMode?.includes('continuous')){
+      track.applyConstraints({advanced:[{focusMode:'continuous'}]}).catch(()=>{});
+    }
+    el('nativeCode').hidden=false;
     video.onresize=()=>{
-      if(ticket===sequence&&video.videoHeight)view.style.aspectRatio=String(Math.max(1.08,Math.min(2.25,video.videoWidth/video.videoHeight)));
+      if(ticket!==sequence||!video.videoHeight)return;
+      view.style.aspectRatio=String(Math.max(1.08,Math.min(2.25,video.videoWidth/video.videoHeight)));
+      el('videoSize').textContent=video.videoWidth+'×'+video.videoHeight;
     };
     video.onresize();
     snap.disabled=false;
+    el('nativeCode').textContent=window.Capacitor?.isNativePlatform?.()?'Снять фото камерой телефона':'Снять фото';
     note.textContent=(caps.focusMode?.length||caps.pointsOfInterest||navigator.mediaDevices.getSupportedConstraints?.().pointsOfInterest)
       ?'Коснитесь кода для фокуса. Масштаб можно менять двумя пальцами.'
       :'Для увеличения разведите два пальца или нажмите «+».';
     message.textContent='Поместите полосы и цифры в рамку. Если код не читается, нажмите круглую кнопку.';
     el('cameraBox').scrollIntoView({block:'center'});
+    let pass=0;
     async function frame(){
       if(ticket!==sequence||!camera)return;
       try{
         if(video.readyState>=2){
-          const code=await decode(pixels(capture(1280)));
+          // Alternate a fast overview with a more detailed pass for narrow bars.
+          const code=await decode(pixels(capture(++pass%3?1280:2200)));
           if(ticket!==sequence)return;
           if(code){stopCamera();lookup(code);return;}
         }
@@ -645,10 +771,11 @@ function apply(){
   const target=el('photoBasis').value.endsWith('ml')?'ml':'g';
   if(!selected.length)return alert('Укажите единицу и отметьте значения для переноса.');
   if(target!==unit.value&&keys.some(k=>field(k).value!=='')&&selected.length!==4)return alert('Нельзя смешивать показатели на 100 г и 100 мл. Сверьте все четыре значения.');
+  if(target!==unit.value)sizeField.value='';
   unit.value=target;measure();
   selected.forEach(input=>field(input.dataset.key).value=input.value);
   if(form.dataset.editId)el('newVersion').checked=true;
-  origin='label';check();closePhoto();
+  updateAmount();origin='label';check();closePhoto();
   el('ocrMessage').textContent='Выбранные значения перенесены. Проверьте карточку и сохраните её.';
 }
 function fileInput(id,handler){
@@ -658,6 +785,8 @@ function fileInput(id,handler){
   };
 }
 fileInput('codeImage',readCodePhoto);
+fileInput('codeCapture',readCodePhoto);
+el('nativeCode').onclick=el('takeCode').onclick=()=>{pause();message.textContent='';el('codeCapture').click();};
 fileInput('labelImage',readLabel);
 fileInput('labelCapture',readLabel);
 el('takeLabel').onclick=()=>{pause();el('labelCapture').click();};
@@ -673,6 +802,7 @@ codeBox.oninput=()=>{
   if(!el('cancelDigits').hidden||camera)pause();
   if(matched&&codeValue()!==matched){
     pause();choices.replaceChildren();message.textContent='';
+    sizeField.value='';amount.value=100;updateAmount();
     if((origin==='off'||origin==='plain-water')&&!form.dataset.editId){
       for(const k of [...keys,'title'])field(k).value='';
       origin='';unit.value='g';measure();
@@ -687,5 +817,5 @@ el('dismissLabel').onclick=()=>{pause();closePhoto();};
 el('photoBasis').onchange=preview;el('photoAmount').oninput=preview;
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&!el('cameraBox').hidden)pause();});
 window.addEventListener('pagehide',pause);
-window.productScan={open,reset,pause,valid,parseLabel,source:()=>origin,quick,endQuick,slot:()=>scanSlot};
+window.productScan={packSize,parsePack,summary,fractions,open,reset,pause,valid,parseLabel,source:()=>origin,quick,endQuick,slot:()=>scanSlot};
 })();
