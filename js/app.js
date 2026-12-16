@@ -505,6 +505,7 @@ function clearInMemoryPersonalData(){
   state.editingId=null;
   resetShoppingList();
   mealAccountGeneration++;
+  window.tableBookWheel?.reset();
   mealDayWrites.clear();
   cloudMealSaveTimers.forEach(timer=>clearTimeout(timer));
   cloudMealSaveTimers.clear();
@@ -4990,7 +4991,7 @@ function planRecipe(recipe,source,servings,slot,fromScan=false){
     const label=day.valueAsDate.toLocaleDateString('ru-RU',{timeZone:'UTC',day:'numeric',month:'long'});
     if(fromScan){
       dialog.close();
-      if(date!==mealDraftDate)openMealCalendar(date);
+      if(state.route!=='mealview'||date!==mealDraftDate)openMealCalendar(date);
       else mealDayStatus('✓ '+label+' · '+meal.selectedOptions[0].text+' · '+count.value+' порц.');
       return;
     }
@@ -5259,7 +5260,7 @@ let pageSwipe=emptyPageSwipe();
 function pageSwipeMatchesPointer(event){
   return pageSwipe.pointerId===null || event?.pointerId===pageSwipe.pointerId;
 }
-function swipeBackBlockedTarget(target){return !!(target?.closest?.('#mealPickerModal,.dialog,.auth-popover,input,textarea,select,[contenteditable="true"],#cuisineCarouselShell,.book-nav,#mealCalendarPanel,#mealCalendarGrid,.meal-picker-dialog'))}
+function swipeBackBlockedTarget(target){return !!(target?.closest?.('#foodWheel,#mealPickerModal,.dialog,.auth-popover,input,textarea,select,[contenteditable="true"],#cuisineCarouselShell,.book-nav,#mealCalendarPanel,#mealCalendarGrid,.meal-picker-dialog'))}
 function canSwipeBack(){return state.route!=='home' || $('#modal')?.classList.contains('open') || ($('#mealPickerModal') && !$('#mealPickerModal').hidden);}
 function currentSwipeView(){return $('#'+(state.route||'home')) || $('.view.active');}
 function resetPageSwipeView(view,{returning=false}={}){
@@ -5463,7 +5464,7 @@ const importBtn=$('#importData'), backupFile=$('#backupFile');
 if(importBtn&&backupFile) importBtn.onclick=()=>backupFile.click();
 if(backupFile) backupFile.onchange=()=>{importUserData(backupFile.files[0]); backupFile.value='';};
 document.addEventListener('click',e=>{const panel=$('#topAuthPanel'), wrap=$('#topAuth'); if(panel && wrap && !panel.hidden && !wrap.contains(e.target)) closeTopAuth();});
-document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('.plan-recipe[open]')&&!$('#quickScan')?.open){closeTopAuth(); closeModalInstant(); closeMealDishPicker();}});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#foodWheel')?.open&&!$('.plan-recipe[open]')&&!$('#quickScan')?.open){closeTopAuth(); closeModalInstant(); closeMealDishPicker();}});
 initializeNavigationIcons();
 function boot(){
 

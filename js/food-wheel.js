@@ -1,0 +1,391 @@
+// Local recipe picker. The wheel is a preview, never a limit on the draw.
+(() => {
+'use strict';
+const byId=id=>document.getElementById(id);
+const dialog=byId('foodWheel'),input=byId('wheelInput'),tags=byId('wheelTags'),source=byId('wheelSource');
+const category=byId('wheelCategory'),basics=byId('wheelBasics').querySelector('input');
+const stage=byId('wheelStage'),disk=byId('wheelDisk'),spin=byId('wheelSpin');
+const info=byId('wheelInfo'),result=byId('wheelResult'),help=byId('wheelHelp');
+const modes=[...dialog.querySelectorAll('[data-mode]')];
+const staple=new Set(['вода','соль','черный перец','растительное масло']);
+const products=new Map(),history=new Set();
+let mode='any',rows=[],pool=[],choice=null,animation=null,generation=0,initialized=false;
+const pluralDishes=n=>n+' '+plural(n,['блюдо','блюда','блюд']);
+const clean=normalizePortionName;
+const synonyms=[
+  [/^вода для (?:риса|теста|варки|бульона)$/,'вода'],
+  [/^(?:яблоки|яблоко)$/,'яблоко'],
+  [/^(?:бананы|банан)$/,'банан'],
+  [/^(?:лимоны|лимон)$/,'лимон'],
+  [/^(?:огурец|огурцы)$/,'огурец'],
+  [/^(?:помидоры|томаты) черри$/,'черри'],
+  [/^(?:морская |крупная |мелкая )?соль$/,'соль'],
+  [/^(?:(?:ледяная|питьевая|холодная|теплая|горячая|кипяченая) вода|кипяток)$/,'вода'],
+  [/^(?:перец|(?:черный |свежемолотый |молотый )+(?:перец|черный перец)|перец черный(?: молотый)?)$/,'черный перец'],
+  [/^(?:(?:подсолнечное|растительное) масло|масло(?: для жарки)?)$/,'растительное масло'],
+  [/^оливковое масло(?: extra virgin)?$/,'оливковое масло'],
+  [/^(?:очень )?(?:(?:спелые|свежие) )?(?:томат(?:ы)?|помидор(?:ы)?)$/,'томаты'],
+  [/^(?:куриные? )?(?:яйцо|яйца|яиц)$|^куриное яйцо$/,'яйца'],
+  [/^(?:пшеничная )?мука(?: пшеничная)?$/,'мука'],
+  [/^моцарелла(?: в рассоле)?$/,'моцарелла'],
+  [/^(?:репчатый лук|лук репчатый|луковица)$/,'лук'],
+  [/^(?:курица|цыпленок|куриное мясо)$/,'курица'],
+  [/^(?:отварной|готовый|вареный|сухой) рис$/,'рис'],
+  [/^(?:картошка|картофель|очищенный картофель)$/,'картофель']
+];
+function keyOf(text){
+  const value=clean(text).replace(/^(?:свежий|свежая|свежие|очищенные|очищенный) /,'');
+  for(const [pattern,key] of synonyms)if(pattern.test(value))return key;
+  // Resolve inflections without collapsing distinct ingredients into a parent
+  // (rice vinegar, coconut milk, tomato paste, chicken stock, etc.).
+  if(/^(?:морков|картош|картоф|помидор|огур|чеснок|кабач|цукини|цуккини|яиц|куриц|гречк)[а-я]*$/.test(value))
+    return productTagSystem?.resolve(value)||value;
+  return value;
+}
+function alternatives(name){
+  return name.split(/\s+или\s+/i).map(keyOf).filter(Boolean);
+}
+function needed(recipe){
+  const lines=recipe.source==='custom'||recipe.userEdited?recipeIngredientLines(recipe):
+    recipe.ingredientSearch?.length?recipe.ingredientSearch:recipeIngredientLines(recipe);
+  const items=new Map();
+  for(const line of lines){
+    if(/по желанию|необязательн/i.test(line))continue;
+    const raw=recipe.source==='custom'||recipe.userEdited?parseIngredientAmount(line).name:line;
+    const name=raw.replace(/\s*\([^)]*\)/g,'').trim();
+    const parts=/^фарш из /i.test(name)?[name]:name.split(/,\s*|\s+и\s+/i);
+    for(const part of parts){
+      const keys=alternatives(part);
+      if(keys.length)items.set(keys.join('|'),{keys,name:part});
+    }
+  }
+  return [...items.values()];
+}
+function available(have,key){
+  if(have.has(key))return true;
+  if(have.has('курица')&&/^(?:курин(?:ая грудка|ое (?:филе|бедро)|ые (?:бедра|голени|крылья))|филе курицы)(?: |$)/.test(key))return true;
+  if(key==='курица'&&[...have].some(k=>/^курин(?:ая грудка|ое филе|ое бедро|ые бедра)/.test(k)))return true;
+  if(key==='рис готовый'&&have.has('рис'))return true;
+  if(/^(?:яичные )?(?:белки|желтки)$/.test(key)&&have.has('яйца'))return true;
+  if(key==='рис'&&[...have].some(k=>/^(?:рис (?:жасмин|арборио|басмати)|(?:круглозерный|длиннозерный|японский) рис)$/.test(k)))return true;
+  if(key==='сыр'&&[...have].some(k=>/^(моцарелла|пармезан|чеддер|сулугуни|твердый сыр)$/.test(k)))return true;
+  return false;
+}
+function matches(){
+  const chosen=new Set(products.keys()),have=new Set(chosen);
+  if(basics.checked)staple.forEach(k=>have.add(k));
+  const groups={ready:[],near:[],any:[]};
+  for(const entry of rows){
+    const {recipe,items}=entry;
+    if(source.value!=='all'&&source.value!==recipe.source||category.value&&recipe.category!==category.value)continue;
+    groups.any.push(entry);
+    if(!products.size||!items.length)continue;
+    const missing=[];
+    let used=false;
+    for(const part of items){
+      if(part.keys.some(k=>available(have,k))){
+        if(part.keys.some(k=>available(chosen,k)))used=true;
+      }else missing.push(part.name);
+    }
+    if(!used)continue;
+    if(!missing.length)groups.ready.push(entry);
+    else if(missing.length<=2)groups.near.push({...entry,missing});
+  }
+  return groups;
+}
+function collect(){
+  const suggestions=new Set(productTagSystem?.availableTags||[]);
+  const categories=new Set();
+  rows=[];
+  for(const recipe of allRecipeOptions()){
+    if(!recipe.title||isPersonalProduct(recipe)||recipe.labelProduct||recipe.weeklyMenuOnly||isLegacyDuplicateRecipe(recipe))continue;
+    if(recipe.source==='custom'&&!recipe.steps?.some(step=>String(step).trim()))continue;
+    const items=needed(recipe);
+    if(!items.length)continue;
+    rows.push({id:recipe.source+':'+recipe.id,recipe,items});
+    if(recipe.category)categories.add(recipe.category);
+    items.forEach(item=>item.keys.forEach(key=>suggestions.add(key)));
+  }
+  const prev=category.value;
+  category.replaceChildren(new Option('Все категории',''));
+  [...categories].sort((a,b)=>a.localeCompare(b,'ru')).forEach(v=>category.add(new Option(v,v)));
+  if(categories.has(prev))category.value=prev;
+  byId('wheelSuggestions').replaceChildren(...[...suggestions].sort((a,b)=>a.localeCompare(b,'ru')).map(v=>new Option(v,v)));
+}
+function drawTags(){
+  tags.replaceChildren();
+  for(const [key,label] of products){
+    const button=document.createElement('button');
+    button.type='button';button.textContent=label+' ×';
+    button.setAttribute('aria-label','Убрать '+label);
+    button.onclick=()=>{products.delete(key);changedProducts();};
+    tags.append(button);
+  }
+  if(products.size){
+    const clear=document.createElement('button');
+    clear.type='button';clear.textContent='Очистить';
+    clear.onclick=()=>{products.clear();changedProducts();};
+    tags.append(clear);
+  }
+}
+function changedProducts(){
+  if(!products.size)mode='any';
+  else if(mode==='any')mode='ready';
+  drawTags();refresh();
+}
+function add(text){
+  for(const item of text.split(/[,;\n]+/)){
+    const key=keyOf(item);
+    if(key)products.set(key,item.trim());
+  }
+}
+function commit(){
+  if(!input.value.trim())return false;
+  add(input.value);input.value='';changedProducts();
+  return true;
+}
+byId('wheelPantry').onsubmit=e=>{e.preventDefault();commit();};
+input.oninput=e=>{
+  if(e.inputType==='insertReplacementText'||/[,;]$/.test(input.value))commit();
+  else if(!animation&&pool.length)spin.disabled=!!choice&&pool.length===1&&!input.value.trim();
+};
+input.onchange=()=>{if(dialog.open)commit();};
+function switchMode(next){
+  commit();
+  mode=next;
+  refresh();
+  if(!products.size&&mode!=='any')input.focus();
+}
+for(const btn of modes)btn.onclick=()=>switchMode(btn.dataset.mode);
+category.onchange=source.onchange=basics.onchange=()=>refresh();
+function random(n){
+  const limit=4294967296-4294967296%n;
+  const value=new Uint32Array(1);
+  do{crypto.getRandomValues(value);}while(value[0]>=limit);
+  return value[0]%n;
+}
+function sample(list){
+  const copy=list.slice(),out=[];
+  while(copy.length&&out.length<4){
+    const i=random(copy.length);
+    out.push(copy[i]);copy[i]=copy[copy.length-1];copy.pop();
+  }
+  // The first item is uniform across the entire pool, including long names.
+  const maxLength=dialog.clientWidth<360?33:43;
+  if(out.some(entry=>entry.recipe.title.length>maxLength))out.length=Math.min(2,out.length);
+  return out;
+}
+const ns='http://www.w3.org/2000/svg';
+function svg(name,attrs){
+  const node=document.createElementNS(ns,name);
+  for(const [k,v] of Object.entries(attrs))node.setAttribute(k,v);
+  return node;
+}
+const point=(degrees,r)=>{
+  const a=degrees*Math.PI/180;
+  return [Math.sin(a)*r,-Math.cos(a)*r];
+};
+const layouts=[
+  [],
+  [[0,0,290,182]],
+  [[0,-108,222,102],[0,108,222,102]],
+  [[0,-106,182,89],[92,62,132,90],[-92,62,132,90]],
+  [[86,-86,138,84],[86,86,138,84],[-86,86,138,84],[-86,-86,138,84]]
+];
+const measure=document.createElement('canvas').getContext('2d');
+function fit(title,width,height){
+  // Use the same typeface and weight for measuring and painting the text.
+  for(let size=23;size>=8;size--){
+    measure.font='600 '+size+'px Lora,serif';
+    const fits=s=>measure.measureText(s).width<=width-3;
+    const lines=[];
+    // Keep words whole whenever a smaller font will fit.
+    if(size>11&&title.split(/\s+/).some(word=>!fits(word)))continue;
+    let current='';
+    for(const word of title.trim().split(/\s+/)){
+      if(current&&!fits(current+' '+word)){lines.push(current);current='';}
+      if(fits(word)){current+=(current?' ':'')+word;continue;}
+      for(const ch of word){
+        if(!fits(current+ch+'‐')){lines.push(current+'‐');current='';}
+        current+=ch;
+      }
+    }
+    if(current)lines.push(current);
+    if(lines.length*size*1.14<=height)return {size,lines};
+  }
+  const lines=title.match(/.{1,24}/gu)||[title];
+  return {size:Math.min(8,height/(1.14*lines.length)),lines};
+}
+function paint(entries,selected=false,colorOffset=0){
+  const n=entries.length,parts=n||4,arc=360/parts,offset=n===4?45:0;
+  stage.dataset.size=n;
+  stage.style.setProperty('--pointer',offset+'deg');
+  const wheel=svg('svg',{viewBox:'-210 -210 420 420',role:'img','aria-label':entries.map(e=>e.recipe.title).join(', ')||'Нет совпадений'});
+  for(let i=0;i<parts;i++){
+    const center=i*arc+offset;
+    const attrs={fill:'var(--w'+((i+colorOffset)%parts+1)+')',stroke:'var(--tb-paper)','stroke-width':2};
+    const from=point(center-arc/2,205),to=point(center+arc/2,205);
+    const shape=parts===1?svg('circle',{r:205,...attrs}):
+      svg('path',{d:'M0 0 L'+from+' A205 205 0 0 1 '+to+' Z',...attrs});
+    wheel.append(shape);
+    if(!n)continue;
+    const title=entries[i].recipe.title;
+    const [x,y,w,h]=layouts[n][i];
+    const {size,lines}=fit(title,w,h);
+    const text=svg('text',{'font-size':size,'text-anchor':'middle','data-title':title});
+    text.style.transformOrigin=x+'px '+y+'px';
+    lines.forEach((line,j)=>{
+      const row=svg('tspan',{x,y:y+size*(.32+(j-(lines.length-1)/2)*1.14)});
+      row.textContent=line;
+      text.append(row);
+    });
+    wheel.append(text);
+    if(selected&&i===0){
+      const edge=parts===1?svg('circle',{r:194}):svg('path',{d:'M'+point(center-arc/2+2,194)+' A194 194 0 0 1 '+point(center+arc/2-2,194)});
+      edge.setAttribute('stroke','var(--rim)');edge.setAttribute('stroke-width',5);edge.setAttribute('fill','none');
+      wheel.append(edge);
+    }
+  }
+  for(const r of [201,208])wheel.append(svg('circle',{r,stroke:'var(--rim)','stroke-width':1.5,fill:'none'}));
+  for(let i=0;i<32;i++){
+    const [cx,cy]=point(i*11.25,205);
+    wheel.append(svg('circle',{cx,cy,r:i%4?1.5:3,fill:'var(--rim)'}));
+  }
+  disk.replaceChildren(wheel);
+}
+function cancelSpin(){
+  animation?.cancel();animation=null;
+  disk.querySelectorAll('text').forEach(t=>t.getAnimations().forEach(a=>a.cancel()));
+  dialog.querySelector('.wheel-tools').inert=false;
+  spin.removeAttribute('aria-busy');
+}
+function refresh(){
+  cancelSpin();
+  history.clear();choice=null;result.hidden=help.hidden=true;
+  const groups=matches();
+  pool=groups[mode];
+  for(const btn of modes)btn.setAttribute('aria-pressed',String(btn.dataset.mode===mode));
+  byId('wheelBasics').hidden=mode==='any';
+  spin.disabled=!pool.length;
+  spin.textContent='Крутить колесо';spin.classList.remove('again');
+  stage.hidden=!pool.length;
+  spin.hidden=!pool.length;
+  if(pool.length){
+    const text=mode==='any'?'':mode==='ready'?' Количество проверьте по рецепту.':' Покажем, что докупить.';
+    info.textContent='В подборке '+pluralDishes(pool.length)+'.'+text+(pool.length>4?' У каждого равный шанс.':'');
+    paint(sample(pool));
+  }else if(!groups.any.length){
+    info.textContent=source.value==='custom'?'Здесь пока нет личных рецептов с составом и шагами.':'Для этих фильтров нет блюд.';
+    help.textContent='Показать все рецепты';help.hidden=false;
+    help.onclick=()=>{category.value='';source.value='all';refresh();};
+  }else if(!products.size){
+    info.textContent='Введите продукты через запятую или выберите «Любое».';
+  }else{
+    const next=mode==='ready'&&groups.near.length?'near':mode==='near'&&groups.ready.length?'ready':'any';
+    info.textContent=mode==='ready'?'Из этих продуктов полного блюда пока не получается.':'Нет блюд, для которых нужно докупить один или два продукта.';
+    help.textContent=next==='near'?'Докупить 1–2 · '+pluralDishes(groups.near.length):next==='ready'?'Всё есть · '+pluralDishes(groups.ready.length):'Выбрать любое блюдо';
+    help.hidden=false;help.onclick=()=>switchMode(next);
+  }
+}
+function announce(entry){
+  choice=entry;
+  history.add(entry.id);
+  const r=entry.recipe;
+  byId('wheelWinner').textContent=r.title;
+  byId('wheelMeta').textContent=[r.source==='custom'?'Мои рецепты':r.country,r.category,r.totalTime||r.time].filter(v=>v&&v!=='—').join(' · ');
+  byId('wheelLacks').textContent=entry.missing?.length?'Докупить — '+entry.missing.join(', '):'';
+  result.hidden=false;
+  spin.classList.add('again');
+  spin.textContent='Крутить ещё';
+  spin.disabled=pool.length===1;
+  if(spin.disabled)spin.textContent='Единственный вариант';
+  if(spin.getBoundingClientRect().bottom>dialog.getBoundingClientRect().bottom)
+    spin.scrollIntoView({block:'nearest'});
+  vibe(18);
+}
+spin.onclick=async()=>{
+  if(animation)return;
+  commit();
+  if(!pool.length)return;
+  if(history.size>=pool.length){
+    history.clear();
+    if(choice&&pool.length>1)history.add(choice.id);
+  }
+  const batch=sample(pool.filter(entry=>!history.has(entry.id)));
+  const winner=batch[0],slot=random(batch.length);
+  [batch[0],batch[slot]]=[batch[slot],batch[0]];
+  result.hidden=true;
+  spin.disabled=true;spin.classList.remove('again');
+  spin.setAttribute('aria-busy','true');spin.textContent='Выбираем блюдо…';
+  dialog.querySelector('.wheel-tools').inert=true;
+  const turn=360*(4-slot/batch.length);
+  const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
+  paint(batch);
+  const timing={duration:reduced?0:batch.length===1?700:2700,easing:'cubic-bezier(.18,.65,.14,1)',fill:'forwards'};
+  const rotate=deg=>[{transform:'rotate(0deg)'},{transform:'rotate('+deg+'deg)'}];
+  const motion=animation=disk.animate(rotate(turn),timing);
+  // Keep labels upright while their sectors turn.
+  for(const label of disk.querySelectorAll('text'))label.animate(rotate(-turn),timing);
+  try{await motion.finished;}catch{return;}
+  if(!dialog.open||motion!==animation)return;
+  cancelSpin();
+  paint(batch.slice(slot).concat(batch.slice(0,slot)),true,slot);
+  announce(winner);
+};
+byId('wheelRecipe').onclick=()=>{
+  if(!choice)return;
+  const r=choice.recipe;
+  dialog.close();
+  openRecipe(r.id,r.source);
+};
+byId('wheelPlan').onclick=()=>{
+  if(!choice)return;
+  const r=choice.recipe;
+  dialog.close();
+  planRecipe(r,r.source,1,null,true);
+};
+async function openWheel(){
+  if(dialog.open)return;
+  flushMealDraftBeforeNavigation();
+  const ticket=++generation;
+  if(!initialized){
+    add([...(state.pantryTags||[]),byId('pantryInput').value].join(','));
+    mode=products.size?'ready':'any';initialized=true;
+  }
+  drawTags();
+  info.textContent='Подбираю блюда…';
+  dialog.querySelector('.wheel-tools').inert=true;
+  stage.hidden=spin.hidden=result.hidden=help.hidden=true;
+  dialog.showModal();
+  dialog.scrollTop=0;
+  const [ready]=await Promise.all([ensureRecipeSearchIndex(),document.fonts.load('600 18px Lora','Блюдо').catch(()=>{})]);
+  if(!dialog.open||ticket!==generation)return;
+  collect();refresh();
+  if(!ready)info.textContent='Не удалось загрузить весь каталог. Проверьте подключение и откройте колесо снова.';
+  if(cloudUser&&cloudLibraryLoadedForUser!==cloudUser.id){
+    ensureCloudLibraryLoaded({silent:true}).then(()=>{
+      if(ticket!==generation||!dialog.open||animation||choice)return;
+      collect();refresh();
+    }).catch(()=>{});
+  }
+}
+byId('wheelCamera').append(byId('homeScan').querySelector('svg').cloneNode(true));
+byId('wheelCamera').onclick=()=>{
+  commit();
+  window.productScan.quick(null,text=>{
+    if(!dialog.open)return;
+    const key=keyOf(text);
+    if(key)products.set(key,text);
+    changedProducts();
+  });
+};
+byId('navWheel').onclick=openWheel;
+byId('wheelClose').onclick=()=>dialog.close();
+dialog.onclose=()=>{generation++;cancelSpin();};
+window.tableBookWheel={reset(){
+  generation++;cancelSpin();dialog.close();initialized=false;
+  products.clear();history.clear();rows=[];pool=[];choice=null;
+  category.value='';source.value='all';input.value='';basics.checked=true;
+  for(const id of ['wheelTags','wheelSuggestions','wheelWinner','wheelMeta','wheelLacks','wheelDisk'])byId(id).replaceChildren();
+}};
+})();

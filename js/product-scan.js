@@ -11,13 +11,16 @@ popup.id='quickScan';
 popup.setAttribute('aria-labelledby','quickScanTitle');
 popup.innerHTML='<header><strong id="quickScanTitle"></strong><button class="btn ghost" type="button" aria-label="Закрыть сканер" autofocus>×</button></header>';
 document.body.append(popup);
-let scanSlot=null;
-function quick(slot=null){
+let scanSlot=null,ingredientCallback=null;
+function quick(slot=null,onIngredient=null){
   if(popup.open)return;
   if(!form.hidden&&hasValues()&&!confirm('Начать сканирование? Несохранённые поля продукта будут очищены.'))return;
   if(slot)flushMealDraftBeforeNavigation();
   scanSlot=slot;
   el('quickScanTitle').textContent=slot?'Сканер · '+MEAL_SLOTS.find(([key])=>key===slot)[1]:'Сканировать продукт';
+  ingredientCallback=onIngredient;
+  popup.classList.toggle('wheel-scan',!!onIngredient);
+  if(onIngredient)el('quickScanTitle').textContent='Продукт для колеса';
   popup.append(form);
   popup.showModal();
   openLabelForm();
@@ -27,7 +30,8 @@ function quick(slot=null){
 }
 function endQuick(){
   if(form.parentNode!==popup)return;
-  scanSlot=null;
+  scanSlot=ingredientCallback=null;
+  popup.classList.remove('wheel-scan');
   popup.close();
   place.after(form);
 }
@@ -188,6 +192,8 @@ function check(required=true){
 function reset(){
   pause();closePhoto();check(false);markMissing(false);
   el('waterValues').hidden=true;
+  el('wheelScanResult').hidden=true;
+  el('wheelIngredient').value='';
   matched=origin=message.textContent='';
   choices.replaceChildren();codeBox.readOnly=false;
   el('labelVersion').hidden=true;
@@ -341,6 +347,21 @@ for(const k of keys)field(k).addEventListener('input',()=>{
   if(origin==='plain-water'){origin='';check();}
   waterHint();
 });
+function suggestIngredient(title){
+  message.textContent=title?'':'Продукт не найден. Введите название.';
+  el('wheelScanResult').hidden=false;
+  el('wheelIngredient').value=String(title||'').split(' · ')[0].replace(/\s+\d+(?:[,.]\d+)?\s*(?:%|мл|г|кг|л|ml|g|kg|l)\s*$/i,'');
+  el('wheelScanResult').scrollIntoView({block:'nearest'});
+}
+el('wheelAccept').onclick=()=>{
+  const text=el('wheelIngredient').value.trim(),accept=ingredientCallback;
+  if(!text||!accept)return el('wheelIngredient').focus();
+  closeLabelForm();
+  accept(text);
+};
+el('wheelIngredient').onkeydown=event=>{
+  if(event.key==='Enter'){event.preventDefault();el('wheelAccept').click();}
+};
 async function lookup(raw){
   const code=String(raw).replace(/\s/g,'');
   if(!valid(code)){message.textContent='Проверьте число цифр и контрольную цифру.';return;}
@@ -352,6 +373,7 @@ async function lookup(raw){
   choices.replaceChildren();check();
   const mine=myRecipes.filter(r=>r.barcode===code&&r.labelProduct&&r.productOnly)
     .sort((a,b)=>String(b.updatedAt).localeCompare(String(a.updatedAt)));
+  if(ingredientCallback&&mine.length)return suggestIngredient(mine[0].title);
   if(mine.length&&!editing){
     message.textContent='Уже есть в «Моих продуктах». Выберите упаковку для просмотра или уточнения.';
     for(const entry of mine)action((popup.open?(scanSlot?'В меню · ':'Открыть · '):'')+entry.title,()=>{
@@ -369,6 +391,7 @@ async function lookup(raw){
     const r=await part(index,'products',code)||await part(index,'review',code);
     if(ticket!==sequence||code!==codeValue())return;
     if(!editing&&(hasValues()||sizeField.value||amount.value!=='100')){message.textContent='Вы уже начали заполнять карточку. Поля оставлены без изменений.';return;}
+    if(ingredientCallback)return suggestIngredient(r?.[1]);
     if(!r){message.textContent='Код не найден. Заполните карточку или снимите этикетку.';markMissing();return;}
     const [,title,brand,qty,basis,kcal,p,f,c,kj,,,reason,packUnit]=r;
     const values=[kcal,p,f,c];
@@ -408,6 +431,11 @@ async function lookup(raw){
     ].filter(Boolean).join(' ');
     markMissing();
   }catch(e){
+    if(ticket===sequence&&ingredientCallback){
+      suggestIngredient('');
+      message.textContent='Не удалось проверить код. Введите название.';
+      return;
+    }
     if(ticket===sequence)message.textContent='Не удалось проверить код. Проверьте сеть или заполните данные по фото.';
   }
 }
@@ -940,6 +968,7 @@ codeBox.oninput=()=>{
   if(!el('cancelDigits').hidden||camera)pause();
   if(matched&&codeValue()!==matched){
     pause();choices.replaceChildren();message.textContent='';markMissing(false);
+    el('wheelScanResult').hidden=true;
     sizeField.value='';amount.value=100;updateAmount();
     if((origin==='off'||origin==='plain-water')&&!form.dataset.editId){
       for(const k of [...keys,'title'])field(k).value='';

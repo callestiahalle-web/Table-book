@@ -1,0 +1,132 @@
+// Isolated fixture. No personal data, network requests or real camera needed.
+const {chromium}=require('playwright'),fs=require('node:fs'),assert=require('node:assert/strict')
+;(async()=>{
+ const browser=await chromium.launch({channel:'chrome',headless:true})
+ const dir=process.env.MOBILE_WEB||'.',shots=process.env.SCREEN_DIR
+ try{
+  const p=await browser.newPage({viewport:{width:390,height:850},isMobile:true,hasTouch:true})
+  const errors=[]
+  p.on('pageerror',e=>{errors.push(e.message);console.log('error',e.message)})
+  p.setDefaultTimeout(5200)
+  if(process.env.MOBILE_WEB)await p.addInitScript(()=>window.Capacitor={isNativePlatform:()=>true})
+  await p.route('**/*',r=>{
+    const url=new URL(r.request().url()),file=(url.pathname.startsWith('/catalog/')?'.':dir)+(url.pathname==='/'?'/index.html':url.pathname)
+    const local=url.host==='test.local'||(url.host==='www.table-book.ru'&&url.pathname.startsWith('/catalog/'))
+    return local&&fs.existsSync(file)?r.fulfill({path:file,headers:{'Access-Control-Allow-Origin':'*'}}):r.abort()
+  })
+  await p.goto('https://test.local/')
+  await p.waitForSelector('#countryGrid button')
+  const click=s=>p.locator(s).first().click()
+  const shot=async(name,sel)=>{if(shots)await p.locator(sel).first().screenshot({path:shots+'/'+name+'.png'})}
+  await p.evaluate(()=>document.fonts.ready)
+  const open=async()=>{await click('#navWheel');await p.waitForFunction(()=>!document.querySelector('.wheel-tools').inert)}
+  const type=async text=>{await p.fill('#wheelInput',text);await p.press('#wheelInput','Enter')}
+  const count=async n=>assert.match(await p.innerText('#wheelInfo'),new RegExp('(^| )'+n+' блюд'))
+  const spin=async()=>{
+    await click('#wheelSpin')
+    await p.waitForSelector('#wheelResult:visible')
+    const name=await p.innerText('#wheelWinner')
+    assert.equal(await p.locator('#wheelDisk text').first().getAttribute('data-title'),name)
+    return name
+  }
+  for(const width of [320,360,390,430,768,961,1121,1280,1440]){
+    await p.setViewportSize({width,height:840})
+    const bad=await p.evaluate(()=>[...document.querySelectorAll('.book-nav,.book-nav>button,.masthead')].filter(e=>e.clientWidth&&(e.scrollWidth>e.clientWidth+1||e.getBoundingClientRect().right>innerWidth+1)).map(e=>e.id||e.className))
+    assert.deepEqual(bad,[],width+'px '+bad)
+    assert(await p.isVisible('#navWheel'))
+  }
+  await p.setViewportSize({width:390,height:850})
+  await open()
+  await count(376)
+  await shot('wheel41','#foodWheel')
+  // Pin random output at the end of the range to prove the last recipe is eligible.
+  const finalTitle=await p.evaluate(()=>{
+    const last=allRecipeOptions().at(-1).title
+    const saved=crypto.getRandomValues.bind(crypto)
+    crypto.getRandomValues=a=>{a[0]=375;crypto.getRandomValues=saved;return a}
+    return last
+  })
+  assert.equal(await spin(),finalTitle)
+  await click('#wheelRecipe')
+  await p.waitForSelector('#modal.open #planRecipe')
+  assert((await p.innerText('#modalTitle')).includes(finalTitle))
+  await p.evaluate(()=>closeModalInstant())
+  await p.emulateMedia({reducedMotion:'reduce'})
+  await p.evaluate(()=>{
+    const make=(i,title,items,extra={})=>({id:'wheel'+i,title,source:'custom',steps:['Смешать'],category:'Завтраки',ingredients:items,servings:1,...extra})
+    myRecipes=[
+      make(1,'С томатами',['Помидоры — 2 шт.','Яйцо — 1 шт.','Соль — 1 г']),
+      make(2,'С молоком',['Яйца — 100 г','Молоко — 20 мл']),
+      make(3,'С рисом',['Рис — 100 г','Вода — 200 мл']),
+      make(4,'Заправка',['Рисовый уксус — 5 мл','Мёд — 5 г']),
+      make(5,'Бульон',['Куриный бульон — 200 мл']),
+      make(6,'Только продукт',['Яйца — 1 шт.'],{productOnly:true}),
+      make(7,'Пустая карточка',[]),
+      make(8,'Без шагов',['Яйцо — 1 шт.'],{steps:[]})
+    ]
+  })
+  await open()
+  await p.selectOption('#wheelSource','custom')
+  await count(5)
+  await p.evaluate(()=>{navigator.mediaDevices.getUserMedia=async()=>{throw Error('denied')}})
+  await click('#wheelCamera')
+  await p.waitForSelector('#quickScan[open]')
+  assert(await p.isHidden('#labelForm [name=title]'))
+  assert(await p.isHidden('#labelForm [type=submit]'))
+  await p.fill('#barcodeInput','4607001850038');await click('#lookupCode')
+  await p.waitForSelector('#wheelScanResult:visible')
+  assert.match(await p.inputValue('#wheelIngredient'),/Спагетти/)
+  await p.fill('#wheelIngredient','рис')
+  await click('#wheelAccept')
+  assert.equal(await p.evaluate(()=>myRecipes.length),8)
+  await count(1)
+  await type('яйца, яйцо, томаты, рис, курица')
+  assert.equal(await p.locator('#wheelTags button').count(),5)
+  await count(2)
+  const a=await spin(),b=await spin()
+  assert.deepEqual([a,b].sort(),['С рисом','С томатами'])
+  await click('[data-mode=near]')
+  await count(1)
+  assert.equal(await spin(),'С молоком')
+  assert.match(await p.innerText('#wheelLacks'),/Молоко/)
+  await click('[data-mode=ready]')
+  await click('#wheelBasics input')
+  assert(await p.isHidden('#wheelSpin'))
+  await click('#wheelBasics input')
+  await type('молоко')
+  await count(3)
+  await p.setViewportSize({width:320,height:680})
+  await p.evaluate(()=>document.body.classList.add('dark'))
+  await shot('wheelDark41','#foodWheel')
+  const chosen=await spin()
+  await click('#wheelPlan')
+  await p.waitForSelector('#planDate')
+  const date=await p.inputValue('#planDate')
+  await p.selectOption('#planSlot','lunch')
+  await p.selectOption('#planServings','2')
+  await click('#planSubmit')
+  await p.waitForSelector('[data-meal-servings="lunch:0"]')
+  assert.deepEqual(await p.evaluate(day=>{const r=state.mealPlan[day].lunch[0];return [r.title,r.source,r.servings]},date),[chosen,'custom',2])
+  await open()
+  await click('#wheelTags button:last-child')
+  await type('ничего нет')
+  assert(await p.isHidden('#wheelSpin'))
+  await click('#wheelHelp')
+  await count(5)
+  await click('#wheelClose')
+  await p.evaluate(()=>{
+    myRecipes=[...myRecipes.slice(0,1)].map(r=>({...r,title:'Очень длинное название домашнего рецепта с курицей, овощами и ароматными травами для большой компании'}))
+  })
+  await open()
+  await count(1)
+  await spin()
+  assert(await p.evaluate(()=>{
+    const el=document.querySelector('#wheelDisk text'),box=el.getBBox()
+    return box.x>=-150&&box.x+box.width<=150&&box.y>=-100&&box.y+box.height<=100
+  }))
+  await p.evaluate(()=>window.tableBookWheel.reset())
+  assert.equal(await p.locator('#foodWheel[open],#wheelDisk text,#wheelTags button').count(),0)
+  console.log('OK: wheel, full pool, navigation, matching, missing products, no repeats, mobile, meal planning')
+  assert.deepEqual(errors,[])
+ }finally{await browser.close()}
+})().catch(e=>{console.error(e);process.exitCode=1})
