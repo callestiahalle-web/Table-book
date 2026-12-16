@@ -184,7 +184,14 @@ function closePhoto(){
   el('photoValues').replaceChildren();el('photoAmount').value='';
   el('photoAmount').disabled=true;
 }
+function shareOptions(){
+  el('shareProduct').checked=false;
+  el('shareNote').hidden=true;
+  el('shareBox').hidden=!cloudUser||!!ingredientCallback||!valid(codeValue());
+}
+el('shareProduct').onchange=()=>{el('shareNote').hidden=!el('shareProduct').checked;};
 function check(required=true){
+  shareOptions();
   el('labelCheck').hidden=!required;
   el('labelVerified').required=required;
   el('labelVerified').checked=false;
@@ -292,12 +299,15 @@ function measure(){
   el('labelLegend').textContent='Пищевая ценность на 100 '+(unit.value==='ml'?'мл':'г');
 }
 function open(item){
+  form.querySelector('.amount-box').hidden=popup.open;
   el('guestProduct').hidden=!!cloudUser;
-  form.querySelector('[type=submit]').textContent=scanSlot?'Сохранить и выбрать порции':'Сохранить';
+  shareOptions();
+  form.querySelector('[type=submit]').textContent=scanSlot?'Сохранить и указать порцию':popup.open?'Сохранить в «Мои продукты»':'Сохранить';
   if(!item){measure();return;}
   sizeField.value=packSize(item)||'';
   unit.value=item.labelUnit||'g';measure();
   codeBox.value=matched=item.barcode||'';
+  shareOptions();
   if(matched){
     codeBox.readOnly=true;
     el('useCamera').hidden=el('takeCode').hidden=el('barcodeFile').hidden=el('lookupCode').hidden=true;
@@ -376,8 +386,8 @@ async function lookup(raw){
   if(ingredientCallback&&mine.length)return suggestIngredient(mine[0].title);
   if(mine.length&&!editing){
     message.textContent='Уже есть в «Моих продуктах». Выберите упаковку для просмотра или уточнения.';
-    for(const entry of mine)action((popup.open?(scanSlot?'В меню · ':'Открыть · '):'')+entry.title,()=>{
-      if(!popup.open)return openLabelForm(entry);
+    for(const entry of mine)action((popup.open?(scanSlot?'Указать порцию · ':'Посмотреть · '):'')+entry.title,()=>{
+      if(!popup.open||!scanSlot)return openLabelForm(entry);
       const target=scanSlot;
       closeLabelForm();
       finishQuickScan(entry,target);
@@ -387,11 +397,22 @@ async function lookup(raw){
   }
   message.textContent='Ищу продукт…';
   try{
-    const index=await manifest();
-    const r=await part(index,'products',code)||await part(index,'review',code);
+    const [approved,index]=await Promise.all([editing?null:window.productCatalog.lookup(code),manifest().catch(()=>null)]);
+    if(ticket!==sequence||code!==codeValue())return;
+    if(!index&&!approved)throw Error('offline');
+    const r=approved?null:await part(index,'products',code)||await part(index,'review',code);
     if(ticket!==sequence||code!==codeValue())return;
     if(!editing&&(hasValues()||sizeField.value||amount.value!=='100')){message.textContent='Вы уже начали заполнять карточку. Поля оставлены без изменений.';return;}
-    if(ingredientCallback)return suggestIngredient(r?.[1]);
+    if(ingredientCallback)return suggestIngredient(approved?.title||r?.[1]);
+    if(approved&&!editing){
+      field('title').value=approved.title;
+      sizeField.value=approved.pack;
+      unit.value=approved.unit;
+      keys.forEach(k=>{field(k).value=approved[k];});
+      origin='catalog';measure();markMissing();
+      message.textContent=index?.flags?.[code]||'';
+      return;
+    }
     if(!r){message.textContent='Код не найден. Заполните карточку или снимите этикетку.';markMissing();return;}
     const [,title,brand,qty,basis,kcal,p,f,c,kj,,,reason,packUnit]=r;
     const values=[kcal,p,f,c];
@@ -965,12 +986,13 @@ el('stopCamera').onclick=()=>{pause();message.textContent='Камера выкл
 el('lookupCode').onclick=()=>lookup(codeValue());
 codeBox.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();lookup(codeValue());}};
 codeBox.oninput=()=>{
+  shareOptions();
   if(!el('cancelDigits').hidden||camera)pause();
   if(matched&&codeValue()!==matched){
     pause();choices.replaceChildren();message.textContent='';markMissing(false);
     el('wheelScanResult').hidden=true;
     sizeField.value='';amount.value=100;updateAmount();
-    if((origin==='off'||origin==='plain-water')&&!form.dataset.editId){
+    if((origin==='off'||origin==='catalog'||origin==='plain-water')&&!form.dataset.editId){
       for(const k of [...keys,'title'])field(k).value='';
       origin='';unit.value='g';measure();
     }

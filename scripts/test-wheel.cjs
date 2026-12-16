@@ -19,9 +19,22 @@ const {chromium}=require('playwright'),fs=require('node:fs'),assert=require('nod
   const click=s=>p.locator(s).first().click()
   const shot=async(name,sel)=>{if(shots)await p.locator(sel).first().screenshot({path:shots+'/'+name+'.png'})}
   await p.evaluate(()=>document.fonts.ready)
-  const open=async()=>{await click('#navWheel');await p.waitForFunction(()=>!document.querySelector('.wheel-tools').inert)}
-  const usePantry=async()=>{if(await p.isHidden('#wheelInput'))await click('#wheelWithFood')}
-  const type=async text=>{await usePantry();await p.fill('#wheelInput',text);await p.press('#wheelInput','Enter')}
+  const open=async()=>{await click('#navWheel');await p.waitForFunction(()=>!document.querySelector('#foodWheel').hasAttribute('aria-busy'))}
+  const usePantry=async()=>{
+    if(await p.isVisible('#wheelInput'))return
+    if(await p.isVisible('#wheelSpin')||await p.isVisible('#wheelHelp'))await click('#wheelBack')
+    if(await p.isVisible('#wheelWithFood')){
+      await click('#wheelWithFood')
+      assert(await p.isHidden('#wheelInput'))
+      await click('#wheelNext')
+    }
+  }
+  const type=async text=>{
+    await usePantry()
+    await p.fill('#wheelInput',text)
+    await click('#wheelNext')
+    assert(await p.isHidden('#wheelStage'))
+  }
   const count=async n=>assert.match(await p.innerText('#wheelList summary'),new RegExp('(^| )'+n+' блюд'))
   const personal=async()=>{
     await click('#wheelOptions summary')
@@ -43,6 +56,11 @@ const {chromium}=require('playwright'),fs=require('node:fs'),assert=require('nod
   }
   await p.setViewportSize({width:390,height:850})
   await open()
+  assert(await p.isHidden('#wheelSpin'))
+  assert(await p.isHidden('#wheelStage'))
+  await shot('paths45','#foodWheel')
+  await click('#wheelRandom')
+  assert(await p.isHidden('#wheelStage'))
   await count(376)
   assert(await p.isHidden('#wheelInput'))
   assert(await p.isHidden('#wheelSource'))
@@ -52,7 +70,7 @@ const {chromium}=require('playwright'),fs=require('node:fs'),assert=require('nod
   await p.waitForSelector('#wheelRows button')
   assert.equal(await p.locator('#wheelRows button').count(),376)
   await click('#wheelList summary')
-  await shot('wheel44','#foodWheel')
+  await shot('wheel45','#foodWheel')
   // Pin random output at the end of the range to prove the last recipe is eligible.
   const finalTitle=await p.evaluate(()=>{
     const last=allRecipeOptions().at(-1).title
@@ -80,9 +98,13 @@ const {chromium}=require('playwright'),fs=require('node:fs'),assert=require('nod
     ]
   })
   await open()
+  await click('#wheelRandom')
   await personal()
   await count(5)
-  await usePantry()
+  await click('#wheelBack')
+  await click('#wheelWithFood')
+  await click('[data-meal=breakfast]')
+  await click('#wheelNext')
   await p.locator('#wheelInput').tap()
   assert(await p.isHidden('#wheelSuggestions'))
   assert(await p.isHidden('#wheelModes'))
@@ -93,11 +115,10 @@ const {chromium}=require('playwright'),fs=require('node:fs'),assert=require('nod
   await p.locator('#wheelSuggestions button').filter({hasText:/^молоко$/i}).tap()
   assert.equal(await p.locator('#wheelTags button').count(),3)
   assert(await p.isHidden('#wheelSuggestions'))
-  await click('#wheelRandom')
+  await click('#wheelNext')
   assert(await p.isHidden('#wheelInput'))
-  await count(5)
-  await usePantry()
   await count(1)
+  await usePantry()
   assert.equal(await p.locator('#wheelTags button').count(),3)
   await click('#wheelTags button:last-child')
   assert(await p.isHidden('#wheelSpin'))
@@ -112,6 +133,7 @@ const {chromium}=require('playwright'),fs=require('node:fs'),assert=require('nod
   await p.fill('#wheelIngredient','рис')
   await click('#wheelAccept')
   assert.equal(await p.evaluate(()=>myRecipes.length),8)
+  await click('#wheelNext')
   await count(1)
   await type('яйца, яйцо, томаты, рис, курица')
   assert.equal(await p.locator('#wheelTags button').count(),5)
@@ -127,10 +149,12 @@ const {chromium}=require('playwright'),fs=require('node:fs'),assert=require('nod
   await count(2)
   const a=await spin(),b=await spin()
   assert.deepEqual([a,b].sort(),['С рисом','С томатами'])
+  await click('#wheelBack')
   await click('[data-mode=near]')
   await count(1)
   assert.equal(await spin(),'С молоком')
   assert.match(await p.innerText('#wheelLacks'),/Молоко/)
+  await click('#wheelBack')
   await click('[data-mode=ready]')
   await click('#wheelOptions summary')
   await click('#wheelBasics input')
@@ -141,10 +165,11 @@ const {chromium}=require('playwright'),fs=require('node:fs'),assert=require('nod
   await count(3)
   await p.setViewportSize({width:320,height:680})
   await p.evaluate(()=>document.body.classList.add('dark'))
-  await shot('wheelDark44','#foodWheel')
+  await shot('wheelDark45','#foodWheel')
   const chosen=await spin()
   await click('#wheelPlan')
   await p.waitForSelector('#planDate')
+  assert.equal(await p.inputValue('#planSlot'),'breakfast')
   const date=await p.inputValue('#planDate')
   await p.selectOption('#planSlot','lunch')
   await p.selectOption('#planServings','2')
@@ -152,16 +177,20 @@ const {chromium}=require('playwright'),fs=require('node:fs'),assert=require('nod
   await p.waitForSelector('[data-meal-servings="lunch:0"]')
   assert.deepEqual(await p.evaluate(day=>{const r=state.mealPlan[day].lunch[0];return [r.title,r.source,r.servings]},date),[chosen,'custom',2])
   await open()
+  await usePantry()
   await click('#wheelTags button:last-child')
   await type('ничего нет')
   assert(await p.isHidden('#wheelSpin'))
   await click('#wheelHelp')
+  await personal()
   await count(5)
   await click('#wheelClose')
   await p.evaluate(()=>{
     myRecipes=[...myRecipes.slice(0,1)].map(r=>({...r,title:'Очень длинное название домашнего рецепта с курицей, овощами и ароматными травами для большой компании'}))
   })
   await open()
+  await click('#wheelRandom')
+  await personal()
   await count(1)
   await spin()
   assert(await p.evaluate(()=>{
@@ -178,6 +207,7 @@ const {chromium}=require('playwright'),fs=require('node:fs'),assert=require('nod
     ].map(([title,ingredients],i)=>({id:'picker'+i,title,category:'Разное',ingredients,servings:1,steps:['Смешать']}))
   })
   await open()
+  await click('#wheelRandom')
   await personal()
   await type('пастеризованное яйцо, апельсиновая цедра, курица, помидор, лук')
   await count(3)
@@ -207,6 +237,7 @@ const {chromium}=require('playwright'),fs=require('node:fs'),assert=require('nod
     ]
   })
   await open()
+  await click('#wheelRandom')
   await personal()
   await count(5)
   await type('фасоль, ржаная мука, спагетти, пастеризованное яйцо, молоко')
@@ -225,6 +256,7 @@ const {chromium}=require('playwright'),fs=require('node:fs'),assert=require('nod
   await click('[data-mode=ready]')
   await count(5)
   assert.equal(await p.evaluate(()=>myRecipes.find(r=>r.id==='spice').ingredients.length),1)
+  await click('#wheelList summary')
   await p.locator('#wheelRows button').filter({hasText:'Лепёшка'}).click()
   await p.waitForSelector('#modal.open #planRecipe')
   assert.match(await p.innerText('#modalTitle'),/Лепёшка/)

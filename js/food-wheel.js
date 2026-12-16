@@ -159,6 +159,7 @@ function matches(){
   for(const entry of rows){
     const {recipe,items}=entry;
     if(source.value!=='all'&&source.value!==recipe.source||category.value&&recipe.category!==category.value)continue;
+    if(meal&&!mealGroups[meal].includes(recipe.category))continue;
     groups.any.push(entry);
     if(!products.size||!items.length)continue;
     const missing=[],used=[],check=[];
@@ -288,8 +289,60 @@ function switchMode(next){
   mode=next;
   refresh();
 }
-surprise.onclick=()=>{if(mode!=='any')switchMode('any');};
-withFood.onclick=()=>{if(mode==='any')switchMode(productMode);};
+const next=byId('wheelNext'),meals=byId('wheelMeals'),back=byId('wheelBack');
+const mealGroups={
+  breakfast:['Завтраки','Выпечка','Фрукты'],
+  lunch:['Супы','Горячие блюда','Салаты','Гарниры','Су-вид','Морепродукты'],
+  dinner:['Горячие блюда','Салаты','Гарниры','Су-вид','Морепродукты','Супы','Закуски'],
+  snack:['Закуски','Салаты','Выпечка','Десерты','Фрукты'],
+  extraSnack:['Закуски','Выпечка','Десерты','Фрукты']
+};
+const labels=new Map([...MEAL_SLOTS,['','Любой']]);
+let step='paths',meal='',byFood=false,loading=false,incomplete=false;
+for(const [key,name] of labels){
+  const button=document.createElement('button');
+  button.type='button';button.textContent=name;button.dataset.meal=key;
+  button.onclick=()=>{meal=key;category.value='';showStep('meal');};
+  meals.append(button);
+}
+function showStep(value){
+  step=dialog.dataset.step=value;
+  const ready=value==='ready',playing=value==='play',asking=value==='meal',entering=value==='food';
+  back.hidden=value==='paths';
+  byId('wheelStep').textContent=byFood?({meal:'Шаг 1 из 3',food:'Шаг 2 из 3',ready:'Шаг 3 из 3'}[value]||''):'';
+  byId('wheelQuestion').textContent=({paths:'Как выберем блюдо?',meal:'Какой приём пищи планируете?',food:'Что есть дома?',ready:byFood?'Всё готово?':'Выбираем наугад'}[value]||'');
+  byId('wheelPaths').hidden=value!=='paths';
+  meals.hidden=!asking;
+  for(const btn of meals.children)btn.setAttribute('aria-pressed',String(meal===btn.dataset.meal));
+  byId('wheelSummary').textContent=asking?(mealGroups[meal]?.join(' · ')||'Все категории') :
+    ready&&byFood?[labels.get(meal),...products.values()].join(' · '):'';
+  pantry.hidden=!entering;
+  next.hidden=!asking&&!entering;
+  optionsPanel.hidden=info.hidden=!ready;
+  dialog.querySelector('.wheel-tools').hidden=playing;
+  list.open=optionsPanel.open=false;
+  stage.hidden=!playing;
+  if(!playing){
+    hideHints();
+    disk.replaceChildren();
+    refresh();
+  }
+  dialog.scrollTop=0;
+}
+function previous(){
+  if(step==='paths'){dialog.close();return;}
+  showStep(({play:'ready',ready:byFood?'food':'paths',food:'meal',meal:'paths'})[step]);
+}
+back.onclick=previous;
+dialog.oncancel=e=>{e.preventDefault();previous();};
+surprise.onclick=()=>{byFood=false;meal='';mode='any';showStep('ready');};
+withFood.onclick=()=>{byFood=true;mode=productMode;showStep('meal');};
+next.onclick=()=>{
+  if(step==='meal')return showStep('food');
+  commit();
+  if(!products.size){input.focus();input.setCustomValidity('Добавьте хотя бы один продукт');input.reportValidity();input.setCustomValidity('');return;}
+  mode=productMode;showStep('ready');
+};
 for(const btn of modes)btn.onclick=()=>switchMode(btn.dataset.mode);
 category.onchange=source.onchange=basics.onchange=()=>refresh();
 function random(n){
@@ -424,16 +477,18 @@ function renderList(){
   listRows.scrollTop=0;
 }
 list.ontoggle=renderList;
-function refresh(preserve=false){
-  const selected=preserve&&choice;
+function refresh(){
   cancelSpin();
   history.clear();choice=null;result.hidden=help.hidden=true;
+  spin.hidden=help.hidden=list.hidden=byId('wheelModes').hidden=true;
+  dialog.querySelector('.wheel-play').hidden=true;
+  if(step!=='ready')return;
+  optionsPanel.hidden=loading;
+  if(loading){info.textContent='Подбираю блюда…';return;}
   const groups=matches();
   pool=groups[mode];
   const randomMode=mode==='any';
-  surprise.setAttribute('aria-pressed',String(randomMode));
-  withFood.setAttribute('aria-pressed',String(!randomMode));
-  pantry.hidden=randomMode;
+  for(const opt of category.options)opt.disabled=!!(meal&&opt.value&&!mealGroups[meal].includes(opt.value));
   byId('wheelModes').hidden=randomMode||!products.size;
   const filters=[];
   if(source.value!=='all')filters.push(source.selectedOptions[0].text);
@@ -452,24 +507,19 @@ function refresh(preserve=false){
   renderList();
   byId('wheelBasics').hidden=mode==='any';
   spin.disabled=!pool.length;
-  spin.textContent='Крутить колесо';spin.classList.remove('again');
-  stage.hidden=!pool.length;
+  spin.textContent='Крутить';spin.classList.remove('again');
+  stage.hidden=step!=='play'||!pool.length;
   spin.hidden=!pool.length;
   if(pool.length){
     const text={
-      any:'',
+      any:'У каждого блюда равный шанс.',
       matched:'Совпал хотя бы один продукт.',
       ready:'Проверьте количество по рецепту.',
       near:'Не хватает одного или двух продуктов.'
     };
-    info.textContent=text[mode];
-    const retained=selected&&pool.find(entry=>entry.id===selected.id);
-    if(retained){
-      paint([retained],true);
-      announce(retained,true);
-    }else paint(sample(pool));
+    info.textContent=text[mode]+(incomplete?' Часть каталога недоступна.':'');
   }else if(!groups.any.length){
-    info.textContent=source.value==='custom'?'Здесь пока нет личных рецептов с составом и шагами.':'Для этих фильтров нет блюд.';
+    info.textContent=source.value==='custom'&&!meal&&!category.value?'Здесь пока нет личных рецептов с составом и шагами.':'Для этих фильтров нет блюд.';
     help.textContent='Показать все рецепты';help.hidden=false;
     help.onclick=()=>{category.value='';source.value='all';refresh();};
   }else if(!products.size){
@@ -501,6 +551,7 @@ spin.onclick=async()=>{
   if(animation)return;
   if(mode!=='any')commit();
   if(!pool.length)return;
+  if(step!=='play')showStep('play');
   if(history.size>=pool.length){
     history.clear();
     if(choice&&pool.length>1)history.add(choice.id);
@@ -533,7 +584,7 @@ byId('wheelPlan').onclick=()=>{
   if(!choice)return;
   const r=choice.recipe;
   dialog.close();
-  planRecipe(r,r.source,1,null,true);
+  planRecipe(r,r.source,1,meal||null,true);
 };
 async function openWheel(){
   if(dialog.open)return;
@@ -541,28 +592,37 @@ async function openWheel(){
   const ticket=++generation;
   if(!initialized){
     add([...(state.pantryTags||[]),byId('pantryInput').value].join(','));
-    mode=products.size?'matched':'any';initialized=true;
+    initialized=true;
   }
   drawTags();
   hideHints();
   optionsPanel.open=false;
   list.open=false;list.hidden=true;
-  info.textContent='Подбираю блюда…';
-  dialog.querySelector('.wheel-tools').inert=true;
+  loading=true;dialog.setAttribute('aria-busy','true');
   stage.hidden=spin.hidden=result.hidden=help.hidden=true;
+  byFood=false;meal='';mode='any';category.value='';source.value='all';input.value='';
+  showStep('paths');
   dialog.showModal();
   dialog.scrollTop=0;
-  const [ready]=await Promise.all([ensureRecipeSearchIndex(),document.fonts.load('600 18px Lora','Блюдо').catch(()=>{})]);
+  const [ready]=await Promise.all([ensureRecipeSearchIndex().catch(()=>false),document.fonts.load('600 18px Lora','Блюдо').catch(()=>{})]);
   if(!dialog.open||ticket!==generation)return;
+  loading=false;incomplete=!ready;
+  dialog.removeAttribute('aria-busy');
   collect();refresh();
-  if(!ready)info.textContent='Не удалось загрузить весь каталог. Проверьте подключение и откройте колесо снова.';
+  if(step==='food'&&input.value)showHints();
   if(cloudUser&&cloudLibraryLoadedForUser!==cloudUser.id){
     ensureCloudLibraryLoaded({silent:true}).then(async()=>{
       if(animation)await animation.finished.catch(()=>{});
       if(ticket!==generation||!dialog.open)return;
-      collect();refresh(true);
+      collect();if(step!=='play')refresh();
     }).catch(()=>{});
   }
+}
+const lights=dialog.querySelector('.wheel-lights');
+for(let i=0;i<32;i++){
+  const lamp=document.createElement('i');
+  lamp.style.setProperty('--angle',i*11.25+'deg');
+  lights.append(lamp);
 }
 byId('wheelCamera').append(byId('homeScan').querySelector('svg').cloneNode(true));
 byId('wheelCamera').onclick=()=>{
@@ -577,7 +637,7 @@ byId('wheelCamera').onclick=()=>{
 byId('navWheel').onclick=openWheel;
 byId('wheelClose').onclick=()=>dialog.close();
 dialog.onclose=()=>{generation++;cancelSpin();};
-window.tableBookWheel={reset(){
+window.tableBookWheel={back:previous,reset(){
   generation++;cancelSpin();dialog.close();initialized=false;
   list.open=false;list.hidden=true;listRows.replaceChildren();
   for(const btn of modes)btn.querySelector('span').textContent='';

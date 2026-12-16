@@ -226,6 +226,16 @@ function createRestCloudClient(){
       delete(){query.action='delete';return api;},
       limit(n){query.limitN=n;return executeSelect();},
       maybeSingle(){return executeSelect(true);},
+      abortSignal(signal){query.signal=signal;return api;},
+      async insert(row){
+        try{
+          await refreshSession();
+          const data=await request('/rest/v1/'+encodeURIComponent(table),{
+            method:'POST',token:session?.access_token,headers:{Prefer:'return=minimal'},body:JSON.stringify(row)
+          });
+          return {data,error:null};
+        }catch(error){return {data:null,error};}
+      },
       async upsert(row,opts={}){await refreshSession(); const onConflict=opts.onConflict?`?on_conflict=${encodeURIComponent(opts.onConflict)}`:''; try{const data=await request(`/rest/v1/${encodeURIComponent(table)}${onConflict}`,{method:'POST',headers:Object.assign(headers(session?.access_token),{'Prefer':'resolution=merge-duplicates,return=representation'}),body:JSON.stringify(row)}); return {data,error:null}}catch(error){return {data:null,error}}},
       then(resolve,reject){return (query.action==='delete'?executeDelete():executeSelect()).then(resolve,reject);}
     };
@@ -244,7 +254,7 @@ function createRestCloudClient(){
       await refreshSession();
       const params=queryParams();
       const extra={}; if(query.head) extra['Prefer']=query.count?`count=${query.count}`:'';
-      try{const data=await request(`/rest/v1/${encodeURIComponent(table)}?${params.toString()}`,{method:query.head?'HEAD':'GET',headers:Object.assign(headers(session?.access_token),extra)}); return {data:single?(Array.isArray(data)?(data[0]||null):data):data,error:null}}catch(error){return {data:null,error}}
+      try{const data=await request(`/rest/v1/${encodeURIComponent(table)}?${params.toString()}`,{method:query.head?'HEAD':'GET',signal:query.signal,headers:Object.assign(headers(session?.access_token),extra)}); return {data:single?(Array.isArray(data)?(data[0]||null):data):data,error:null}}catch(error){return {data:null,error}}
     }
     async function executeDelete(){
       await refreshSession();
@@ -506,6 +516,7 @@ function clearInMemoryPersonalData(){
   resetShoppingList();
   mealAccountGeneration++;
   window.tableBookWheel?.reset();
+  window.productCatalog?.reset();
   mealDayWrites.clear();
   cloudMealSaveTimers.forEach(timer=>clearTimeout(timer));
   cloudMealSaveTimers.clear();
@@ -1142,6 +1153,8 @@ function restoreRoute(route){
 function goBackPage(){
   if($('#quickScan')?.open){closeLabelForm();return;}
   if($('.plan-recipe[open]')){$('.plan-recipe').close();return;}
+  if($('#barcodeCatalog')?.open){$('#barcodeCatalog').close();return;}
+  if($('#foodWheel')?.open){window.tableBookWheel.back();return;}
   flushMealDraftBeforeNavigation();
   if($('#mealPickerModal') && !$('#mealPickerModal').hidden){closeMealDishPicker(); return;}
   if($('#modal')?.classList.contains('open')){closeModalInstant(); return;}
@@ -2783,6 +2796,7 @@ function setCloudUser(user){
   if(prevId!==(user?.id||null)) flushPendingLocalChanges();
   cloudUser=user||null;
   if(prevId!==cloudUser?.id){
+    window.productCatalog?.reset();
     cloudAutoSyncDoneForUser=null;
     cloudLibraryLoadedForUser=null;
     cloudLibraryLoad=null;
@@ -4448,6 +4462,10 @@ function saveLabelProduct(event){
   let title=data.get('title').trim(),id=form.dataset.editId;
   let original=myRecipes.find(r=>r.id===id);
   if(id&&(!original?.labelProduct||!isPersonalProduct(original))) return;
+  const sharing=$('#shareProduct').checked;
+  if(sharing&&(!cloudUser||!window.productScan.valid(data.get('barcode').trim())||!(Number(data.get('packageSize'))>0)))
+    return alert('Для общего справочника нужны вход в аккаунт, штрихкод и фасовка.');
+  const packageTitle=title;
   if(!title||!Number.isFinite(weight)||weight<=0) return alert('Укажите название и вес порции.');
   const labelUnit=data.get('labelUnit')==='ml'?'ml':'g';
   const packageSize=Number(data.get('packageSize'))||null;
@@ -4480,10 +4498,11 @@ function saveLabelProduct(event){
   $('#productFilter').value='';
   persistLibraryEntry(product);
   if(quick)finishQuickScan(product,scanSlot);
+  if(sharing)window.productCatalog.submit({...product,title:packageTitle});
 }
 function finishQuickScan(product,slot){
   if(slot)planRecipe(product,'custom',1,slot,true);
-  else openRecipe(product.id,'custom');
+  else window.productCatalog.notice(cloudUser?'Сохранено в «Моих продуктах»':'Сохранено в «Моих продуктах» до закрытия страницы');
 }
 function renderMyRecipes(){
   const box=$('#myRecipesList'), empty=$('#myEmpty');
@@ -4940,7 +4959,7 @@ function planRecipe(recipe,source,servings,slot,fromScan=false){
   count.value=String(Math.min(servings,12));
   const amount=dialog.querySelector('#planAmount');
   function showAmount(){
-    const label=count.value!=='1'?'На порцию':unitName==='мл'?'Сколько выпила':'Сколько съела';
+    const label=count.value!=='1'?'На порцию':'Размер порции';
     $('#planAmountLabel').textContent=label+', '+unitName;
     $('#planTotal').textContent=window.productScan.summary(recipe.nutrition100,amount.valueAsNumber*Number(count.value),recipe.labelUnit);
   }

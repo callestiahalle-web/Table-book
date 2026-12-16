@@ -24,10 +24,11 @@
 <script src="./js/chef-food-reference.js?v=20261212-kbju1" defer></script>
 <script src="./js/nutrition-additions.js?v=20261212-kbju1" defer></script>
 <script src="./js/nutrition-measures.js?v=20261213-30" defer></script>
-<script src="./js/app.js?v=20261216-wheel41" fetchpriority="high" defer></script>
+<script src="./js/app.js?v=20261216-wheel45" fetchpriority="high" defer></script>
 <script src="./js/barcode-digits.js?v=39" defer></script>
-<script src="./js/product-scan.js?v=41" defer></script>
-<script src="./js/food-wheel.js?v=44" defer></script>
+<script src="./js/product-scan.js?v=45" defer></script>
+<script src="./js/community-products.js?v=45" defer></script>
+<script src="./js/food-wheel.js?v=45" defer></script>
 <script>
   // Both themes share the same watercolor files.
   const startsDark=(()=>{
@@ -60,8 +61,8 @@
 <link rel="stylesheet" href="./css/style.css?v=20261212-drag" />
 <link rel="stylesheet" href="./css/watercolor.css?v=1">
 <link rel="stylesheet" href="./css/winter.css?v=20261216-library35">
-<link rel="stylesheet" href="./css/product-scan.css?v=39">
-<link rel="stylesheet" href="./css/food-wheel.css?v=44">
+<link rel="stylesheet" href="./css/product-scan.css?v=45">
+<link rel="stylesheet" href="./css/food-wheel.css?v=45">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
@@ -102,22 +103,27 @@
 </header>
 <dialog id="foodWheel" aria-labelledby="wheelTitle">
   <header class="wheel-head">
+    <button id="wheelBack" type="button" aria-label="На шаг назад" hidden>‹</button>
     <h2 id="wheelTitle">Колесо вкусов</h2>
     <button id="wheelClose" type="button" aria-label="Закрыть колесо" autofocus>×</button>
   </header>
   <div class="wheel-body">
+    <div class="wheel-decor" aria-hidden="true"></div>
     <div class="wheel-tools">
+      <small id="wheelStep"></small>
       <h3 id="wheelQuestion">Как выберем блюдо?</h3>
       <div id="wheelPaths" role="group" aria-labelledby="wheelQuestion">
-        <button type="button" id="wheelRandom" aria-pressed="true">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h2c5 0 8 12 13 12h3m-3-3 3 3-3 3M3 18h2c2 0 3.5-2 4.5-3.5M14 9c1.3-2 2.6-3 4-3h3m-3-3 3 3-3 3"/></svg>Наугад
+        <button type="button" id="wheelRandom">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h2c5 0 8 12 13 12h3m-3-3 3 3-3 3M3 18h2c2 0 3.5-2 4.5-3.5M14 9c1.3-2 2.6-3 4-3h3m-3-3 3 3-3 3"/></svg><span>Рандом<small>Выбрать из всех рецептов</small></span>
         </button>
-        <button type="button" id="wheelWithFood" aria-pressed="false" aria-controls="wheelPantry">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10h18l-2.5 10h-13ZM6 10l4-7m8 7-4-7M10 14v2.5m4-2.5v2.5"/></svg>По продуктам
+        <button type="button" id="wheelWithFood" aria-controls="wheelMeals">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10h18l-2.5 10h-13ZM6 10l4-7m8 7-4-7M10 14v2.5m4-2.5v2.5"/></svg><span>По продуктам<small>Из того, что есть дома</small></span>
         </button>
       </div>
+      <div id="wheelMeals" hidden role="group" aria-labelledby="wheelQuestion"></div>
+      <p id="wheelSummary"></p>
       <form id="wheelPantry" hidden autocomplete="off">
-        <label for="wheelInput">Что есть дома?</label>
+        <label for="wheelInput">Введите через запятую или отсканируйте</label>
         <div class="wheel-entry">
           <input type="text" id="wheelInput" placeholder="Яйца, сыр…" autocomplete="off" maxlength="300" enterkeyhint="done" aria-controls="wheelSuggestions">
           <button type="submit" aria-label="Добавить продукты">+</button>
@@ -126,6 +132,7 @@
         <div id="wheelSuggestions" role="group" aria-label="Подсказки продуктов" hidden></div>
         <div id="wheelTags"></div>
       </form>
+      <button type="button" id="wheelNext" hidden>Далее</button>
       <div id="wheelModes" role="group" aria-label="Какие блюда выбрать" hidden>
         <button type="button" data-mode="matched">Совпадения <span></span></button>
         <button type="button" data-mode="ready">Всё есть <span></span></button>
@@ -150,7 +157,7 @@
     </div>
     <div class="wheel-play">
       <div id="wheelStage">
-        <div id="wheelDisk"></div>
+        <div id="wheelDisk"></div><div class="wheel-lights" aria-hidden="true"></div>
         <div class="wheel-pin" aria-hidden="true"></div>
         <div class="wheel-hub" aria-hidden="true"></div>
       </div>
@@ -234,6 +241,7 @@
 <section id="scanTools" hidden>
   <button type="button" class="btn primary" id="startBarcode">Сканировать штрихкод</button>
   <button type="button" class="btn ghost" id="enterBarcode">Ввести код</button>
+  <button type="button" class="btn ghost" id="openCatalog">Общий справочник</button>
   <details><summary>Мировая база · 4,66 млн кодов</summary>
     <p>Поиск загружает только нужные части. Для поиска без сети после открытия страницы можно сохранить всю базу на этом устройстве.</p>
     <button class="btn ghost" type="button" id="downloadCodes">Скачать базу · 143 МБ</button>
@@ -314,6 +322,8 @@
   </fieldset>
   <label class="verify-label" id="labelVersion" hidden><input type="checkbox" id="newVersion">Сохранить отдельной версией для новой упаковки</label>
   <label class="verify-label" id="labelCheck" hidden><input type="checkbox" id="labelVerified">Сверила название, фасовку и КБЖУ с упаковкой</label>
+  <label class="verify-label" id="shareBox" hidden><input type="checkbox" id="shareProduct">Добавить в общий справочник</label>
+  <small id="shareNote" hidden>На проверку отправятся название, код, фасовка и КБЖУ на 100 г или мл. После одобрения они будут доступны всем.</small>
   <small id="guestProduct" hidden>Без входа продукт останется только до закрытия страницы.</small>
   <div class="actions"><button type="submit" class="btn primary">Сохранить</button><button type="button" id="cancelLabel" class="btn ghost">Отмена</button></div>
 </form>
@@ -328,5 +338,10 @@
 <div class="modal" id="modal" role="dialog" aria-modal="true"><article class="dialog" id="dialog"><header class="dialog-head" id="dialogHead"><div class="dialog-title"><div><div class="tags" id="modalTags"></div><h2 id="modalTitle"></h2></div><button class="close" id="closeModal">×</button></div></header><div class="dialog-body" id="modalBody"></div><div id="recipeActions" hidden></div></article></div>
 <div class="meal-picker-modal" id="mealPickerModal" hidden><article class="meal-picker-dialog"><header class="meal-picker-head"><div><span id="mealPickerSlotLabel">Приём пищи</span><h3 id="mealPickerTitle">Выберите блюдо</h3></div><button class="close" id="closeMealPicker" type="button" aria-label="Закрыть">×</button></header><div class="meal-picker-body"><label class="meal-picker-search"><span class="meal-picker-search-icon" aria-hidden="true">⌕</span><input class="meal-search" id="mealPickerSearch" type="search" inputmode="search" autocomplete="off" aria-label="Поиск блюда" placeholder="Название или ингредиент"></label><button class="meal-picker-back" id="mealPickerBack" type="button" hidden>← Назад</button><div class="meal-pick-grid meal-pick-grid-modal" id="mealPickerGrid"></div><p class="meal-picker-note" id="mealPickerNote"></p></div></article></div>
 
+<dialog id="barcodeCatalog" aria-labelledby="barcodeHeading">
+  <header><h2 id="barcodeHeading">Общий справочник</h2><button class="btn ghost" type="button" aria-label="Закрыть справочник">×</button></header>
+  <div id="catalogBody"></div>
+</dialog>
+<div id="scanNotice" role="status" hidden></div>
 </body>
 </html>
