@@ -162,6 +162,41 @@ const {chromium}=require('playwright'),fs=require('node:fs'),assert=require('nod
   await click('#wheelRows button')
   await p.waitForSelector('#modal.open #planRecipe')
   assert.match(await p.innerText('#modalTitle'),/Салат/)
+  await p.evaluate(()=>{
+    closeModalInstant()
+    window.tableBookWheel.reset()
+    const make=(id,title,ingredients,step,extra={})=>({id,title,category:'Разное',ingredients,steps:[step],servings:1,...extra})
+    myRecipes=[
+      make('legacy','Лепёшка',['Ржаная мука — 40 г'],'Добавьте по желанию чеснок.',{source:'base',weeklyMenuOnly:true}),
+      make('spice','Пряные бобы',['Фасоль — 150 г'],'Смешайте 1 ч. л. паприки, 1 ч. л. копчёной паприки, по 1/2 ч. л. карри, чили и соли.'),
+      make('pasta','Паста с травами',['Гречневые спагетти — 80 г'],'Не добавляйте чеснок.'),
+      make('eggs','Завтрак',['Яйцо — 1 шт.'],'Отварите вкрутую.'),
+      make('drink','Коктейль',['Безлактозное молоко 1,5% — 80 мл'],'Перемешайте.'),
+      make('product','Напиток',['Молоко — 100 мл'],'Разогрейте.',{productOnly:true})
+    ]
+  })
+  await open()
+  await p.selectOption('#wheelSource','custom')
+  await count(5)
+  await type('фасоль, ржаная мука, спагетти, пастеризованное яйцо, молоко')
+  await count(5)
+  await click('#wheelList summary')
+  await p.waitForSelector('#wheelRows button')
+  assert.equal(await p.locator('#wheelRows strong').first().textContent(),'Лепёшка')
+  assert.equal(await p.locator('#wheelRows .wheel-available',{hasText:'Всё есть'}).count(),1)
+  const listing=await p.locator('#wheelRows button').allTextContents()
+  assert(listing.some(row=>row.includes('Уточнить вид — Гречневые спагетти')))
+  assert(listing.some(row=>row.includes('целое яйцо в скорлупе')))
+  assert(listing.some(row=>row.includes('Уточнить вид — Безлактозное молоко 1,5%')))
+  assert(listing.some(row=>/паприка .*копчёная паприка .*карри .*чили .*/.test(row)))
+  assert(!listing.some(row=>row.includes('чеснок')))
+  await type('паприка, копченая паприка, чили, карри, гречневые спагетти, яйцо, безлактозное молоко')
+  await click('[data-mode=ready]')
+  await count(5)
+  assert.equal(await p.evaluate(()=>myRecipes.find(r=>r.id==='spice').ingredients.length),1)
+  await p.locator('#wheelRows button').filter({hasText:'Лепёшка'}).click()
+  await p.waitForSelector('#modal.open #planRecipe')
+  assert.match(await p.innerText('#modalTitle'),/Лепёшка/)
   console.log('OK: wheel, full pool, navigation, matching, missing products, no repeats, mobile, meal planning')
   assert.deepEqual(errors,[])
  }finally{await browser.close()}

@@ -14,6 +14,12 @@ let mode='any',rows=[],pool=[],choice=null,animation=null,generation=0,initializ
 const pluralDishes=n=>n+' '+plural(n,['блюдо','блюда','блюд']);
 const clean=normalizePortionName;
 const synonyms=[
+  [/^(?:овсянка|обычная овсянка|овсяные хлопья|хлопья овсяные)$/,'овсяные хлопья'],
+  [/^(?:молоко кокосовое|кокосовое молоко)(?: aroy-?d)?$/,'кокосовое молоко'],
+  [/^(?:молоко безлактозное|безлактозное молоко)$/,'безлактозное молоко'],
+  [/^рис (?:белый )?(?:сухой|вареный|отварной|готовый)$/,'рис'],
+  [/^рис (японский|круглозерный|длиннозерный) (?:сухой|вареный|отварной|готовый)$/,'$1 рис'],
+  [/^яичная лапша(?: sen soy)?$/,'яичная лапша'],
   [/^(?:цедра апельсина|апельсиновая цедра)$/,'апельсиновая цедра'],
   [/^(?:цедра лимона|лимонная цедра)$/,'лимонная цедра'],
   [/^(?:пастеризованн(?:ое|ые) (?:яйцо|яйца)|(?:яйцо|яйца) пастеризованн(?:ое|ые)|пастеризованный меланж)$/,'пастеризованное яйцо'],
@@ -47,9 +53,9 @@ const synonyms=[
   [/^(?:картошка|картофель|очищенный картофель)$/,'картофель']
 ];
 function keyOf(text){
-  const value=clean(text).replace(/^(?:свежий|свежая|свежие|очищенные|очищенный) /,'')
+  const value=clean(String(text).replace(/\s+\d+(?:[.,]\d+)?\s*%$/,'')).replace(/^(?:свежий|свежая|свежие|очищенные|очищенный) /,'')
     .replace(/ (?:по вкусу|по желанию|для подачи|без скорлупы|необязательно)$/,'');
-  for(const [pattern,key] of synonyms)if(pattern.test(value))return key;
+  for(const [pattern,key] of synonyms)if(pattern.test(value))return value.replace(pattern,key);
   // Resolve inflections without collapsing distinct ingredients into a parent
   // (rice vinegar, coconut milk, tomato paste, chicken stock, etc.).
   if(/^(?:морков|картош|картоф|помидор|огур|чеснок|кабач|цукини|цуккини|яиц|куриц|гречк)[а-я]*$/.test(value))
@@ -58,6 +64,30 @@ function keyOf(text){
 }
 function alternatives(name){
   return name.split(/\s+или\s+/i).map(keyOf).filter(Boolean);
+}
+// Some older cards specify measured seasonings only in the instructions.
+// Only infer clear additions. Never put derived ingredients back into the recipe.
+function stepSeasonings(steps){
+  const result=new Set();
+  for(const step of steps){
+    const text=String(step).toLowerCase().replace(/ё/g,'е').replace(/(ч|ст)\.\s*л\./g,'$1 л');
+    for(const sentence of text.split(/[.!?;]+/)){
+      if(/если |можно |без |вместо |не добав|не использ|по вкусу/.test(sentence))continue;
+      const required=sentence.split(/по желанию|необязательн/)[0];
+      if(!/смешайте|добавьте|приправьте|соедините|вмешайте|посыпьте|всыпьте/.test(required))continue;
+      const add=/смешайте|соедините/.test(required)?/\d+\s*(?:ч л|ст л|г\s)/.test(required):true;
+      if(!add)continue;
+      for(const token of required.split(/,\s+|\s+и\s+/)){
+        if(/(?:^|\s)не\s|или |соус|паст[ауы]|приправ[ауы]|сладкий чили/.test(token))continue;
+        if(/паприк[а-я]*\s*$/.test(token))result.add(/копчен/.test(token)?'копчёная паприка':'паприка');
+        if(/(?:^|\s)карри\s*$/.test(token))result.add('карри');
+        if(/(?:^|\s)чили\s*$/.test(token))result.add('чили');
+        if(/(?:^|\s)чеснок[а-я]*\s*$/.test(token))result.add(/сушен/.test(token)?'сушёный чеснок':'чеснок');
+        if(/сушен[а-я]+ петрушк[а-я]*\s*$/.test(token))result.add('сушёная петрушка');
+      }
+    }
+  }
+  return result;
 }
 function needed(recipe){
   const indexed=recipe.source!=='custom'&&!recipe.userEdited&&recipe.ingredientSearch?.length;
@@ -68,7 +98,7 @@ function needed(recipe){
   for(const line of lines){
     const raw=indexed?line:parseIngredientAmount(line).name;
     const name=String(raw||'').replace(/\s*\([^)]*\)/g,'').trim();
-    const parts=/^фарш из /i.test(name)?[name]:name.split(/,\s*|\s+и\s+/i);
+    const parts=/^фарш из /i.test(name)?[name]:name.split(/,(?!\d)\s*|\s+и\s+/i);
     for(const part of parts){
       const keys=alternatives(part);
       const id=keys.join('|');
@@ -76,10 +106,21 @@ function needed(recipe){
       if(keys.length&&(!optional||!items.has(id)))items.set(id,{keys,name:part,optional});
     }
   }
+  if(items.size&&(recipe.source==='custom'||recipe.userEdited)){
+    const listed=new Set([...items.values()].flatMap(part=>part.keys));
+    for(const name of stepSeasonings(recipe.steps||[])){
+      const key=keyOf(name);
+      if(!listed.has(key))items.set(key,{keys:[key],name:name+' (из шагов)'});
+    }
+  }
+  if(items.has('яйца')&&/вкрутую|всмятку|глазунь|в скорлупе/i.test(recipe.title+' '+(recipe.steps||[]).join(' ')))
+    items.get('яйца').whole=true;
   return [...items.values()];
 }
 function available(have,key){
   if(have.has(key))return true;
+  if(key==='спагетти'&&[...have].some(k=>/^(?:цельнозерновые|гречневые) спагетти$/.test(k)))return true;
+  if(key==='молоко'&&have.has('безлактозное молоко'))return true;
   if(key==='яйца'&&have.has('пастеризованное яйцо'))return true;
   if(key==='томаты'&&have.has('черри'))return true;
   if(key==='макароны'&&have.has('спагетти'))return true;
@@ -94,6 +135,20 @@ function available(have,key){
   if(key==='сыр'&&[...have].some(k=>/^(моцарелла|пармезан|чеддер|сулугуни|твердый сыр)$/.test(k)))return true;
   return false;
 }
+// A broad search should also find specific varieties without promising that
+// the user's product meets the recipe's exact requirements.
+function related(chosen,key){
+  if(chosen.has('спагетти')&&/^(?:цельнозерновые|гречневые) спагетти$/.test(key))return true;
+  if(chosen.has('рис')&&/^(?:(?:японский|круглозерный|длиннозерный) рис|рис (?:для суши|жасмин|басмати|арборио))$/.test(key))return true;
+  if(chosen.has('молоко')&&key==='безлактозное молоко')return true;
+  return false;
+}
+function requirements(entry){
+  const parts=[];
+  if(entry.check?.length)parts.push('Уточнить вид — '+entry.check.join(', '));
+  if(entry.missing?.length)parts.push('Докупить — '+entry.missing.join(', '));
+  return parts.join('. ');
+}
 function matches(){
   const chosen=new Set(products.keys()),have=new Set(chosen);
   if(basics.checked)staple.forEach(k=>have.add(k));
@@ -103,26 +158,37 @@ function matches(){
     if(source.value!=='all'&&source.value!==recipe.source||category.value&&recipe.category!==category.value)continue;
     groups.any.push(entry);
     if(!products.size||!items.length)continue;
-    const missing=[],used=[];
+    const missing=[],used=[],check=[];
     for(const part of items){
+      if(part.whole&&chosen.has('пастеризованное яйцо')&&!chosen.has('яйца')){
+        check.push('целое яйцо в скорлупе');
+        continue;
+      }
       if(part.keys.some(k=>available(chosen,k)))used.push(part.name);
+      else if(!part.optional&&part.keys.some(k=>related(chosen,k)))check.push(part.name);
       else if(!part.optional&&!part.keys.some(k=>available(have,k)))missing.push(part.name);
     }
-    if(!used.length)continue;
-    const match={...entry,missing,used};
+    if(!used.length&&!check.length)continue;
+    const match={...entry,missing,used,check};
     groups.matched.push(match);
+    if(check.length)continue;
     if(!missing.length)groups.ready.push(match);
     else if(missing.length<=2)groups.near.push(match);
   }
-  groups.matched.sort((a,b)=>a.missing.length-b.missing.length||b.used.length-a.used.length);
+  groups.matched.sort((a,b)=>a.missing.length-b.missing.length||a.check.length-b.check.length||b.used.length-a.used.length);
   return groups;
 }
 function collect(){
   const suggestions=new Set(productTagSystem?.availableTags||[]);
   const categories=new Set();
   rows=[];
-  for(const recipe of allRecipeOptions()){
-    if(!recipe.title||isPersonalProduct(recipe)||recipe.labelProduct||recipe.weeklyMenuOnly||isLegacyDuplicateRecipe(recipe))continue;
+  // Use the same collections as their respective screens. An imported personal
+  // dish can retain legacy source or menu flags after it has been edited.
+  const options=catalogRecipes().map(r=>({...r,source:'base'}))
+    .concat(personalDishes().map(r=>({...r,source:'custom'})))
+    .sort((a,b)=>(a.category||'').localeCompare(b.category||'','ru')||(a.title||'').localeCompare(b.title||'','ru'));
+  for(const recipe of options){
+    if(!recipe.title)continue;
     if(recipe.source==='custom'&&!recipe.steps?.some(step=>String(step).trim()))continue;
     const items=needed(recipe);
     if(!items.length)continue;
@@ -301,8 +367,8 @@ function renderList(){
     addLine('strong',r.title);
     addLine('small',[r.source==='custom'?'Мои рецепты':r.country,r.category].filter(Boolean).join(' · '));
     if(entry.used){
-      addLine('small','Совпало — '+entry.used.join(', '),'wheel-available');
-      if(entry.missing.length)addLine('small','Докупить — '+entry.missing.join(', '),'wheel-missing');
+      if(entry.used.length)addLine('small','Совпало — '+entry.used.join(', '),'wheel-available');
+      if(requirements(entry))addLine('small',requirements(entry),'wheel-missing');
       else addLine('small','Всё есть','wheel-available');
     }
     fragment.append(button);
@@ -363,7 +429,7 @@ function announce(entry,silent=false){
   const r=entry.recipe;
   byId('wheelWinner').textContent=r.title;
   byId('wheelMeta').textContent=[r.source==='custom'?'Мои рецепты':r.country,r.category,r.totalTime||r.time].filter(v=>v&&v!=='—').join(' · ');
-  byId('wheelLacks').textContent=entry.missing?.length?'Докупить — '+entry.missing.join(', '):entry.used?'Всё есть. Проверьте количество по рецепту.':'';
+  byId('wheelLacks').textContent=requirements(entry)||(entry.used?'Всё есть. Проверьте количество по рецепту.':'');
   result.hidden=false;
   spin.classList.add('again');
   spin.textContent='Крутить ещё';
