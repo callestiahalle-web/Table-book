@@ -1,6 +1,7 @@
-// Included only in the Android build, after the main Table book scripts.
+// Both editions use one account and the same kitchen ledger.
 (() => {
-  if (!window.Capacitor?.isNativePlatform?.() || window.tableBookKitchen) return;
+  if (window.tableBookKitchen) return;
+  const native = !!window.Capacitor?.isNativePlatform?.();
 
   const dishIds = ['it-bruschetta', 'cn-tomato-egg', 'med-fish'];
   const dialog = document.createElement('dialog');
@@ -9,10 +10,20 @@
   document.body.append(dialog);
   let room = null;
 
+  // Keep the browser Back button inside the site while the modal is open.
+  // The Android activity already delegates its Back button to back().
+  function rememberRoom() {
+    if (native || history.state?.tableBookKitchen) return;
+    try { history.pushState({...history.state, tableBookKitchen: true}, ''); }
+    catch { /* The in-page Back button still works in a restricted webview. */ }
+  }
+
   function close() {
+    const leaveEntry = room && !native && history.state?.tableBookKitchen;
     room = null;
     dialog.replaceChildren();
     if (dialog.open) dialog.close();
+    if (leaveEntry) history.back();
   }
 
   function back() {
@@ -20,6 +31,12 @@
     if (!room?.frame.contentWindow?.kitchenBack?.()) close();
     return true;
   }
+
+  if (!native) window.addEventListener('popstate', () => {
+    if (!room || history.state?.tableBookKitchen) return;
+    back();
+    if (room) rememberRoom();
+  });
 
   dialog.addEventListener('cancel', event => {
     event.preventDefault();
@@ -33,7 +50,7 @@
     // The global outside-click handler would otherwise dismiss the sign-in form.
     event.stopPropagation();
     const more = document.getElementById('navMore');
-    if (event.currentTarget.id === 'kitchenMenu') more.focus({preventScroll: true});
+    if (event.currentTarget.id === 'kitchenMenu' && more.offsetWidth) more.focus({preventScroll: true});
     more.setAttribute('aria-expanded', 'false');
     if (!cloudUser?.id) {
       openTopAuth('login');
@@ -45,7 +62,7 @@
     const frame = document.createElement('iframe');
     frame.id = 'kitchenFrame';
     frame.title = 'Моя кухня';
-    frame.src = './mobile/kitchen/index.html';
+    frame.src = './mobile/kitchen/index.html?v=51';
     room = {uid: cloudUser.id, frame};
     frame.addEventListener('load', () => {
       frame.contentDocument?.addEventListener('keydown', e => {
@@ -57,6 +74,7 @@
     });
     dialog.append(frame);
     dialog.showModal();
+    rememberRoom();
   }
 
   function entry(id) {
@@ -69,7 +87,7 @@
     return button;
   }
   const menu = entry('kitchenMenu');
-  menu.className = 'phone-only';
+  if (native) menu.className = 'phone-only';
   menu.textContent = 'Моя кухня';
   document.getElementById('extraLinks').prepend(menu);
   const home = entry('kitchenOpen');

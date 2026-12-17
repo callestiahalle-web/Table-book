@@ -5684,7 +5684,7 @@ const importBtn=$('#importData'), backupFile=$('#backupFile');
 if(importBtn&&backupFile) importBtn.onclick=()=>backupFile.click();
 if(backupFile) backupFile.onchange=()=>{importUserData(backupFile.files[0]); backupFile.value='';};
 document.addEventListener('click',e=>{const panel=$('#topAuthPanel'), wrap=$('#topAuth'); if(panel && wrap && !panel.hidden && !wrap.contains(e.target)) closeTopAuth();});
-document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#foodWheel')?.open&&!$('.plan-recipe[open]')&&!$('#quickScan')?.open){closeTopAuth(); closeModalInstant(); closeMealDishPicker();}});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#kitchenDialog')?.open&&!$('#foodWheel')?.open&&!$('.plan-recipe[open]')&&!$('#quickScan')?.open){closeTopAuth(); closeModalInstant(); closeMealDishPicker();}});
 initializeNavigationIcons();
 function boot(){
 

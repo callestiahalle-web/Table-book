@@ -932,6 +932,7 @@
   });
   root.addEventListener('keydown', (ev) => {
     if (!scrim.hidden && ev.key === 'Escape') {
+      ev.preventDefault();
       ev.stopPropagation();
       close();
     }

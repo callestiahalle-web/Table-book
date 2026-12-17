@@ -1,4 +1,11 @@
 @layer winter {
+  @media (min-width: 961px) {
+    .book-header .book-nav:has(#kitchenMenu:not(.phone-only)) {
+      --gap: clamp(12px, 1.55vw, 32px) !important;
+      padding-inline: 0 !important;
+    }
+  }
+
   #home #kitchenOpen {
     display: flex;
     align-items: center;

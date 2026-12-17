@@ -1,5 +1,5 @@
 // Run after "node scripts/prepare-mobile.mjs" with Playwright and PGlite 0.3.14.
-// No cloud requests or real accounts. Exercise both APK documents against the actual SQL.
+// Set KITCHEN_WEB=1 to test the web edition. No cloud requests or real accounts.
 const { chromium } = require('playwright');
 const { PGlite } = require('@electric-sql/pglite');
 const assert = require('node:assert/strict');
@@ -8,7 +8,8 @@ const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const { test } = require('node:test');
 
-test('Authenticated mobile kitchen, purchases, inventory and garden', async (t) => {
+const web = process.env.KITCHEN_WEB === '1';
+test('Authenticated ' + (web ? 'web' : 'mobile') + ' kitchen, purchases, inventory and garden', async (t) => {
   const db = new PGlite();
   t.after(() => db.close());
   const uid = randomUUID(),
@@ -30,7 +31,7 @@ test('Authenticated mobile kitchen, purchases, inventory and garden', async (t) 
     calls = [];
   p.on('pageerror', (e) => errs.push(e.message));
   p.setDefaultTimeout(4600);
-  const base = path.resolve(process.env.MOBILE_WEB || 'www');
+  const base = path.resolve(process.env.MOBILE_WEB || (web ? '.' : 'www'));
   const shots = process.env.SCREEN_DIR;
   const shot = async (n) => {
     if (shots) {
@@ -38,16 +39,17 @@ test('Authenticated mobile kitchen, purchases, inventory and garden', async (t) 
       await p.screenshot({ path: path.join(shots, n + '.png') });
     }
   };
-  await p.route('**/*', (r) => {
+  const serveLocal = (root) => (r) => {
     const url = new URL(r.request().url()),
-      f = path.resolve(base, '.' + (url.pathname === '/' ? '/index.html' : url.pathname));
-    if (url.host !== 'test.local' || !f.startsWith(base + path.sep) || !fs.existsSync(f)) return r.abort();
+      f = path.resolve(root, '.' + (url.pathname === '/' ? '/index.html' : url.pathname));
+    if (url.host !== 'test.local' || !f.startsWith(root + path.sep) || !fs.existsSync(f)) return r.abort();
     return r.fulfill({ path: f });
-  });
-  await p.addInitScript(() => (window.Capacitor = { isNativePlatform: () => true }));
+  };
+  await p.route('**/*', serveLocal(base));
+  if (!web) await p.addInitScript(() => (window.Capacitor = { isNativePlatform: () => true }));
   let offline = false,
     session = uid;
-  await p.exposeFunction('rpcTest', async (args) => {
+  const rpcTest = async (args) => {
     if (offline) return { status: 0, error: { message: 'Failed to fetch' } };
     calls.push(args.p_action);
     try {
@@ -69,10 +71,11 @@ test('Authenticated mobile kitchen, purchases, inventory and garden', async (t) 
       errs.push(e.message);
       return { error: { message: e.message } };
     }
-  });
-  const login = async (id) => {
+  };
+  await p.exposeFunction('rpcTest', rpcTest);
+  const login = async (id, page = p) => {
     session = id;
-    await p.evaluate((id) => {
+    await page.evaluate((id) => {
       cloud.rpc = (name, args) =>
         name === 'kitchen_action' ? window.rpcTest(args) : Promise.resolve({ data: null });
       setCloudUser({ id });
@@ -101,6 +104,24 @@ test('Authenticated mobile kitchen, purchases, inventory and garden', async (t) 
   await p.locator('#topAuthPanel').waitFor();
   assert.equal(calls.length, 0);
   await login(uid);
+  if (web) {
+    assert.equal(await p.locator('script[src*="android-updates"]').count(), 0);
+    for (const width of [961, 1024, 1121, 1131, 1280, 1440, 1920]) {
+      await p.setViewportSize({width, height: 900});
+      await p.locator('#kitchenMenu').waitFor();
+      const right = await p.locator('.reader-tools').evaluate(el => el.getBoundingClientRect().right);
+      assert(right <= width + 1, 'Header width ' + width + ' overflows to ' + right);
+    }
+    await p.locator('#kitchenMenu').click();
+    await balance(120);
+    await click('tasks');
+    await p.goBack();
+    await f.locator('.scrim').waitFor({state: 'hidden'});
+    await balance(120);
+    await p.goBack();
+    await p.locator('#kitchenFrame').waitFor({state: 'detached'});
+    await p.setViewportSize({width: 390, height: 844});
+  }
   await p.locator('#navMore').tap();
   await p.locator('#kitchenMenu').waitFor();
   await shot('menu');
@@ -116,6 +137,23 @@ test('Authenticated mobile kitchen, purchases, inventory and garden', async (t) 
   await click('style:1');
   await click('apply:1');
   await balance(20);
+  if (web && process.env.KITCHEN_MOBILE_DIR) {
+    // A separate browser context cannot see this tab's cache or localStorage.
+    const phone = await browser.newPage({ viewport: {width: 390, height: 844}, isMobile: true });
+    phone.on('pageerror', e => errs.push(e.message));
+    await phone.route('**/*', serveLocal(path.resolve(process.env.KITCHEN_MOBILE_DIR)));
+    await phone.addInitScript(() => (window.Capacitor = {isNativePlatform: () => true}));
+    await phone.exposeFunction('rpcTest', rpcTest);
+    await phone.goto('https://test.local/');
+    await phone.locator('#countryGrid button').first().waitFor();
+    await login(uid, phone);
+    await phone.locator('#kitchenOpen').click();
+    const room = phone.frameLocator('#kitchenFrame');
+    assert.equal((await room.locator('.balance').innerText()).trim(), '20');
+    await room.locator('[data-do="go:2"]').click();
+    assert.equal(await room.locator('[data-do="style:1"]').getAttribute('aria-pressed'), 'true');
+    await phone.close();
+  }
   await click('style:2');
   assert.equal(await f.locator('[data-do="apply:2"]').count(), 0);
   await click('close');
@@ -189,7 +227,7 @@ test('Authenticated mobile kitchen, purchases, inventory and garden', async (t) 
   await back();
   await open();
   await f.locator('.tb-app.night').waitFor();
-  for (const width of [320, 360, 390, 430]) {
+  for (const width of web ? [320, 360, 390, 430, 768, 960, 1024, 1366] : [320, 360, 390, 430]) {
     await p.setViewportSize({ width, height: 800 });
     for (const action of ['go:0', 'go:1', 'go:2', 'type:1']) {
       await click(action);
@@ -197,6 +235,15 @@ test('Authenticated mobile kitchen, purchases, inventory and garden', async (t) 
     }
   }
   await shot('dark');
+  if (web) {
+    await click('go:0');
+    await click('tasks');
+    await p.keyboard.press('Escape');
+    await f.locator('.scrim').waitFor({state:'hidden'});
+    await balance(6);
+    await p.keyboard.press('Escape');
+    await p.locator('#kitchenFrame').waitFor({state: 'detached'});
+  }
   assert.deepEqual(errs, []);
   assert.equal(calls.filter((a) => a === 'recipe').length, 1);
 });
