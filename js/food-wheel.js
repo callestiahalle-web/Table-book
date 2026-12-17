@@ -9,7 +9,7 @@ const info=byId('wheelInfo'),result=byId('wheelResult'),help=byId('wheelHelp');
 const list=byId('wheelList'),listRows=byId('wheelRows');
 const optionsPanel=byId('wheelOptions'),pantry=byId('wheelPantry'),hints=byId('wheelSuggestions');
 const kinds=byId('wheelKinds');
-const quickKinds=new Set(Array.from(kinds.children,button=>button.dataset.value));
+const selectedCategories=new Set();
 const surprise=byId('wheelRandom'),withFood=byId('wheelWithFood');
 let suggestions=[],productMode='matched';
 const modes=[...dialog.querySelectorAll('[data-mode]')];
@@ -160,10 +160,11 @@ function matches(){
   const groups={ready:[],near:[],matched:[],any:[]};
   for(const entry of rows){
     const {recipe,items}=entry;
-    if(source.value!=='all'&&source.value!==recipe.source||category.value&&recipe.category!==category.value)continue;
-    // A meal provides defaults. An explicit dish category overrides those defaults,
-    // while the chosen meal still determines the calendar slot.
-    if(!category.value&&meal&&!mealGroups[meal].includes(recipe.category))continue;
+    if(source.value!=='all'&&source.value!==recipe.source)continue;
+    // Explicit categories form a union. Meal defaults apply only for «Любое».
+    if(selectedCategories.size){
+      if(!selectedCategories.has(recipe.category))continue;
+    }else if(meal&&!mealGroups[meal].includes(recipe.category))continue;
     groups.any.push(entry);
     if(!products.size||!items.length)continue;
     const missing=[],used=[],check=[];
@@ -204,9 +205,11 @@ function collect(){
     if(recipe.category)categories.add(recipe.category);
     items.forEach(item=>item.keys.forEach(key=>names.add(key)));
   }
-  if(!quickKinds.has(category.value)&&!categories.has(category.value))category.value='';
-  const otherCategories=[...categories].filter(name=>!quickKinds.has(name)).sort((a,b)=>a.localeCompare(b,'ru'));
-  makeFilter(category,otherCategories.map(name=>[name,name]));
+  // Keep the selection even when a refresh temporarily leaves a category empty.
+  for(const name of selectedCategories)categories.add(name);
+  const ordered=orderedCategories([...categories].map(category=>({category})));
+  const choices=ordered.map(name=>[name,name==='Горячие блюда'?'Горячее':name]);
+  makeFilter(category,[...choices,['','Любое']]);
   suggestions=[...names].map(label=>({label,search:clean(label),key:keyOf(label)}))
     .sort((a,b)=>a.label.length-b.label.length||a.label.localeCompare(b.label,'ru'));
 }
@@ -305,7 +308,7 @@ let step='paths',meal='',byFood=false,loading=false,incomplete=false;
 for(const [key,name] of labels){
   const button=document.createElement('button');
   button.type='button';button.textContent=name;button.dataset.meal=key;
-  button.onclick=()=>{meal=key;category.value='';showStep('meal');};
+  button.onclick=()=>{meal=key;showStep('meal');};
   meals.append(button);
 }
 function showStep(value){
@@ -348,33 +351,41 @@ next.onclick=()=>{
 };
 for(const btn of modes)btn.onclick=()=>switchMode(btn.dataset.mode);
 const sources=[['all','Все рецепты'],['custom','Мои рецепты'],['base','Кухни мира']];
-function setFilter(group,value){
-  if(group.value===value)return;
-  group.value=value;
+function toggleCategory(value){
+  if(!value)selectedCategories.clear();
+  else if(selectedCategories.has(value))selectedCategories.delete(value);
+  else selectedCategories.add(value);
   refresh();
 }
-for(const button of kinds.children)button.onclick=()=>setFilter(category,button.dataset.value);
 function makeFilter(group,items){
   const buttons=items.map(([value,label])=>{
     const button=document.createElement('button');
     button.type='button';
     button.dataset.value=value;
     button.textContent=label;
-    button.onclick=()=>setFilter(group,value);
+    if(group===category)button.insertAdjacentHTML('afterbegin',chapterArt(value));
+    button.onclick=()=>{
+      if(group===category)return toggleCategory(value);
+      if(source.value===value)return;
+      source.value=value;
+      refresh();
+    };
     return button;
   });
   group.replaceChildren(...buttons);
 }
 function syncFilters(){
-  for(const group of [source,category,kinds]){
-    const value=group===source?source.value:category.value;
+  for(const group of [source,category]){
     for(const button of group.children){
-      button.setAttribute('aria-pressed',String(value===button.dataset.value));
+      const key=button.dataset.value;
+      const active=group===source?key===source.value:
+        (key?selectedCategories.has(key):!selectedCategories.size);
+      button.setAttribute('aria-pressed',String(active));
     }
   }
 }
 makeFilter(source,sources);
-source.value='all';category.value='';
+source.value='all';
 basics.onchange=()=>refresh();
 function random(n){
   const limit=4294967296-4294967296%n;
@@ -580,6 +591,7 @@ function refresh(){
   history.clear();choice=null;result.hidden=help.hidden=true;
   spin.hidden=list.hidden=byId('wheelModes').hidden=true;
   dialog.querySelector('.wheel-play').hidden=true;
+  const hint=byId('wheelKindHint');
   kinds.hidden=step!=='ready'||loading;
   if(step!=='ready')return;
   optionsPanel.hidden=loading;
@@ -589,10 +601,11 @@ function refresh(){
   const randomMode=mode==='any';
   syncFilters();
   byId('wheelModes').hidden=randomMode||!products.size;
-  const filters=[];
-  if(source.value!=='all')filters.push(sources.find(([key])=>key===source.value)[1]);
-  if(!quickKinds.has(category.value))filters.push(category.value);
-  optionsPanel.querySelector('summary span').textContent=filters.join(' · ')||'Другие категории и сборник';
+  optionsPanel.querySelector('summary span').textContent=source.value==='all'
+    ?(randomMode?'Сборник рецептов':'Сборник и базовые продукты')
+    :sources.find(([key])=>key===source.value)[1];
+  const count=selectedCategories.size;
+  hint.textContent=count>1?'Выбрано '+count+' '+plural(count,['категория','категории','категорий']):'Можно выбрать несколько категорий';
   dialog.querySelector('.wheel-play').hidden=!pool.length;
   dialog.classList.toggle('wheel-empty',!pool.length);
   for(const btn of modes){
@@ -622,9 +635,9 @@ function refresh(){
       help.onclick=()=>switchMode(productMode);
     }
   }else if(!groups.any.length){
-    info.textContent=source.value==='custom'&&!meal&&!category.value?'Здесь пока нет личных рецептов с составом и шагами.':'Для этих фильтров нет блюд.';
-    help.textContent=category.value?'Сбросить тип блюда':'Все сборники';help.hidden=false;
-    help.onclick=()=>{if(category.value)category.value='';else source.value='all';refresh();};
+    info.textContent=source.value==='custom'&&!meal&&!selectedCategories.size?'Здесь пока нет личных рецептов с составом и шагами.':'Для этих фильтров нет блюд.';
+    help.textContent=selectedCategories.size?'Сбросить категории':'Все сборники';help.hidden=false;
+    help.onclick=()=>{if(selectedCategories.size)selectedCategories.clear();else source.value='all';refresh();};
   }else if(!products.size){
     info.textContent='Введите продукты через запятую или отсканируйте штрихкод.';
   }else{
@@ -714,7 +727,7 @@ async function openWheel(){
   list.open=false;list.hidden=true;
   loading=true;dialog.setAttribute('aria-busy','true');
   stage.hidden=spin.hidden=result.hidden=help.hidden=true;
-  byFood=false;meal='';mode='any';category.value='';source.value='all';input.value='';
+  byFood=false;meal='';mode='any';selectedCategories.clear();source.value='all';input.value='';
   showStep('paths');
   dialog.showModal();
   dialog.scrollTop=0;
@@ -757,7 +770,7 @@ window.tableBookWheel={back:previous,reset(){
   for(const btn of modes)btn.querySelector('span').textContent='';
   products.clear();history.clear();rows=[];pool=[];choice=null;
   productMode='matched';mode='any';suggestions=[];hideHints();
-  category.replaceChildren();category.value='';source.value='all';input.value='';basics.checked=true;
+  category.replaceChildren();selectedCategories.clear();source.value='all';input.value='';basics.checked=true;
   for(const id of ['wheelTags','wheelSuggestions','wheelWinner','wheelMeta','wheelLacks','wheelDisk'])byId(id).replaceChildren();
 }};
 })();
