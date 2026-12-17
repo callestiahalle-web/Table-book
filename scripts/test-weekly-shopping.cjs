@@ -43,7 +43,7 @@ const result=await page.evaluate(async()=>{
   setShoppingWeek(-1);await renderShoppingList();check(bought().checked,'lost checks switching week')
   setMealDishServings('dinner',0,2)
   openMealDay('2027-01-03',{scroll:false})
-  check(mealDraft.dinner[0].servings===2&&mealDayCalories(mealDraft)===200,'draft lost')
+  check(mealDraft.dinner[0].servings===2&&mealDayCalories(mealDraft)===100,'batch size changed personal intake')
   saveMealDay();await renderShoppingList();check(txt().includes('1000 мл')&&!basket().querySelector('input:checked'),'quantity changed')
   clearMealDay();saveMealDay();await renderShoppingList()
   check(!state.mealPlan['2027-01-03']&&txt().includes('500 мл'),'delete')

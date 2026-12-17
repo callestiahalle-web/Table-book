@@ -82,6 +82,24 @@ body #mealview #mealDayEditor .meal-serving-control select{width:72px!important;
 body #mealview #mealDayEditor .meal-remove{display:grid!important;place-items:center;width:44px!important;height:44px!important;font:500 24px/1 var(--ui)!important;color:var(--berry)!important;padding:0!important}
 body #mealview #mealDayEditor .meal-remove:hover{background:var(--rose)!important}
 body #mealview #mealDayEditor .meal-dish-row :focus-visible{outline:2px solid var(--tb-gold)!important;outline-offset:1px!important}
+body #mealview #mealDayEditor .meal-dish-open small{white-space:pre-line!important}
+body #mealview #mealDayEditor .meal-intake[hidden],body .plan-recipe [hidden]{display:none!important}
+body #mealview #mealDayEditor .meal-intake:not([hidden]){
+ display:grid!important;grid-column:1/-1;order:1;align-items:center;gap:3px 6px;grid-template-columns:minmax(0,1fr) 14px;
+ background:var(--sage)!important;color:var(--pine)!important;border:0!important;border-radius:10px!important;
+ padding:9px 11px!important;text-align:left!important;width:100%!important;min-width:0!important;height:auto!important;box-shadow:none!important;
+ font:600 14px/1.35 var(--ui)!important;box-sizing:border-box;white-space:normal!important
+}
+body #mealview #mealDayEditor .meal-intake small{grid-column:1;font:400 13px/1.4 var(--ui);color:inherit!important}
+body #mealview #mealDayEditor .meal-intake::after{content:'›';font:22px/1 var(--ui);grid-area:1/2/3/3}
+body .plan-recipe:has(.plan-intake) form{gap:10px}
+body .plan-recipe :is(#planBatch,#planMineTotal){white-space:pre-line;font:400 14px/1.45 var(--ui);color:var(--muted)}
+body .plan-recipe .plan-intake{display:grid;min-width:0;gap:8px;padding:12px;background:var(--sage);border-radius:14px}
+body .plan-recipe .plan-intake label[for]{font:600 16px/1.3 var(--ui);color:var(--pine);margin:0}
+body .plan-recipe .plan-unit,body .plan-recipe .plan-yield{display:grid;grid-template-columns:minmax(0,1fr) 100px;align-items:center;gap:8px}
+body .plan-recipe .plan-yield,body .plan-recipe #planMineTotal{color:var(--pine);font-size:14px}
+body .plan-recipe .plan-intake :is(input,select){width:100%;font-size:16px!important}
+body .plan-recipe #planYieldHint{color:var(--pine)}
 @container (max-width: 500px){
  body #mealview #mealDayEditor .meal-dish-row{grid-template-columns:minmax(0,1fr) 44px!important;row-gap:5px!important}
  body #mealview #mealDayEditor .meal-dish-open{grid-column:1/-1;padding:5px 4px 10px!important;border-bottom:1px solid var(--frost)!important;border-radius:0!important}

@@ -1502,6 +1502,33 @@ function mealMonthRange(monthKey){
   const next=new Date(year,month,1);
   return {start:`${monthKey}-01`,end:`${monthKeyFromDate(next)}-01`};
 }
+// servings is the planned batch (shopping). Old entries used it for both totals.
+function batchCount(value){
+  return Math.max(1,Math.min(999,Math.round(Number(value)||1)));
+}
+function separateMealPortion(recipe){
+  return !!recipe&&!isPersonalProduct(recipe)&&!recipe.labelProduct;
+}
+function mealConsumption(item){
+  const weight=Number.isFinite(item?.portionGrams)&&item.portionGrams>0?
+    {portionGrams:item.portionGrams,...(item.estimatedPortion?{estimatedPortion:true}:{})}:{};
+  if(weight.portionGrams&&Number.isFinite(item.eatenGrams)&&item.eatenGrams>=0)return {...weight,eatenGrams:item.eatenGrams};
+  return Number.isFinite(item?.eatenServings)&&item.eatenServings>=0?{...weight,eatenServings:item.eatenServings}:{};
+}
+function personalCount(item){
+  if(item?.portionGrams>0&&item.eatenGrams>=0)return item.eatenGrams/item.portionGrams;
+  return item?.eatenServings??batchCount(item?.servings);
+}
+function recipePortionGrams(recipe){
+  if(!(recipe?.weight>0)||recipe.labelUnit==='ml'||unknownWaterWeight(recipe))return 0;
+  return recipe.weight/Math.max(1,Number(recipe.servings)||1);
+}
+function selectBatch(select,value){
+  const count=batchCount(value);
+  if(select.options.length>12&&Number(select.lastElementChild.value)!==count)select.lastElementChild.remove();
+  if(count>12&&select.options.length===12)select.add(new Option(String(count),String(count)));
+  if(Number(select.value)!==count)select.value=String(count);
+}
 function normalizeMealItem(item){
   const incomingId=String(item?.id||'');
   const legacyReplacementId=LEGACY_DUPLICATE_RECIPE_REFS[incomingId]||'';
@@ -1513,7 +1540,7 @@ function normalizeMealItem(item){
   const legacyWorkLunch=incomingId==='week-20260824-lunch-turkey-container'||incomingId==='week-20260825-lunch-chicken-container';
   return {
     id:canonicalRecipeId(id,source),source,title:replacementId?'':String(item?.title||'').trim(),
-    servings:Math.max(1,Math.min(12,Math.round(Number(item?.servings)||1))),
+    servings:batchCount(item?.servings),...mealConsumption(item),
     ...(source==='custom'&&Number.isFinite(item?.portionAmount)&&item.portionAmount>0&&['g','ml'].includes(item.portionUnit)
       ?{portionAmount:item.portionAmount,portionUnit:item.portionUnit}:{}),
     mealBadge:legacyWorkLunch||/контейнер\s+на\s+работу/iu.test(incomingBadge)?'Приготовлено с вечера · обед на работу':incomingBadge,
@@ -1769,6 +1796,7 @@ function getRecipeByRef(ref){
 }
 function recipeToMealRef(recipe){
   const ref={id:String(recipe.id),source:recipe.source==='custom'?'custom':'base',title:recipe.title||'Без названия',servings:1};
+  if(separateMealPortion(recipe))Object.assign(ref,{servings:batchCount(recipe.servings),eatenServings:1});
   if(recipe.labelProduct&&recipe.weight>0)Object.assign(ref,{portionAmount:Number(recipe.weight),portionUnit:recipe.labelUnit||'g'});
   return ref;
 }
@@ -1881,9 +1909,30 @@ function scaledMacro(recipe,perServing,key,portions){
 function mealRecipeNutrition(item,recipe=getRecipeByRef(item)){
   if(item?.portionAmount)recipe=withMealPortion(recipe,item);
   const value=recipe?nutritionOf(recipe):null;
-  const servings=Math.max(1,Math.min(12,Math.round(Number(item?.servings)||1)));
+  const servings=separateMealPortion(recipe)?personalCount(item):batchCount(item?.servings);
   return {kcal:scaledMacro(recipe,value,'kcal',servings),protein:scaledMacro(recipe,value,'protein',servings),
     fat:scaledMacro(recipe,value,'fat',servings),carbs:scaledMacro(recipe,value,'carbs',servings)};
+}
+function mealMacrosText(item,recipe){
+  const n=mealRecipeNutrition(item,recipe),raw=nutritionOf(recipe);
+  if(!['kcal','protein','fat','carbs'].some(k=>raw?.[k]>0))return 'Недостаточно данных для КБЖУ';
+  const display=key=>Number.isFinite(raw[key])?fmt(n[key]):'—';
+  return '≈ '+display('kcal')+' ккал · Б '+display('protein')+' · Ж '+display('fat')+' · У '+display('carbs')+' г';
+}
+function mealGramsText(grams,estimated){
+  return grams>0?' · '+(estimated?'≈ ':'')+fmt(grams)+' г':'';
+}
+function mealBatchText(item,recipe){
+  const count=batchCount(item.servings);
+  const weight=item.portionGrams||recipePortionGrams(recipe);
+  return 'Всего · '+count+' '+plural(count,['порция','порции','порций'])+
+    mealGramsText(weight*count,item.portionGrams?item.estimatedPortion:recipe.weightEstimated);
+}
+function personalAmountText(item,recipe){
+  if(item.eatenGrams!=null)return fmt(item.eatenGrams)+' г';
+  const count=personalCount(item);
+  return String(Number(count.toFixed(3))).replace('.',',')+' порц.'+
+    mealGramsText((item.portionGrams||recipePortionGrams(recipe))*count,item.portionGrams?item.estimatedPortion:recipe.weightEstimated);
 }
 function mealRecipeCalories(item){return mealRecipeNutrition(item).kcal;}
 function mealDayNutrition(day){
@@ -2214,14 +2263,20 @@ function makeMealDishRow(slot,index){
   row.className='meal-dish-row';
   row.innerHTML='<button class="meal-dish-open" type="button"><span></span><small></small></button>'+
     '<label class="meal-serving-control"><span>Порции</span><select>'+mealServingOptions+'</select></label>'+
+    '<button type="button" class="meal-intake" hidden><span></span><small></small></button>'+
     '<button class="meal-remove" type="button" aria-label="Убрать блюдо">×</button>';
   const open=row.firstElementChild,select=row.querySelector('select'),remove=row.lastElementChild;
   select.dataset.mealServings=remove.dataset.removeMeal=slot+':'+index;
+  const intake=row.querySelector('.meal-intake');
+  intake.onclick=()=>{
+    const item=mealDraft?.[slot]?.[index],recipe=item&&getRecipeByRef(item);
+    if(separateMealPortion(recipe))planRecipe(recipe,item.source,item.servings,slot,false,item);
+  };
   select.onchange=()=>setMealDishServings(slot,index,Number(select.value));
   remove.onclick=()=>removeMealDish(slot,index);
   open.onclick=()=>{
     const item=mealDraft?.[slot]?.[index];
-    if(item){closeMealDishPicker();openRecipe(item.id,item.source,item.portionAmount?getRecipeByRef(item):null,{planned:item.servings,plannedSlot:slot});}
+    if(item){closeMealDishPicker();openRecipe(item.id,item.source,item.portionAmount?getRecipeByRef(item):null,{planned:separateMealPortion(getRecipeByRef(item))?null:item.servings,plannedSlot:slot});}
   };
   return row;
 }
@@ -2259,21 +2314,39 @@ function renderMealDayEditor(){
       const row=list.children[index]||list.appendChild(makeMealDishRow(slot,index));
       const open=row.firstElementChild,select=row.querySelector('select');
       const r=getRecipeByRef(item),title=r?.title||item.title||'Рецепт удалён';
-      const calories=mealRecipeNutrition(item,r).kcal;
-      const servings=Math.max(1,Math.min(12,Math.round(Number(item.servings)||1)));
-      const description=isPersonalProduct(r)?['Мои продукты',r.labelProduct&&r.weight?fmt(r.weight*servings)+(r.labelUnit==='ml'?' мл':' г'):null]:[mealCountryLabel(Object.assign({source:item.source},r)),r?.category];
-      const meta=r?[...description,calories>0||r.labelProduct?`≈ ${fmt(calories)} ккал`:null,item.mealBadge||(item.source==='custom'?null:r.mealBadge||r.batchLabel)].filter(Boolean).join(' · '):'Рецепт недоступен';
+      const servings=batchCount(item.servings),separate=separateMealPortion(r);
+      const intake=row.querySelector('.meal-intake');
+      intake.hidden=!separate;
+      const label=select.previousElementSibling;
+      const caption=separate?'Готовлю':'Порции';
+      if(label.textContent!==caption)label.textContent=caption;
+      let meta='Рецепт недоступен';
+      if(separate){
+        const batch=mealBatchText(item,r);
+        const batchMacros=mealMacrosText({servings},r);
+        meta=batch+'\n'+batchMacros+(item.mealBadge?'\n'+item.mealBadge:'');
+        const mine='Моя порция · '+personalAmountText(item,r),macros=mealMacrosText(item,r);
+        if(intake.firstElementChild.textContent!==mine)intake.firstElementChild.textContent=mine;
+        if(intake.lastElementChild.textContent!==macros)intake.lastElementChild.textContent=macros;
+        intake.dataset.mealIntake=slot+':'+index;
+        intake.setAttribute('aria-label',mine+' · '+title+' · '+macros+' · Изменить');
+      }else if(r){
+        delete intake.dataset.mealIntake;
+        const calories=mealRecipeNutrition(item,r).kcal;
+        meta=['Мои продукты',r.labelProduct&&r.weight?fmt(r.weight*servings)+(r.labelUnit==='ml'?' мл':' г'):null,
+          calories>0||r.labelProduct?'≈ '+fmt(calories)+' ккал':null].filter(Boolean).join(' · ');
+      }
       const key=item.source+':'+item.id;
       if(open.dataset.openMeal!==key) open.dataset.openMeal=key;
       if(open.disabled!==!r) open.disabled=!r;
       open.classList.toggle('missing',!r);
       if(open.firstElementChild.textContent!==title){
         open.firstElementChild.textContent=title;
-        select.setAttribute('aria-label','Количество порций для '+title);
+        select.setAttribute('aria-label',(separate?'Сколько приготовить · ':'Количество порций для ')+title);
         row.lastElementChild.setAttribute('aria-label','Убрать из меню · '+title);
       }
       if(open.lastElementChild.textContent!==meta) open.lastElementChild.textContent=meta;
-      if(Number(select.value)!==servings) select.value=String(servings);
+      selectBatch(select,servings);
     });
   });
   updateMealDayModeUi();
@@ -2385,9 +2458,11 @@ function clearMealDay(){
 }
 function setMealDishServings(slot,index,value){
   if(!mealDraft||!Array.isArray(mealDraft[slot])||!mealDraft[slot][index]) return;
-  const servings=Math.max(1,Math.min(12,Math.round(Number(value)||1)));
+  const servings=batchCount(value);
   if(mealDraft[slot][index].servings===servings) return;
-  mealDraft[slot][index].servings=servings;
+  const item=mealDraft[slot][index];
+  if(separateMealPortion(getRecipeByRef(item))&&item.eatenServings==null&&item.eatenGrams==null)item.eatenServings=item.servings;
+  item.servings=servings;
   mealDraftDirty=true;
   renderMealDayEditor();
   persistMealDraft();
@@ -2533,7 +2608,7 @@ function shoppingRecipeRows(recipe){
 function shoppingIngredientRows(recipe,selectedServings=1){
   if(!recipe||recipe.skipShopping) return [];
   const servings=Math.max(1,Number(recipe.servings)||1);
-  const ratio=Math.max(1,Math.min(12,Math.round(Number(selectedServings)||1)))/servings;
+  const ratio=batchCount(selectedServings)/servings;
   const scale=recipe.preparedForNextDay?Math.max(1,ratio):ratio;
   return shoppingRecipeRows(recipe).map(row=>({...row,amount:row.amount*scale}));
 }
@@ -2888,10 +2963,10 @@ function mealNutritionDashboardHtml(nutrition){
   const empty=n.kcal<=0&&n.protein<=0&&n.fat<=0&&n.carbs<=0;
   const estimated=MEAL_SLOTS.some(([slot])=>mealDraft?.[slot]?.some(item=>{
     const r=getRecipeByRef(item);
-    return !r||r.nutritionEstimated||r.unmatchedIngredients?.length||!r.nutrition?.kcal||
+    return !r||item.estimatedPortion||r.nutritionEstimated||r.unmatchedIngredients?.length||!r.nutrition?.kcal||
       (item.source==='custom'&&nutritionWarnings(r).length>0);
   }));
-  const title=estimated?'За день · расчёт неполный':empty?'Блюда пока не выбраны':'За день · выбранные порции';
+  const title=empty&&!mealPlanHasItems(mealDraft)?'Блюда пока не выбраны':estimated?'Мои порции · расчёт неполный':'За день · мои порции';
   return `<div class="meal-day-energy"><div class="meal-energy-title"><span>${title}</span></div><div class="meal-ring-dashboard">${mealNutritionRing('Калории',n.kcal,target?.kcal||0,'ккал','calories',{large:true})}<div class="meal-macro-rings">${mealNutritionRing('Белки',n.protein,target?.protein||0,'г','protein')}${mealNutritionRing('Жиры',n.fat,target?.fat||0,'г','fat')}${mealNutritionRing('Углеводы',n.carbs,target?.carbs||0,'г','carbs')}</div></div><small>${target?'Ориентиры БЖУ: 20% / 30% / 50% суточной энергии. Значения информационные.':'Заполните пол, возраст, рост, вес и активность в профиле, чтобы видеть личную суточную норму.'}</small></div>`;
 }
 function updateCabinetInfo(){
@@ -4950,20 +5025,98 @@ function fodmapIngredientMark(value){
   return `<i class="fodmap-dot ${result.level}" title="${esc(result.label)}" aria-label="FODMAP: ${esc(result.short)}"></i>`;
 }
 function fodmapLegendHtml(){return '<div class="fodmap-legend" aria-label="Подсказка FODMAP"><span><i class="fodmap-dot green"></i>низкий</span><span><i class="fodmap-dot yellow"></i>зависит от порции</span><span><i class="fodmap-dot red"></i>высокий</span><small>Ориентир: переносимость и размер порции индивидуальны.</small></div>';}
-function planRecipe(recipe,source,servings,slot,fromScan=false){
+function mealIntakeEditor(dialog,recipe,count){
+  const mine=dialog.querySelector('#planMine'),unit=dialog.querySelector('#planUnit');
+  const output=dialog.querySelector('#planYield'),hint=dialog.querySelector('#planYieldHint');
+  const batch=dialog.querySelector('#planBatch'),total=dialog.querySelector('#planMineTotal');
+  let perPortion=0,estimated=false,previous=1,measured=false;
+  const round=value=>Number(value.toFixed(3));
+  function read(){
+    const value=mine.valueAsNumber,portions=Number(count.value);
+    if(!(value>=0))return null;
+    if(unit.value==='g'){
+      if(!(output.valueAsNumber>0))return null;
+      return {eatenGrams:value,portionGrams:output.valueAsNumber/portions,...(estimated?{estimatedPortion:true}:{})};
+    }
+    return {eatenServings:value,...(measured&&perPortion?{portionGrams:perPortion}:{})};
+  }
+  function preview(){
+    const portions=Number(count.value),grams=unit.value==='g',item=read();
+    output.required=grams;
+    output.disabled=!grams;
+    output.closest('label').hidden=hint.hidden=!grams;
+    hint.textContent=estimated?'Вес примерный. Уточните его после приготовления.':'Укажите вес всего готового блюда без посуды.';
+    batch.textContent=mealBatchText({servings:portions,...item},recipe)+'\n'+mealMacrosText({servings:portions},recipe);
+    total.textContent=item?'В дневной итог'+(grams?'':mealGramsText(perPortion*item.eatenServings,estimated))+'\n'+mealMacrosText(item,recipe):
+      grams&&!output.value?'Для расчёта нужен вес готового блюда.':'Введите количество от нуля.';
+  }
+  function reset(existing,initial){
+    selectBatch(count,existing?.servings??initial);
+    perPortion=existing?.portionGrams||recipePortionGrams(recipe);
+    estimated=existing?.portionGrams?!!existing.estimatedPortion:!!recipe.weightEstimated;
+    measured=!!existing?.portionGrams&&!estimated;
+    previous=Number(count.value);
+    output.value=perPortion?round(perPortion*previous):'';
+    unit.value=existing?.eatenGrams!=null?'g':'servings';
+    mine.value=existing?.eatenGrams??existing?.eatenServings??existing?.servings??1;
+    preview();
+  }
+  count.onchange=()=>{
+    if(previous!==Number(count.value))output.value=perPortion?round(perPortion*Number(count.value)):'';
+    previous=Number(count.value);
+    preview();
+  };
+  mine.oninput=preview;
+  output.oninput=()=>{
+    estimated=false;
+    measured=true;
+    perPortion=output.valueAsNumber>0?output.valueAsNumber/Number(count.value):0;
+    preview();
+  };
+  unit.onchange=()=>{
+    const value=mine.valueAsNumber;
+    mine.value=perPortion&&value>=0?round(unit.value==='g'?value*perPortion:value/perPortion):(unit.value==='g'?'':1);
+    preview();
+  };
+  function apply(item){
+    const value=read();
+    if(!value)return false;
+    delete item.eatenServings;
+    delete item.portionGrams;
+    delete item.eatenGrams;
+    delete item.estimatedPortion;
+    Object.assign(item,value,{servings:Number(count.value)});
+    return true;
+  }
+  return {reset,apply};
+}
+function planRecipe(recipe,source,servings,slot,fromScan=false,editing=null){
+  const separate=separateMealPortion(recipe);
+  const title=editing?'Порции в меню':'Добавить в меню';
   const key=activeRecipeModalKey,generation=mealAccountGeneration;
   const dialog=document.createElement('dialog');
   const size=window.productScan?.packSize(recipe),unitName=recipe.labelUnit==='ml'?'мл':'г';
   dialog.className='plan-recipe';
-  dialog.setAttribute('aria-label','Добавить в меню');
+  dialog.setAttribute('aria-label',title);
   dialog.innerHTML=`<form>
-    <div class="plan-line"><h3>Добавить в меню</h3><button type="button" aria-label="Закрыть" id="cancelPlan">×</button></div>
+    <div class="plan-line"><h3>${title}</h3><button type="button" aria-label="Закрыть" id="cancelPlan">×</button></div>
     <strong>${esc(recipe.title)}</strong>
     <label for="planDate">Дата</label>
     <input type="date" id="planDate" required>
     <label for="planSlot">Приём пищи</label>
     <select id="planSlot" aria-label="Приём пищи">${MEAL_SLOTS.map(([id,label])=>`<option value="${id}">${label}</option>`).join('')}</select>
-    <label class="plan-line">Порции<select id="planServings">${mealServingOptions}</select></label>
+    <label class="plan-line">${separate?'Готовлю, порций':'Порции'}<select id="planServings">${mealServingOptions}</select></label>
+    ${separate?`<small id="planBatch"></small>
+      <section class="plan-intake">
+        <label for="planMine">Моя порция</label>
+        <div class="plan-unit">
+          <input id="planMine" type="number" step="any" min="0" inputmode="decimal" required>
+          <select id="planUnit" aria-label="Единица моей порции"><option value="servings">порц.</option><option value="g">г</option></select>
+        </div>
+        <label class="plan-yield" hidden>Вес готового блюда, г<input type="number" min="0.001" step="any" id="planYield" inputmode="decimal"></label>
+        <small id="planYieldHint" hidden></small>
+        <small role="status" id="planMineTotal"></small>
+      </section>`:''}
     ${recipe.labelProduct?`<div class="amount-box">
       <label class="plan-line"><span id="planAmountLabel"></span><input id="planAmount" inputmode="decimal" type="number" step="any" min="0.01" required></label>
       ${size?`<small>В упаковке · ${fmt(size)} ${unitName}</small><div class="pack-actions" id="planFractions"></div>`:''}
@@ -4977,7 +5130,13 @@ function planRecipe(recipe,source,servings,slot,fromScan=false){
   const day=$('#planDate'),meal=$('#planSlot'),count=$('#planServings'),hint=$('#planHint'),submit=$('#planSubmit');
   day.value=state.route==='mealview'&&mealDraftDate?mealDraftDate:localDateKey();
   meal.value=slot||'dinner';
-  count.value=String(Math.min(servings,12));
+  selectBatch(count,servings);
+  const intake=separate?mealIntakeEditor(dialog,recipe,count):null;
+  if(editing){
+    for(const field of [day,meal]){
+      field.hidden=true;field.disabled=true;field.previousElementSibling.hidden=true;
+    }
+  }
   const amount=dialog.querySelector('#planAmount');
   function showAmount(){
     const label=count.value!=='1'?'На порцию':'Размер порции';
@@ -4988,8 +5147,11 @@ function planRecipe(recipe,source,servings,slot,fromScan=false){
     amount.oninput=count.onchange=showAmount;
     if(size)window.productScan.fractions($('#planFractions'),amount,()=>size);
   }
+  let previousEntry;
   const refresh=(loadAmount=false)=>{
-    const existing=state.mealPlan[day.value]?.[meal.value]?.find(item=>item.source===source&&item.id===recipe.id);
+    const existing=editing||state.mealPlan[day.value]?.[meal.value]?.find(item=>item.source===source&&item.id===recipe.id);
+    if(intake&&loadAmount&&(previousEntry===undefined||previousEntry||existing))intake.reset(existing,servings);
+    previousEntry=existing||null;
     if(amount&&loadAmount){
       if(existing||!amount.value){
         amount.value=existing?.portionAmount&&existing.portionUnit===recipe.labelUnit?existing.portionAmount:recipe.weight;
@@ -4997,8 +5159,8 @@ function planRecipe(recipe,source,servings,slot,fromScan=false){
       }
       showAmount();
     }
-    submit.textContent=existing?'Обновить порции':'Добавить в меню';
-    hint.textContent=[existing?'Уже в меню · '+existing.servings+' порц.':'',servings>12?'В меню можно выбрать до 12 порций.':'',cloudUser?'':'Без входа меню доступно только до перезагрузки.'].filter(Boolean).join(' ');
+    submit.textContent=editing?'Сохранить':existing?'Обновить порции':'Добавить в меню';
+    hint.textContent=[!editing&&existing?'Уже в меню · '+existing.servings+' порц.':'',cloudUser?'':'Без входа меню доступно только до перезагрузки.'].filter(Boolean).join(' ');
     return existing;
   };
   $('#cancelPlan').onclick=()=>dialog.close();
@@ -5006,6 +5168,15 @@ function planRecipe(recipe,source,servings,slot,fromScan=false){
   refresh(true);
   dialog.querySelector('form').onsubmit=async event=>{
     event.preventDefault();
+    if(editing){
+      if(generation!==mealAccountGeneration||mealDraftDate!==day.value||!mealDraft?.[slot]?.includes(editing))return dialog.close();
+      if(!intake.apply(editing))return;
+      mealDraftDirty=true;
+      renderMealDayEditor();
+      persistMealDraft();
+      dialog.close();
+      return;
+    }
     const date=day.value,chosen=meal.value,known=refresh();
     if(!validDateKey(date)||submit.disabled) return;
     submit.disabled=true;
@@ -5019,6 +5190,7 @@ function planRecipe(recipe,source,servings,slot,fromScan=false){
     if(old&&!known) return refresh(true);
     if(amount&&!amount.reportValidity())return;
     const entry=old||{...recipeToMealRef(recipe),source};
+    if(intake&&!intake.apply(entry))return;
     entry.servings=Number(count.value);
     if(amount)Object.assign(entry,{portionAmount:amount.valueAsNumber,portionUnit:recipe.labelUnit||'g'});
     if(!old)items[chosen].push(entry);
@@ -5029,15 +5201,16 @@ function planRecipe(recipe,source,servings,slot,fromScan=false){
     }
     if(state.route==='mealview'){renderMealCalendar();renderShoppingList();}
     const label=day.valueAsDate.toLocaleDateString('ru-RU',{timeZone:'UTC',day:'numeric',month:'long'});
+    const amountText=separate?'Моя порция · '+personalAmountText(entry,recipe):count.value+' порц.';
     if(fromScan){
       dialog.close();
       if(state.route!=='mealview'||date!==mealDraftDate)openMealCalendar(date);
-      else mealDayStatus('✓ '+label+' · '+meal.selectedOptions[0].text+' · '+count.value+' порц.');
+      else mealDayStatus('✓ '+label+' · '+meal.selectedOptions[0].text+' · '+amountText);
       return;
     }
     const actions=$('#recipeActions');
     actions.innerHTML='<small role="status"></small><button class="btn ghost">В календарь</button><button class="btn primary">К покупкам</button>';
-    actions.firstChild.textContent='✓ '+label+' · '+meal.selectedOptions[0].text+' · '+count.value+' порц.';
+    actions.firstChild.textContent='✓ '+label+' · '+meal.selectedOptions[0].text+' · '+amountText;
     actions.children[1].onclick=()=>{closeModalInstant();openMealCalendar(date);};
     actions.lastChild.onclick=()=>{closeModalInstant();state.shoppingWeekStart=localDateKey(startOfMealWeek(date));openMealCalendar(date,{shopping:true});};
     dialog.close();

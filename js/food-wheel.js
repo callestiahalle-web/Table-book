@@ -711,7 +711,7 @@ byId('wheelPlan').onclick=()=>{
   if(!choice)return;
   const r=choice.recipe;
   dialog.close();
-  planRecipe(r,r.source,1,meal||null,true);
+  planRecipe(r,r.source,r.servings||1,meal||null,true);
 };
 async function openWheel(){
   if(dialog.open)return;
