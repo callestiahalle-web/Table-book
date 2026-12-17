@@ -1151,6 +1151,7 @@ function restoreRoute(route){
   showView('home','page');
 }
 function goBackPage(){
+  if(window.tableBookKitchen?.back()) return;
   if($('#quickScan')?.open){closeLabelForm();return;}
   if($('.plan-recipe[open]')){$('.plan-recipe').close();return;}
   if($('#barcodeCatalog')?.open){$('#barcodeCatalog').close();return;}
@@ -2892,6 +2893,7 @@ function setCloudUser(user){
   if(prevId!==(user?.id||null)) flushPendingLocalChanges();
   cloudUser=user||null;
   if(prevId!==cloudUser?.id){
+    window.tableBookKitchen?.reset();
     window.productCatalog?.reset();
     cloudAutoSyncDoneForUser=null;
     cloudLibraryLoadedForUser=null;
@@ -5360,6 +5362,7 @@ async function openRecipe(id,source='base',recipeOverride=null,{skipCloud=false,
   input.onchange=input.onblur=()=>{input.value=count();rerender();};
   $$('[data-check]').forEach(c=>c.onchange=()=>{progress(); vibe(8); handleStepCheckChange(c);});
   progress(); initStepTimers(); renderRecipeInteractions($('#modal')); openModal(); vibe(12);
+  window.tableBookKitchen?.recipe(normalizedSource==='base'&&!recipeOverride&&!r.userEdited ? canonicalId : null);
   const needsVisibleNutrition=normalizedSource==='base'
     ? !r.finishedNutrition&&Boolean(r.nutritionEstimated||!Array.isArray(r.ingredientNutrition)||!r.ingredientNutrition.length)
     : recipeNutritionRowsMissingReference(r).length>0;

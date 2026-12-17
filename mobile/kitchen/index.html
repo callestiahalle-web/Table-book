@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <title>Моя кухня · Table book</title>
+    <link rel="stylesheet" href="./kitchen.css" />
+    <script defer src="./kitchen.js"></script>
+  </head>
+  <body>
+    <div id="tb-atelier" lang="ru">
+      <div class="tb-app" aria-label="Моя кухня">
+        <svg width="0" height="0" aria-hidden="true" style="position: absolute">
+          <defs>
+            <filter id="tb-alpha" color-interpolation-filters="sRGB">
+              <feComponentTransfer>
+                <feFuncA type="linear" slope="1.14" intercept="-0.12" />
+              </feComponentTransfer>
+            </filter>
+            <filter id="tb-clear" color-interpolation-filters="sRGB">
+              <feComponentTransfer>
+                <feFuncA type="linear" slope="1.8" intercept="-0.73" />
+              </feComponentTransfer>
+            </filter>
+          </defs>
+        </svg>
+        <div class="tb-content">
+          <header class="tb-head">
+            <div class="named">
+              <button type="button" class="back iconbtn" data-do="back" aria-label="Назад">
+                <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7" /></svg>
+              </button>
+              <h1>Моя кухня</h1>
+            </div>
+            <div class="group" id="tb-utils"></div>
+          </header>
+          <div class="tb-scene" hidden role="group" aria-label="Кухня"></div>
+          <nav class="tabs" hidden aria-label="Разделы кухни"></nav>
+          <div class="sync" role="status" hidden></div>
+          <section class="panel" aria-label="Содержимое раздела">
+            <p class="help">Открываем кухню…</p>
+          </section>
+        </div>
+        <div class="scrim" hidden>
+          <section class="sheet" role="dialog" aria-modal="true" aria-labelledby="tb-sheet-title"></section>
+        </div>
+        <div class="message" role="status" aria-live="polite" hidden></div>
+      </div>
+    </div>
+  </body>
+</html>

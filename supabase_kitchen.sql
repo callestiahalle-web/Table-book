@@ -1,0 +1,195 @@
+-- Table Book Android. Public clients can request actions, never post a balance or save document.
+-- Inventory IDs are permanent. Keep them in sync with mobile/kitchen/kitchen.js.
+create schema tb_kitchen;
+revoke all on schema tb_kitchen from public, anon, authenticated;
+grant usage on schema tb_kitchen to authenticated;
+
+create table tb_kitchen.profiles (
+  owner uuid primary key references auth.users(id) on delete cascade,
+  revision bigint not null default 0,
+  room jsonb not null,
+  updated_at timestamptz not null default now()
+);
+alter table tb_kitchen.profiles enable row level security;
+revoke all on table tb_kitchen.profiles from public, anon, authenticated;
+-- No direct reads or writes. Only the constrained account-bound routine below owns the ledger.
+create policy kitchen_rpc_only on tb_kitchen.profiles
+  as restrictive for all to anon, authenticated using (false) with check (false);
+
+create function tb_kitchen.act(p_action text, p_item integer, p_slot integer, p_revision bigint, p_account uuid)
+returns jsonb language plpgsql security definer set search_path = ''
+as $body$
+declare
+  uid uuid := auth.uid();
+  t bigint := floor(extract(epoch from statement_timestamp()))::bigint;
+  duration constant int[] := array[3,4,3,5,2,4,5,5];
+  seed_cost constant int[] := array[8,10,8,12,0,10,12,14];
+  sale constant int[] := array[15,20,15,25,10,20,25,25];
+  style_cost constant int[] := array[0,100,100];
+  decor_cost constant int[] := array[0,0,0,0,35,45,40,30,0];
+  -- it-bruschetta, cn-tomato-egg, med-fish. One packet per account per recipe.
+  gifts constant int[] := array[0,5,3];
+  doc jsonb; rev bigint; pot jsonb; k int; idx int; n int; age int;
+  cash int; cost int := 0; award int := 0; result text := 'ok';
+  touching boolean := false;
+begin
+  if uid is null or p_account is distinct from uid then
+    raise exception 'kitchen_account' using errcode = '42501';
+  end if;
+  if p_action is null or p_item is null or p_slot is null or p_revision is null then
+    raise exception 'kitchen_invalid';
+  end if;
+  -- Lock a single profile before spending. A first open and a first recipe may race.
+  select room, revision into doc, rev from tb_kitchen.profiles where owner=uid for update;
+  if not found then
+    if p_action not in ('read','recipe') then raise exception 'kitchen_reopen'; end if;
+    insert into tb_kitchen.profiles(owner,room) values (uid,
+      jsonb_build_object('coins',120,'purchased',false,'style',0,'styles',jsonb_build_array(0),
+        'cat',0,'table',jsonb_build_array(3,8),'decor',jsonb_build_array(3,8),
+        'seeds',jsonb_build_array(3,2,2,1,-1,1,1,0),'owned',jsonb_build_array(0,0,0,0,0,0,0,0),
+        'claims','[]'::jsonb,'hidden','[]'::jsonb,
+        'pots',jsonb_build_array(
+          jsonb_build_object('id',1,'start',t-4*86400),
+          jsonb_build_object('id',0,'start',t-2*86400))))
+    on conflict(owner) do nothing;
+    select room, revision into strict doc, rev from tb_kitchen.profiles where owner=uid for update;
+  end if;
+  cash := (doc->>'coins')::int;
+  idx := p_item;
+  if p_action = 'read' then
+    null;
+  elsif p_action = 'recipe' then
+    if idx not between 0 and 2 then raise exception 'kitchen_invalid'; end if;
+    if doc->'claims' @> to_jsonb(idx) then
+      result := 'claimed';
+    else
+      k := gifts[idx+1];
+      n := (doc->'seeds'->>k)::int;
+      doc := jsonb_set(doc,array['seeds',k::text],to_jsonb(n+1));
+      doc := jsonb_set(doc,'{claims}',(doc->'claims') || to_jsonb(idx));
+      touching := true;
+    end if;
+  elsif p_revision <> rev then
+    -- Replayed taps, offline retries and stale devices receive the latest snapshot.
+    result := 'stale';
+  else
+    touching := true;
+    case
+      when p_action = 'style' then
+        if idx not between 0 and 2 then raise exception 'kitchen_invalid'; end if;
+        if not (doc->'styles' @> to_jsonb(idx)) then
+          cost := style_cost[idx+1];
+          doc := jsonb_set(doc,'{styles}',(doc->'styles') || to_jsonb(idx));
+        end if;
+        doc := jsonb_set(doc,'{style}',to_jsonb(idx));
+      when p_action = 'cat' then
+        if idx not between 0 and 2 then raise exception 'kitchen_invalid'; end if;
+        doc := jsonb_set(doc,'{cat}',to_jsonb(idx));
+      when p_action in ('put','archive','restore','untable') then
+        if idx not between 3 and 8 then raise exception 'kitchen_invalid'; end if;
+        if p_action = 'put' then
+          if p_slot not between 0 and 1 or doc->'hidden' @> to_jsonb(idx)
+              or doc->'table' @> to_jsonb(idx) then raise exception 'kitchen_invalid'; end if;
+          if not (doc->'decor' @> to_jsonb(idx)) then
+            cost := decor_cost[idx+1];
+            doc := jsonb_set(doc,'{decor}',(doc->'decor') || to_jsonb(idx));
+          end if;
+          doc := jsonb_set(doc,array['table',p_slot::text],to_jsonb(idx));
+        else
+          if not (doc->'decor' @> to_jsonb(idx)) then raise exception 'kitchen_invalid'; end if;
+          if p_action = 'restore' then
+            select (ordinality-1)::int into k from jsonb_array_elements(doc->'hidden') with ordinality
+              where value=to_jsonb(idx);
+            if k is null then raise exception 'kitchen_invalid'; end if;
+            doc := jsonb_set(doc,'{hidden}',(doc->'hidden') - k);
+          else
+            if doc->'hidden' @> to_jsonb(idx) then raise exception 'kitchen_invalid'; end if;
+            if p_action='archive' then
+              doc := jsonb_set(doc,'{hidden}',(doc->'hidden') || to_jsonb(idx));
+            end if;
+            for k in 0..1 loop
+              if doc->'table'->k=to_jsonb(idx) then
+                doc:=jsonb_set(doc,array['table',k::text],'null'::jsonb);
+              end if;
+            end loop;
+          end if;
+        end if;
+      when p_action in ('swap','shift') then
+        if p_action='swap' then
+          doc:=jsonb_set(doc,'{pots}',jsonb_build_array(doc->'pots'->1,doc->'pots'->0));
+        else
+          doc:=jsonb_set(doc,'{table}',jsonb_build_array(doc->'table'->1,doc->'table'->0));
+        end if;
+      when p_action in ('buy','minus','plant','return') then
+        if idx not between 0 and 7 then raise exception 'kitchen_invalid'; end if;
+        n := (doc->'seeds'->>idx)::int;
+        if p_action='buy' then
+          if idx=4 or n>=999 then raise exception 'kitchen_invalid'; end if;
+          cost := seed_cost[idx+1];
+          n := n+1;
+        elsif p_action='minus' then
+          if n<=0 then raise exception 'kitchen_invalid'; end if;
+          n := n-1;
+        else
+          if p_slot not between 0 and 1 or doc->'pots'->p_slot <> 'null'::jsonb then
+            raise exception 'kitchen_invalid';
+          end if;
+          pot:=jsonb_build_object('id',idx,'start',t);
+          if p_action='return' then
+            k:=(doc->'owned'->>idx)::int;
+            if k<1 then raise exception 'kitchen_invalid'; end if;
+            doc:=jsonb_set(doc,array['owned',idx::text],to_jsonb(k-1));
+            pot:=pot || '{"kept":true}'::jsonb;
+          else
+            if n=0 then raise exception 'kitchen_invalid'; end if;
+            if idx<>4 then n:=n-1; end if;
+          end if;
+          doc:=jsonb_set(doc,array['pots',p_slot::text],pot);
+        end if;
+        doc := jsonb_set(doc,array['seeds',idx::text],to_jsonb(n));
+      when p_action in ('water','pick','stow','keep','clear') then
+        if idx not between 0 and 1 then raise exception 'kitchen_invalid'; end if;
+        pot := doc->'pots'->idx;
+        if pot='null'::jsonb or (coalesce((pot->>'kept')::boolean,false) <> (p_action='stow'))
+          then raise exception 'kitchen_invalid'; end if;
+        k := (pot->>'id')::int;
+        age := ((t-(pot->>'start')::bigint)/86400)::int + coalesce((pot->>'bonus')::int,0);
+        if p_action='water' then
+          if age>=duration[k+1] or pot ? 'bonus' then raise exception 'kitchen_invalid'; end if;
+          pot:=pot || '{"bonus":1}'::jsonb;
+        elsif p_action='stow' then
+          doc:=jsonb_set(doc,array['owned',k::text],to_jsonb((doc->'owned'->>k)::int+1));
+          pot:='null'::jsonb;
+        elsif p_action='clear' then
+          pot:='null'::jsonb;
+        else
+          if age<duration[k+1] then raise exception 'kitchen_early'; end if;
+          if p_action='pick' then
+            award:=sale[k+1];
+            pot:='null'::jsonb;
+          else
+            pot:=pot || '{"kept":true}'::jsonb;
+          end if;
+        end if;
+        doc:=jsonb_set(doc,array['pots',idx::text],pot);
+      else raise exception 'kitchen_invalid';
+    end case;
+  end if;
+  if touching then
+    if cash<cost then raise exception 'kitchen_funds'; end if;
+    if cost>0 then doc:=jsonb_set(doc,'{purchased}','true'::jsonb); end if;
+    doc:=jsonb_set(doc,'{coins}',to_jsonb(cash+award-cost));
+    rev:=rev+1;
+    update tb_kitchen.profiles set room=doc,revision=rev,updated_at=now() where owner=uid;
+  end if;
+  return jsonb_build_object('state',doc,'revision',rev,'status',result,'now',t,'delta',award-cost);
+end
+$body$;
+revoke all on function tb_kitchen.act(text,integer,integer,bigint,uuid) from public, anon, authenticated;
+grant execute on function tb_kitchen.act(text,integer,integer,bigint,uuid) to authenticated;
+
+create function public.kitchen_action(p_action text,p_item integer,p_slot integer,p_revision bigint,p_account uuid)
+returns jsonb language sql security invoker set search_path = ''
+as $call$ select tb_kitchen.act(p_action,p_item,p_slot,p_revision,p_account); $call$;
+revoke all on function public.kitchen_action(text,integer,integer,bigint,uuid) from public, anon, authenticated;
+grant execute on function public.kitchen_action(text,integer,integer,bigint,uuid) to authenticated;
