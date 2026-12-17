@@ -107,6 +107,90 @@ test('Kitchen RPC', async t => {
     await a.unchanged('ok', 'read', 0, 0, 0)
   })
 
+  await t.test('furnishing prices, distinct ownership and free switching at zero balance', async () => {
+    const a = await fundedV2(250)
+    const start = await a.act()
+    assert.deepEqual(start.state.furnishing, [0, 0, 0, 0, 0])
+    assert.deepEqual(start.state.finishes, [])
+    await a.unchanged('ok', 'furnish', 0, 0, start.revision)
+    const selected = [0, 0, 0, 0, 0], owned = []
+    for (const [slot, price] of [25, 30, 20, 35, 15].entries()) {
+      for (const item of [1, 2]) {
+        const bought = await a.act('furnish', item, slot)
+        selected[slot] = item
+        owned.push(slot * 2 + item)
+        assert.equal(bought.delta, -price)
+        assert.equal(bought.state.purchased, true)
+        assert.deepEqual(bought.state.furnishing, selected)
+        assert.deepEqual(bought.state.finishes, owned)
+        await a.unchanged('stale', 'furnish', item, slot, bought.revision - 1)
+        await a.unchanged('ok', 'furnish', item, slot, bought.revision)
+      }
+    }
+    assert.equal((await a.act()).state.coins, 0)
+    for (let slot = 0; slot < 5; slot++) {
+      assert.equal((await a.act('furnish', 0, slot)).delta, 0)
+      assert.equal((await a.act('furnish', 1, slot)).delta, 0)
+    }
+    const next = await a.act()
+    assert.deepEqual(next.state.furnishing, [1, 1, 1, 1, 1])
+    assert.deepEqual(next.state.finishes, owned)
+    assert.equal(next.state.coins, 0)
+    assert.deepEqual(next.state.table, start.state.table)
+    assert.deepEqual(next.state.decor, start.state.decor)
+  })
+
+  await t.test('furnishing is shared across backgrounds and protected from invalid purchases', async () => {
+    const a = await fundedV2(220), b = await client('v2:')
+    await b.reject('kitchen_account', 'furnish', 1, 0, 0, a.uid)
+    for (const [item, slot] of [[-1, 0], [3, 0], [1, -1], [1, 5], [0, 5], [2, 2147483647]]) {
+      await a.reject('kitchen_invalid', 'furnish', item, slot)
+    }
+    const kettle = await a.act('furnish', 2, 2)
+    assert.deepEqual(kettle.state.finishes, [6])
+    assert.deepEqual((await a.act('style', 1)).state.furnishing, [0, 0, 2, 0, 0])
+    assert.equal((await a.act('style', 2)).state.coins, 0)
+    await a.reject('kitchen_funds', 'furnish', 1, 2)
+    await a.reject('kitchen_funds', 'furnish', 2, 1)
+    const original = await a.act('furnish', 0, 2)
+    assert.deepEqual(original.state.furnishing, [0, 0, 0, 0, 0])
+    assert.equal(original.state.style, 2)
+    assert.equal((await a.act('furnish', 2, 2)).delta, 0)
+    const again = await a.act('style', 0)
+    assert.deepEqual(again.state.furnishing, kettle.state.furnishing)
+    assert.deepEqual(again.state.finishes, [6])
+  })
+
+  await t.test('old profiles get defaults without a write and v1 cannot buy or reset finishes', async () => {
+    const old = await client()
+    await old.act()
+    const before = await old.act('put', 4, 1)
+    await db.query("update tb_kitchen.profiles set room = room - 'finishes' - 'furnishing' where owner=$1", [old.uid])
+    const stored = async () => (await db.query('select room, revision from tb_kitchen.profiles where owner=$1', [old.uid])).rows[0]
+    const initial = await stored()
+    const a = await client('v2:', old.uid)
+    const defaults = await a.act()
+    assert.deepEqual(defaults.state, {...before.state, furnishing:[0, 0, 0, 0, 0], finishes:[]})
+    assert.equal(defaults.revision, before.revision)
+    await a.unchanged('stale', 'furnish', 1, 0, 0)
+    assert.deepEqual(await stored(), initial)
+    await old.reject('kitchen_invalid', 'furnish', 1, 0)
+    const gift = await a.act('recipe', 1, -1, -1)
+    assert.deepEqual(gift.state.furnishing, defaults.state.furnishing)
+    assert.deepEqual(gift.state.finishes, [])
+    const changed = await a.act('furnish', 1, 3)
+    assert.deepEqual(changed.state.finishes, [7])
+    assert.equal(changed.state.coins, 50)
+    const legacy = await old.act()
+    assert.equal('finishes' in legacy.state, false)
+    assert.equal('furnishing' in legacy.state, false)
+    await old.reject('kitchen_invalid', 'furnish', 0, 3)
+    await old.act('cat', 1)
+    const restored = await a.act()
+    assert.deepEqual(restored.state, {...changed.state, cat:1})
+    assert.deepEqual((await stored()).room, restored.state)
+  })
+
   await t.test('decor slots, archive, restore and free reuse', async () => {
     const a = await client()
     await a.act()
@@ -208,7 +292,8 @@ test('Kitchen RPC', async t => {
     await a.act('put', 17, 0)
     const full = await a.act('put', 14, 1)
     const legacy = await old.act()
-    assert.deepEqual(legacy.state, {...full.state, table:[null, null], decor:[3, 8, 4], hidden:[4]})
+    const {furnishing, finishes, ...shared} = full.state
+    assert.deepEqual(legacy.state, {...shared, table:[null, null], decor:[3, 8, 4], hidden:[4]})
     assert.equal(legacy.revision, full.revision)
     await old.unchanged('stale', 'style', 1, 0, start.revision)
     await old.unchanged('stale', 'put', 5, 0, legacy.revision)

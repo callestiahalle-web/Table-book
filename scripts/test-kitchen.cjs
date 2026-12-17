@@ -351,5 +351,107 @@ test('Authenticated ' + (web ? 'web' : 'mobile') + ' kitchen, purchases, invento
     assert.deepEqual((await saved()).hidden, []);
     assert.deepEqual((await saved()).table, [17, 13]);
   });
+
+  await t.test('Preview, purchase and reuse five kitchen fittings', async () => {
+    // Independent local profile, enough coins to buy each of the ten finishes exactly once.
+    const owner = randomUUID();
+    const prices = [25, 30, 20, 35, 15];
+    let coins = 2 * prices.reduce((sum, n) => sum + n, 0);
+    await db.query('insert into auth.users(id) values($1)', [owner]);
+    await p.setViewportSize(web ? { width: 1280, height: 900 } : { width: 390, height: 844 });
+    await login(owner);
+    const created = await rpcTest({ p_account: owner, p_action: 'v2:read', p_item: -1, p_slot: -1, p_revision: -1 });
+    assert.equal(created.data.status, 'ok');
+    await db.query(`update tb_kitchen.profiles set room=jsonb_set(room,'{coins}',to_jsonb($1::int)),
+      revision=revision+1 where owner=$2`, [coins, owner]);
+    const saved = async () => (await db.query('select revision, room from tb_kitchen.profiles where owner=$1', [owner])).rows[0];
+    const original = await saved();
+    const expected = [0, 0, 0, 0, 0], owned = new Set();
+    const panel = f.locator('.panel'), scene = f.locator('.tb-scene');
+    const control = (parent, action) => parent.locator('[data-do="' + action + '"]:visible');
+    const checkScene = async (slot = -1, item = 0) => {
+      // Multiple curtain/towel regions must show the same finish for their shared slot.
+      const painted = await scene.locator('[data-do^="fitting:"]:visible').evaluateAll(nodes =>
+        [...new Set(nodes.map(el => el.dataset.do + ':' + el.dataset.finish))].sort());
+      assert.deepEqual(painted, expected.map((choice, i) => 'fitting:' + i + ':' + (i === slot ? item : choice)));
+    };
+    const mutations = () => calls.filter(action => action === 'v2:furnish').length;
+    const initialCalls = mutations();
+    let confirmed = 0;
+    const checkState = async (previewSlot, previewItem) => {
+      const { room, revision } = await saved();
+      assert.equal(Number(revision), Number(original.revision) + confirmed);
+      assert.equal(mutations(), initialCalls + confirmed);
+      assert.equal(room.coins, coins);
+      assert.deepEqual(room.furnishing, expected);
+      assert.deepEqual([...room.finishes].sort((a,b) => a-b), [...owned].sort((a,b) => a-b));
+      await balance(coins);
+      await checkScene(previewSlot, previewItem);
+    };
+    const fitting = async (slot, from = panel) => {
+      // The scene and the panel intentionally have controls with identical data-do values.
+      const buttons = control(from, 'fitting:' + slot);
+      await (from === scene ? buttons.first() : buttons.last()).tap();
+      await control(panel, 'try:1').waitFor();
+      assert.equal(await scene.isVisible(), true);
+      assert.equal(await f.locator('.scrim').isVisible(), false);
+    };
+    const change = async (slot, item) => {
+      await control(panel, 'try:' + item).tap();
+      const action = 'furnish:' + item + ':' + slot;
+      const confirm = control(panel, action);
+      await confirm.waitFor();
+      await checkState(slot, item); // Only the scene changes before confirmation.
+      const id = slot * 2 + item;
+      if (item && !owned.has(id)) {
+        assert.match(await confirm.innerText(), new RegExp('\\b' + prices[slot] + '\\b'));
+        coins -= prices[slot];
+        owned.add(id);
+      }
+      await click(action);
+      expected[slot] = item;
+      confirmed++;
+      await control(panel, 'try:0').waitFor();
+      await checkState();
+    };
+
+    await open();
+    await checkState();
+    await click('go:2');
+    await click('type:3');
+    await fitting(0);
+    await click('try:1');
+    await checkState(0, 1);
+    await fitting(3);
+    await checkState();
+    await fitting(0);
+    await click('try:2');
+    await checkState(0, 2);
+    await click('go:0');
+    await checkState();
+    assert.deepEqual(await saved(), original);
+
+    await click('go:2');
+    await click('type:3');
+    for (const slot of [3, 1, 4, 0, 2]) {
+      await fitting(slot);
+      await change(slot, 1);
+      await change(slot, 2);
+    }
+    assert.equal(coins, 0);
+    assert.equal(owned.size, 10);
+    // Direct taps on the room must reopen the right editor. Both switches below are free.
+    for (const slot of [0, 1, 2, 3, 4]) {
+      await click('go:0');
+      await fitting(slot, scene);
+      await change(slot, 0);
+      await change(slot, 1);
+    }
+    await click('go:0');
+    await back();
+    await p.locator('#kitchenFrame').waitFor({ state: 'detached' });
+    await open();
+    await checkState();
+  });
   assert.deepEqual(errs, []);
 });
