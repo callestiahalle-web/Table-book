@@ -68,6 +68,15 @@
   #foodWheel #wheelTags button{border-radius:24px!important;padding:6px 11px!important;min-height:36px!important;background:var(--sage)!important;color:var(--pine)!important;overflow-wrap:anywhere}
   #foodWheel #wheelTags button:last-child,#foodWheel #wheelHelp{background:none!important;color:var(--tb-gold)!important;border:0!important;text-decoration:underline;text-underline-offset:3px}
   .wheel-actions{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+  #wheelKinds{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;margin:4px 0}
+  #foodWheel #wheelKinds button{
+    display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;
+    padding:8px 1px!important;font:500 clamp(13px,3.55vw,15px)/1.2 var(--ui)!important
+  }
+  #wheelKinds svg{width:24px;height:24px;stroke:var(--tb-gold);fill:none;stroke-width:1.55;stroke-linecap:round;stroke-linejoin:round}
+  #foodWheel #wheelKinds button[aria-pressed=true]{color:var(--on-pine)!important;background:var(--pine)!important;border-color:transparent!important}
+  #wheelKinds button[aria-pressed=true] svg{stroke:currentColor}
+  @media(max-width:350px){#wheelKinds{gap:3px}#foodWheel #wheelKinds button{font-size:12px!important}}
   #wheelModes{display:grid;grid-template-columns:1.04fr .83fr 1.13fr;gap:5px}
   #foodWheel #wheelModes button{padding-inline:2px!important;display:grid;justify-items:center;gap:3px;font-size:14px!important}
   #wheelModes span{font-weight:600;font-variant-numeric:tabular-nums}
