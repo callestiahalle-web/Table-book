@@ -219,6 +219,7 @@ button:focus-visible { outline: 3px solid #d99b42; outline-offset: -2px; }
 .painting { height: 100%; position: absolute; inset: 0; background-size: 100% 100%; }
 .wash, .fitting-target { position: absolute; }
 .wash { inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.oven-towel { filter: drop-shadow(2px 4px 3px #44291350); }
 .night .painting, .night .wash { filter: brightness(.7) saturate(.83); }
 .fitting-target { border-radius: 12px; }
 .fitting-target:focus-visible { outline-offset: -3px; }
@@ -266,6 +267,7 @@ button:focus-visible { outline: 3px solid #d99b42; outline-offset: -2px; }
 }
 
 .piece.empty:before { display: none; }
+.piece[data-do^="plot:"] { min-width: 0; }
 .piece .emptyspot {
   display: grid;
   place-items: center;
@@ -335,7 +337,37 @@ button:focus-visible { outline: 3px solid #d99b42; outline-offset: -2px; }
 .pill .ic { width: 17px; height: 17px; }
 
 /* Windowsill */
-.twins { display: grid; grid-template-columns: 1fr 1fr; gap: 11px; }
+.twins { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 11px; }
+.expand-plot {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  flex-direction: column;
+  text-align: center;
+  gap: 8px;
+  padding: 11px;
+  border: 1px dashed color-mix(in srgb, var(--green) 50%, var(--line));
+  border-radius: 19px;
+  background: linear-gradient(120deg, var(--tint), var(--surface));
+  color: var(--active);
+}
+.expand-plot > .plant { width: 66px; }
+.expand-plot b { display: block; font: 500 clamp(16px, calc(4.5 * var(--unit)), 20px)/1.2 var(--title); }
+.expand-plot .small { display: block; margin-top: 3px; }
+.expand-plot .price {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 11px 6px 6px;
+  border-radius: 20px;
+  background: var(--surface);
+  color: var(--cash);
+  font-weight: 650;
+}
+.expand-plot:nth-child(odd) { grid-column: 1 / -1; flex-direction: row; text-align: left; padding: 8px 12px; }
+.expand-plot:nth-child(odd) > .plant { width: 47px; }
+.expand-plot:nth-child(odd) > .price { margin-left: auto; }
+.expand-plot:hover:not(:disabled) { border-style: solid; border-color: var(--green); }
 .plot {
   display: flex;
   flex-direction: column;

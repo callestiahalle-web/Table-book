@@ -20,7 +20,8 @@ test('Kitchen RPC', async t => {
       select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid
     $$;
   `)
-  await db.exec(readFileSync(join(__dirname, '..', 'supabase_kitchen.sql'), 'utf8'))
+  const migration = readFileSync(join(__dirname, '..', 'supabase_kitchen.sql'), 'utf8')
+  await db.exec(migration)
 
   // Only test setup runs as owner. Each client request has a fresh role and identity.
   const request = (uid, sql, args = [], anonymous = false) => db.transaction(async tx => {
@@ -35,8 +36,18 @@ test('Kitchen RPC', async t => {
       await db.query('insert into auth.users values ($1)', [uid])
     }
     let last
+    function checkProjection(response) {
+      if (prefix === 'v3:') {
+        assert.deepEqual(response.expansionCosts, [40, 60])
+        assert.ok([2, 3, 4].includes(response.state.pots.length))
+      } else {
+        assert.equal('expansionCosts' in response, false)
+        assert.equal(response.state.pots.length, 2)
+      }
+    }
     async function act(action = 'read', item = 0, slot = 0, rev = last?.revision ?? 0, account = uid) {
       const [{ response }] = await request(uid, rpc, [prefix + action, item, slot, rev, account])
+      checkProjection(response)
       assert.equal(response.status, 'ok', action)
       if (last && action !== 'read') {
         assert.equal(response.revision, last.revision + 1, action)
@@ -46,6 +57,7 @@ test('Kitchen RPC', async t => {
     }
     async function unchanged(status, action, ...args) {
       const [{ response }] = await request(uid, rpc, [prefix + action, ...args, uid])
+      checkProjection(response)
       assert.equal(response.status, status)
       assert.equal(response.delta, 0)
       assert.equal(response.revision, last.revision)
@@ -85,6 +97,136 @@ test('Kitchen RPC', async t => {
     await b.reject('kitchen_account', 'style', 2, 0, 0, a.uid)
     assert.deepEqual((await db.query('select owner from tb_kitchen.profiles')).rows, [{ owner: a.uid }])
     await a.unchanged('ok', 'read', 0, 0, 0)
+  })
+
+  await t.test('upgrade keeps existing profiles, permissions and v2 features in v3', async () => {
+    const old = await client('v2:')
+    await old.act()
+    await old.act('furnish', 1, 0)
+    const before = await old.act('put', 9, 0)
+    const profile = async () => (await db.query('select * from tb_kitchen.profiles where owner=$1', [old.uid])).rows
+    const saved = await profile()
+    await db.exec(migration)
+    assert.deepEqual(await profile(), saved)
+    await assert.rejects(request(old.uid, 'select * from tb_kitchen.profiles'), { code:'42501' })
+    await assert.rejects(request(old.uid, "update tb_kitchen.profiles set room = '{}'"), { code:'42501' })
+    await assert.rejects(request(null, rpc, ['v3:read', -1, -1, -1, old.uid], true), { code:'42501' })
+    const a = await client('v3:', old.uid)
+    const current = await a.act()
+    assert.equal(current.revision, before.revision)
+    assert.deepEqual(current.state, before.state)
+    assert.deepEqual((await a.act('furnish', 2, 4)).state.finishes, [1, 10])
+    assert.equal((await a.act('expand', -1, 2)).state.coins, 20)
+    const expanded = await profile()
+    await db.exec(migration)
+    assert.deepEqual(await profile(), expanded)
+    await a.unchanged('ok', 'read', -1, -1, -1)
+  })
+
+  await t.test('v3 expands by exactly one slot at the server price and cannot double-charge', async () => {
+    const a = await client('v3:'), b = await client('v3:')
+    const start = await a.act()
+    assert.equal(start.state.pots.length, 2)
+    await b.reject('kitchen_account', 'expand', -1, 2, start.revision, a.uid)
+    await b.reject('kitchen_reopen', 'expand', -1, 2)
+    for (const [item, slot] of [[0, 2], [40, 2], [-1, -1], [-1, 1], [-1, 3], [-1, 4], [-1, 2147483647]]) {
+      await a.reject('kitchen_invalid', 'expand', item, slot)
+    }
+    await a.reject('kitchen_invalid', 'plant', 4, 2)
+    await a.reject('kitchen_invalid', 'swap', 0, 2)
+    await a.unchanged('stale', 'expand', -1, 2, start.revision + 1)
+    const three = await a.act('expand', -1, 2)
+    assert.equal(three.delta, -40)
+    assert.equal(three.state.purchased, true)
+    assert.equal(three.state.coins, 80)
+    assert.deepEqual(three.state.pots, [...start.state.pots, null])
+    await a.unchanged('stale', 'expand', -1, 2, start.revision)
+    await a.unchanged('stale', 'expand', -1, 3, start.revision)
+    await a.reject('kitchen_invalid', 'expand', -1, 2)
+    await a.reject('kitchen_invalid', 'plant', 4, 3)
+    const four = await a.act('expand', -1, 3)
+    assert.equal(four.delta, -60)
+    assert.equal(four.state.coins, 20)
+    assert.deepEqual(four.state.pots, [...three.state.pots, null])
+    await a.unchanged('stale', 'expand', -1, 3, three.revision)
+    await a.reject('kitchen_invalid', 'expand', -1, 3)
+    await a.reject('kitchen_invalid', 'expand', -1, 4)
+    await a.reject('kitchen_invalid', 'plant', 4, 4)
+    for (const [from, to] of [[-1, 0], [1, -1], [1, 4], [4, 1], [3, 3], [2147483647, 0]]) {
+      await a.reject('kitchen_invalid', 'swap', from, to)
+    }
+    await b.act()
+    await b.act('style', 1)
+    await b.reject('kitchen_funds', 'expand', -1, 2)
+    await b.act('pick', 0)
+    assert.equal((await b.act('expand', -1, 2)).state.coins, 0)
+    await b.reject('kitchen_funds', 'expand', -1, 3)
+    assert.equal((await b.act()).state.pots.length, 3)
+  })
+
+  await t.test('v3 can move, grow, harvest and store plants on both additional spots', async () => {
+    const a = await client('v3:')
+    const start = await a.act()
+    await a.act('expand', -1, 2)
+    await a.act('expand', -1, 3)
+    const moved = await a.act('swap', 0, 3)
+    assert.deepEqual(moved.state.pots, [null, start.state.pots[1], null, start.state.pots[0]])
+    assert.equal((await a.act('keep', 3)).state.pots[3].kept, true)
+    assert.equal((await a.act('stow', 3)).state.owned[1], 1)
+    assert.equal((await a.act('return', 1, 2)).state.pots[2].kept, true)
+    await a.reject('kitchen_invalid', 'return', 1, 3)
+    await a.reject('kitchen_invalid', 'pick', 2)
+    await a.act('stow', 2)
+    const planted = await a.act('plant', 0, 2)
+    assert.equal(planted.state.pots[2].start, planted.now)
+    await a.reject('kitchen_invalid', 'plant', 4, 2)
+    const watered = await a.act('water', 2)
+    assert.equal(watered.state.pots[2].bonus, 1)
+    const swapped = await a.act('swap', 2, 3)
+    assert.deepEqual(swapped.state.pots[3], watered.state.pots[2])
+    await a.unchanged('stale', 'swap', 2, 3, watered.revision)
+    await a.reject('kitchen_invalid', 'water', 3)
+    await a.reject('kitchen_early', 'pick', 3)
+    await a.act('clear', 3)
+    await a.act('swap', 1, 2)
+    await a.act('water', 2)
+    const picked = await a.act('pick', 2)
+    assert.equal(picked.delta, 15)
+    assert.deepEqual(picked.state.pots, [null, null, null, null])
+    await a.unchanged('stale', 'pick', 2, -1, picked.revision - 1)
+    await a.reject('kitchen_invalid', 'pick', 2)
+  })
+
+  await t.test('v1/v2 see and swap only the original two spots and preserve extra plants', async () => {
+    const a = await client('v3:')
+    await a.act()
+    await a.act('expand', -1, 2)
+    await a.act('expand', -1, 3)
+    await a.act('plant', 0, 2)
+    const full = await a.act('plant', 4, 3)
+    for (const prefix of ['', 'v2:']) {
+      const old = await client(prefix, a.uid)
+      const before = await old.act()
+      await old.reject('kitchen_invalid', 'expand', -1, 2)
+      for (const action of ['clear', 'pick', 'water', 'keep', 'stow']) {
+        await old.reject('kitchen_invalid', action, 2)
+      }
+      const swapped = await old.act('swap', 2, 3)
+      assert.deepEqual(swapped.state.pots, [...before.state.pots].reverse())
+      await old.unchanged('stale', 'swap', -1, -1, before.revision)
+      await old.act('recipe', prefix ? 1 : 0, -1, -1)
+      const actual = await a.act()
+      assert.deepEqual(actual.state.pots, [...swapped.state.pots, ...full.state.pots.slice(2)])
+      assert.equal(actual.state.coins, full.state.coins)
+    }
+    await a.act('clear', 2)
+    for (const prefix of ['', 'v2:']) {
+      const old = await client(prefix, a.uid)
+      await old.act()
+      await old.reject('kitchen_invalid', 'plant', 4, 2)
+      await old.reject('kitchen_invalid', 'return', 1, 2)
+    }
+    await a.unchanged('ok', 'read', -1, -1, -1)
   })
 
   await t.test('style purchase, old device retries, insufficient funds and persistence', async () => {

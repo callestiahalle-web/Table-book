@@ -113,6 +113,7 @@
   const propWidths = [0, 0, 0, 25, 23, 22, 18.5, 22, 19, 17, 16, 22, 22, 19, 22, 19, 23, 23];
   const ui = { tab: 0, bin: 0, type: 0 };
   let s,
+    expansionCosts = [],
     revision = -1,
     offline = false,
     busy = false,
@@ -260,7 +261,7 @@
       'M755 134H938V291L855 332H755Z',
       'M861 312H996V444H864Z',
       null, // The inner arch clips the fabric in the two summer kitchens.
-      'M544 451H667V602L541 579Z M-15 628L148 658L132 786H-15Z',
+      'M-15 628L148 658L132 786H-15Z',
     ],
     [
       'M767 -15H1095V136H765Z',
@@ -274,7 +275,7 @@
   // plants, cat and table decorations keep priority over the painted objects.
   const targets = [
     [[756,17,321,221],[780,243,177,181],[934,339,146,153],[35,96,132,324],[370,494,156,149]],
-    [[708,0,372,124],[750,125,198,200],[850,310,167,142],[0,0,126,403],[526,440,159,166]],
+    [[708,0,372,124],[750,125,198,200],[850,310,167,142],[0,0,126,403],[886,510,178,140]],
     [[753,0,327,154],[797,155,215,180],[896,329,163,143],[0,0,105,399],[597,493,164,151]],
   ];
   const leftCurtain = [[35,96,132,324],[62,84,108,279],[64,78,100,286]];
@@ -342,6 +343,28 @@
       '<g transform="translate(' + left + ' 0) scale(1 .92)">' + panel + '</g>' +
       '<g transform="translate(' + right + ' 0) scale(-1 .92)">' + panel + '</g></g>' + tracks;
   }
+  // Clip just the fabric from the matching linen set. Leave the painted oven
+  // handle exposed on the left and wrap the fold over its right side.
+  function ovenTowel(i, id = 'linen') {
+    const outline = [
+      'M630 519Q631 513 638 516Q679 512 713 516Q718 516 719 522L724 627L708 628L707 632L641 635V622L624 621L616 618Z',
+      'M630 519Q631 514 638 516Q672 513 714 516Q720 517 720 523L725 625L708 628V631L641 632V622L616 618Z',
+      'M628 519Q630 513 642 516Q677 511 716 516L720 521L727 619Q719 626 709 623Q698 634 684 628Q670 633 659 628Q646 634 638 623Q623 626 616 619Z',
+    ][i];
+    return '<defs><clipPath id="' + id + '"><path d="' + outline + '"/></clipPath></defs>' +
+      '<g transform="translate(983 546) scale(.86 .78) translate(-675 -523)" class="oven-towel">' +
+      '<image width="1080" height="810" clip-path="url(#' + id + ')" href="' + edition(i, 2) + '"/></g>';
+  }
+  function provenceLinen() {
+    // Continue the adjacent oak and drawer paint. The lower door is wider
+    // than its neighbour, so align its inset separately from the brass pull.
+    const paint = '<image width="1080" height="810" href="' + edition(0, 1) + '"/>';
+    return '<defs><mask id="oak"><path fill="white" filter="url(#soft-edge)" d="M542 450H665V548L658 556V601H545Z"/></mask></defs>' +
+      '<g mask="url(#oak)"><g transform="translate(-122 0)">' + paint + '</g>' +
+      '<svg x="540" y="551" width="119" height="52" viewBox="695 551 88 52" preserveAspectRatio="none">' +
+      paint + '</svg></g>' +
+      ovenTowel(finish(4));
+  }
   function paintedDetails(room = s.style, preview = '') {
     const layers = [1, 2].map(i => {
       const paths = areas[room].filter((path, k) => path && finish(k) === i);
@@ -353,7 +376,7 @@
     const base = preview ? '<image width="1080" height="810" href="' + edition(0, room) + '"/>' : '';
     const art = '<svg aria-hidden="true" class="' + (preview || 'wash') + '" viewBox="0 0 1080 810" preserveAspectRatio="none">' +
       '<defs><filter id="soft-edge"><feGaussianBlur stdDeviation="3"/></filter></defs>' +
-      base + layers + windowTrim(room) + '</svg>';
+      base + layers + windowTrim(room) + (room === 1 ? provenceLinen() : '') + '</svg>';
     // The catalog and confirmation sheet can display the same scene at once.
     const id = (preview === 'preview' ? 'sample' : 'detail') + room + '-';
     return preview ? art.replaceAll('id="', 'id="' + id).replaceAll('url(#', 'url(#' + id) : art;
@@ -378,10 +401,12 @@
     const switching = installed(fitting) !== chosen;
     const chips = fittings.map(({name}, k) =>
       button('fitting:' + k, name, 'fit-chip', '', press(k === fitting))).join('');
+    const oven = s.style === 1 && fitting === 4;
     const rect = targets[s.style][fitting];
     const previews = names.map((label, i) => {
       const picture = '<svg aria-hidden="true" class="fit-picture" viewBox="' + rect.join(' ') +
-        '" preserveAspectRatio="xMidYMid slice"><image width="1080" height="810" href="' + edition(i) + '"/></svg>';
+        '" preserveAspectRatio="xMidYMid slice"><image width="1080" height="810" href="' +
+        edition(oven ? 0 : i) + '"/>' + (oven ? ovenTowel(i, 'swatch-linen-' + i) : '') + '</svg>';
       const sub = i === installed(fitting) ? 'На кухне' : owns(i) ? 'В наличии' : cost + ' монет';
       return button('try:' + i, picture + '<b>' + label + '</b><small class="small">' + sub + '</small>',
         'tile fit-choice' + (i === chosen ? ' chosen' : ''), '', press(i === chosen));
@@ -411,20 +436,25 @@
       'style="width:100%;background-image:var(--room' + s.style + ')"',
     );
     html += paintedDetails() + fittingTargets();
-    let low = [52.5, 47.4, 48.1][s.style];
+    const low = [52.5, 47.4, 48.1][s.style];
+    const slots = s.pots.length;
+    // Reserve the gap in the middle for the tap, which is in front of the sill.
+    const centers = slots === 2 ? [[20,49], [18,47], [18,50]][s.style] :
+      slots === 3 ? [11.5, 27, 50] : [11.5, 26.5, 43, 58];
     s.pots.forEach((v, i) => {
-      let x = i ? [49, 47, 50][s.style] : [20, 18, 18][s.style],
-        w = v ? (mature(v) ? 18 : 17) : 15;
+      const w = slots > 2 || !v ? 15 : mature(v) ? 18 : 17;
       html += spot(
         'plot:' + i,
-        v ? plants[v.id] + '. ' + status(v) : 'Посадить растение',
+        placeName(i) + '. ' + (v ? plants[v.id] + '. ' + status(v) : 'Посадить растение'),
         imageOf(v),
-        x,
+        centers[i],
         low,
         w,
       );
     });
-    html += spot('go:2:2', 'Котик. ' + props[s.cat], prop(s.cat), 80, 94.7, 32);
+    // Leave the oven handle and the towel accessible behind the sleeping cat.
+    const catPosition = s.style === 1 ? [74.4, 95.4, 23.4] : [80, 94.7, 32];
+    html += spot('go:2:2', 'Котик. ' + props[s.cat], prop(s.cat), ...catPosition);
     s.table.forEach((v, i) => {
       let w = v == null ? 20 : propWidths[v];
       html += spot(
@@ -480,6 +510,31 @@
     if (minutes <= 1440) return 'Ещё ' + Math.ceil(minutes / 60) + ' ч';
     return 'Ещё ' + days(Math.ceil(minutes / 1440));
   }
+  const placeName = i => 'Место ' + (i + 1);
+  const expansionPrice = () => expansionCosts[s.pots.length - 2];
+  const expansionName = () => s.pots.length === 2 ? 'Третье место' : 'Четвёртое место';
+
+  function expansionOffer() {
+    const cost = expansionPrice();
+    if (!cost) return '';
+    return button('askexpand',
+      plant(8) + '<span><b>' + expansionName() + '</b><small class="small">Расширить подоконник</small></span>' +
+      '<span class="price">' + coin + cost + '</span>', 'expand-plot',
+      expansionName() + ' на подоконнике за ' + cost + ' монет', offline ? 'disabled' : '');
+  }
+  function confirmExpansion() {
+    const cost = expansionPrice();
+    if (!cost || offline) return;
+    const enough = s.coins >= cost;
+    popup('Расширить подоконник?',
+      detail(plant(8), expansionName() + ' · ' + cost + ' монет',
+        'Место останется у тебя во всех стилях кухни. Семена выбираются отдельно.') +
+      (enough
+        ? prompt('Сейчас у тебя ' + s.coins + ' монет. После покупки останется ' + (s.coins - cost) + '.') +
+          stack(btn('expand:-1:' + s.pots.length, 'Купить за ' + cost + ' монет', 'wheat'), btn('close', 'Отмена', '', 'alt'))
+        : prompt('Не хватает монет. На балансе ' + s.coins + ' из ' + cost + '. Собери урожай, чтобы пополнить запас.') +
+          btn('go:0', 'К подоконнику', 'plant', 'alt')));
+  }
   function garden() {
     const hd = headline('Подоконник', pill('go:1:0', 'plant', 'Семена'));
     let plots = s.pots.map((v, i) => {
@@ -490,7 +545,7 @@
             'plot:' + i,
             '<span class="plantview" style="align-items:center">' +
               ic('plus') +
-              '</span><h3>Свободно</h3><span class="small">Место для горшка</span>',
+              '</span><h3>Свободно</h3><span class="small">' + placeName(i) + '</span>',
             'plotpic',
           ) +
           btn('plot:' + i, 'Посадить', 'plant', 'alt') +
@@ -531,7 +586,7 @@
     return (
       hd +
       '<div class="twins">' +
-      plots.join('') +
+      plots.join('') + expansionOffer() +
       '</div>' +
       (s.purchased
         ? ''
@@ -717,7 +772,9 @@
         : v.bonus
           ? []
           : [btn('water:' + i, 'Полить', 'drop')];
-    choices.push(btn('swap', s.pots[1 - i] ? 'Поменять местами' : 'Переставить', 'swap', 'plain'));
+    if (s.pots.length === 2)
+      choices.push(btn('swap:' + i + ':' + (1 - i), s.pots[1 - i] ? 'Поменять местами' : 'Переставить', 'swap', 'plain'));
+    else choices.push(btn('move:' + i, 'Переставить', 'swap', 'plain'));
     if (!v.kept) choices.push(button('askclear:' + i, 'Убрать посадку', 'link reset'));
     popup(plants[n], body + stack(...choices));
   }
@@ -726,9 +783,9 @@
     let has = s.owned.some(Boolean);
     popup(
       'Что посадим?',
-      prompt('Выбери семена для ' + (i ? 'правой' : 'левой') + ' стороны окна.') +
+      prompt(placeName(i) + ' на подоконнике. Выбери семена.') +
         seeds('from') +
-        (has ? button('go:1:1', 'Выбрать взрослое растение', 'link reset') : ''),
+        (has ? button('choose-kept:' + i, 'Выбрать взрослое растение', 'link reset') : ''),
     );
   }
 
@@ -740,22 +797,26 @@
       );
     return btn(action, label + ' · ' + cost + ' монет', 'wheat');
   }
-  function seedMenu(n, i = -1) {
-    let available = s.seeds[n] !== 0,
-      left = s.pots.indexOf(null),
-      buttons = [];
-    let desc = 'Рост за ' + days(lengths[n]) + '. Урожай принесёт ' + yields[n] + ' монет.';
-    if (available) {
-      if (i >= 0 && s.pots[i] === null) buttons.push(btn('plant:' + n + ':' + i, 'Посадить', 'plant'));
-      else if (left >= 0)
-        buttons.push(btn('plant:' + n + ':' + left, 'Посадить ' + (left ? 'справа' : 'слева'), 'plant'));
-      else {
-        desc += ' Оба места на окне заняты.';
-        buttons.push(btn('go:0', 'К подоконнику', 'plant'));
-      }
-      if (left === 0 && s.pots[1] === null && i < 0)
-        buttons.push(btn('plant:' + n + ':1', 'Посадить справа', 'plant', 'alt'));
+  function placementChoices(action, n, chosen) {
+    const verb = action === 'plant' ? 'Посадить' : 'Поставить на окно';
+    const options = [];
+    s.pots.forEach((pot, index) => {
+      if (pot || (chosen >= 0 && chosen !== index)) return;
+      const label = chosen >= 0 ? verb : verb + ' · ' + placeName(index).toLowerCase();
+      options.push(btn(action + ':' + n + ':' + index, label, 'plant', options.length ? 'alt' : ''));
+    });
+    if (!options.length) {
+      if (expansionPrice() && !offline)
+        options.push(btn('askexpand', 'Ещё место · ' + expansionPrice() + ' монет', 'plus'));
+      options.push(btn('go:0', 'К подоконнику', 'plant', options.length ? 'alt' : ''));
     }
+    return options;
+  }
+  function seedMenu(n, i = -1) {
+    const available = s.seeds[n] !== 0;
+    const buttons = available ? placementChoices('plant', n, i) : [];
+    let desc = 'Рост за ' + days(lengths[n]) + '. Урожай принесёт ' + yields[n] + ' монет.';
+    if (available && !s.pots.includes(null)) desc += ' Все места на окне заняты.';
     if (tasks.some((task, k) => task[1] === n && !s.claims.includes(k)))
       buttons.push(btn('tasks', 'Получить за блюдо', 'gift', 'alt'));
     if (price[n] && s.seeds[n] < 999)
@@ -835,6 +896,7 @@
       throw Error('kitchen_response');
     if (data.revision !== revision) trial = null;
     s = data.state;
+    expansionCosts = data.expansionCosts || [];
     revision = data.revision;
     offline = !!data.offline;
     lastRead = Date.now();
@@ -911,6 +973,8 @@
     if (await request()) draw();
   }
   const mutationMessages = {
+    expand: 'Место на подоконнике открыто',
+    swap: 'Растения переставлены',
     water: 'Растение полито',
     plant: 'Семена посажены',
     pick: 'Урожай собран',
@@ -984,6 +1048,7 @@
             prompt(
               'Собери урожай за монеты или оставь взрослое растение для красоты. Его можно убрать в кладовую и поставить снова.',
             ) +
+            (expansionCosts.length ? prompt('В саду можно открыть ещё два места за монеты. Места считаются слева направо.') : '') +
             prompt(
               'Коснись предмета в комнате, чтобы заменить его. Купленный декор остаётся у тебя. Виртуальные монеты нельзя купить за деньги.',
             ) +
@@ -1016,6 +1081,13 @@
       case 'options':
       case 'collect':
         return plotMenu(i);
+      case 'askexpand':
+        return confirmExpansion();
+      case 'move':
+        return popup('Куда переставить?',
+          prompt(plants[v.id] + ' · ' + placeName(i).toLowerCase() + '. Если место занято, растения поменяются местами.') +
+          stack(...s.pots.map((pot, dest) => dest === i ? '' :
+            btn('swap:' + i + ':' + dest, placeName(dest) + ' · ' + (pot ? plants[pot.id] : 'Свободно'), 'swap', 'plain'))));
       case 'askclear':
         return ask(
           'Освободить место?',
@@ -1023,6 +1095,11 @@
           'clear:' + i,
           'Убрать посадку',
         );
+      case 'choose-kept':
+        return popup('Растения из кладовой',
+          prompt(placeName(i) + ' на подоконнике.') +
+          grid(plants.map((name, n) => s.owned[n] ?
+            tile('kept:' + n + ':' + i, name, plant(n), s.owned[n] + ' шт.') : '')));
       case 'kept':
         return popup(
           plants[i],
@@ -1030,12 +1107,10 @@
             plant(i),
             'Взрослое растение',
             free < 0
-              ? 'Оба места заняты. Освободи одно на подоконнике.'
+              ? 'Все места на подоконнике заняты.'
               : 'Может украсить окно. Повторного урожая не даёт.',
           ) +
-            (free < 0
-              ? btn('go:0', 'К подоконнику', 'plant')
-              : btn('return:' + i + ':' + free, 'Поставить на окно', 'plant')),
+            stack(...placementChoices('return', i, j)),
         );
       case 'table':
         if (s.table[i] != null) {
@@ -1076,6 +1151,7 @@
           );
       // Owned styles can be applied directly.
       case 'apply':
+      case 'expand':
       case 'plant':
       case 'water':
       case 'pick':
@@ -1110,7 +1186,7 @@
           notice('Пакетик в кладовой · ' + result);
           return;
         }
-        if (['plant', 'pick', 'stow', 'keep', 'return', 'water', 'clear', 'swap'].includes(a)) tab(0);
+        if (['expand', 'plant', 'pick', 'stow', 'keep', 'return', 'water', 'clear', 'swap'].includes(a)) tab(0);
         if (a === 'restore') tab(1, 2);
         if (a === 'bundle') tab(1, 2);
         growth = a === 'plant' || a === 'water';
@@ -1127,6 +1203,7 @@
     if (
       [
         'go',
+        'expand',
         'fitting',
         'style',
         'apply',

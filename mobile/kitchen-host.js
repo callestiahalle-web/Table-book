@@ -62,7 +62,7 @@
     const frame = document.createElement('iframe');
     frame.id = 'kitchenFrame';
     frame.title = 'Моя кухня';
-    frame.src = './mobile/kitchen/index.html?v=52b';
+    frame.src = './mobile/kitchen/index.html?v=garden3';
     room = {uid: cloudUser.id, frame};
     frame.addEventListener('load', () => {
       frame.contentDocument?.addEventListener('keydown', e => {
@@ -110,20 +110,35 @@
   function snapshot(uid) {
     try {
       // Old clients cannot render the new inventory. Only read their cache as a fallback.
-      const data = JSON.parse(localStorage.getItem('tablebook:kitchen:v2:' + uid) ??
+      const data = JSON.parse(localStorage.getItem('tablebook:kitchen:v3:' + uid) ??
+        localStorage.getItem('tablebook:kitchen:v2:' + uid) ??
         localStorage.getItem('tablebook:kitchen:' + uid));
       if (data?.state && Number.isInteger(data.revision)) return data;
     } catch { /* Storage is optional. */ }
     return null;
   }
 
+  // Until the server update lands, older deployments still support the
+  // original two pots. Negotiate on reads only. Never retry a purchase.
+  let protocol = 'v2:';
   async function rpc(uid, action, index, slot, rev) {
     if (!uid || uid !== cloudUser?.id) throw new Error('Войдите в свою учётную запись.');
     let response;
+    const call = prefix => cloud.rpc('kitchen_action', {
+      p_action: prefix + action, p_item: index, p_slot: slot, p_revision: rev, p_account: uid
+    });
     try {
-      response = await cloud.rpc('kitchen_action', {
-        p_action: 'v2:' + action, p_item: index, p_slot: slot, p_revision: rev, p_account: uid
-      });
+      if (action === 'read') {
+        response = await call('v3:');
+        if (uid !== cloudUser?.id) throw new Error('Учётная запись изменилась.');
+        if ((response.data?.status === 'stale' && !response.data.expansionCosts) ||
+            /^kitchen_(reopen|invalid)$/.test(response.error?.message)) {
+          response = await call('v2:');
+        }
+        if (response.data?.state) protocol = response.data.expansionCosts ? 'v3:' : 'v2:';
+      } else {
+        response = await call(protocol);
+      }
     } catch (error) {
       response = {error};
     }
@@ -140,7 +155,8 @@
       throw new Error('Не удалось обновить кухню. Попробуйте ещё раз.');
     }
     if (data.state && Number.isInteger(data.revision) && data.revision >= (snapshot(uid)?.revision ?? -1)) {
-      try { localStorage.setItem('tablebook:kitchen:v2:' + uid, JSON.stringify(data)); }
+      const key = data.expansionCosts ? 'tablebook:kitchen:v3:' : 'tablebook:kitchen:v2:';
+      try { localStorage.setItem(key + uid, JSON.stringify(data)); }
       catch { /* A missing cache must not invalidate an accepted operation. */ }
     }
     return data;

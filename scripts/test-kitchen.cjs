@@ -1,5 +1,7 @@
 // Run after "node scripts/prepare-mobile.mjs" with Playwright and PGlite 0.3.14.
-// Set KITCHEN_WEB=1 to test the web edition. No cloud requests or real accounts.
+// Web: $env:KITCHEN_WEB='1'; node --test scripts/test-kitchen.cjs
+// Mobile: $env:KITCHEN_WEB='0'; $env:MOBILE_WEB='www'; node --test scripts/test-kitchen.cjs
+// No cloud requests or real accounts.
 // Optional KITCHEN_MOBILE_DIR = assets/public extracted from the legacy 1.0.51 APK.
 const { chromium } = require('playwright');
 const { PGlite } = require('@electric-sql/pglite');
@@ -31,7 +33,8 @@ test('Authenticated ' + (web ? 'web' : 'mobile') + ' kitchen, purchases, invento
     offline: true, serviceWorkers: 'block' };
   const p = await browser.newPage(phoneOptions);
   const errs = [],
-    calls = [];
+    calls = [],
+    latestRead = new Map();
   p.on('pageerror', (e) => errs.push(e.message));
   p.setDefaultTimeout(4600);
   const base = path.resolve(process.env.MOBILE_WEB || (web ? '.' : 'www'));
@@ -69,6 +72,7 @@ test('Authenticated ' + (web ? 'web' : 'mobile') + ' kitchen, purchases, invento
           ])
         ).rows[0].r;
       });
+      if (args.p_action === 'v3:read') latestRead.set(args.p_account, data);
       return { data };
     } catch (e) {
       errs.push(e.message);
@@ -179,6 +183,30 @@ test('Authenticated ' + (web ? 'web' : 'mobile') + ' kitchen, purchases, invento
   await click('style:0');
   await click('style:1');
   await balance(20);
+  await t.test('Provence towel is on the oven, separate from the drawer and cat', async () => {
+    const scene = f.locator('.tb-scene');
+    const tapPainting = async (x, y) => {
+      const { width, height } = await scene.boundingBox();
+      await scene.tap({ position: { x: width * x / 1080, y: height * y / 810 } });
+    };
+    for (const width of web ? [320, 1280] : [320, 390]) {
+      await p.setViewportSize({ width, height: 844 });
+      await click('go:0');
+      await tapPainting(982, 555);
+      const swatches = f.locator('.fit-choices[aria-label="Полотенца"]');
+      await swatches.waitFor();
+      assert.equal(await swatches.locator('.oven-towel').count(), 3);
+      await click('try:2');
+      await tapPainting(946, 610); // The lower hem next to the sleeping cat.
+      await swatches.waitFor();
+      await tapPainting(804, 694);
+      await f.locator('.panel [data-do="cat:1"]').waitFor();
+      await tapPainting(706, 514); // The freed drawer now opens the style picker.
+      await f.locator('.panel [data-do="style:1"]').waitFor();
+      await balance(20);
+    }
+    await p.setViewportSize({ width: 390, height: 844 });
+  });
   await click('go:0');
   await click('collect:0');
   await click('pick:0');
@@ -263,7 +291,7 @@ test('Authenticated ' + (web ? 'web' : 'mobile') + ' kitchen, purchases, invento
     await p.keyboard.press('Escape');
     await p.locator('#kitchenFrame').waitFor({state: 'detached'});
   }
-  assert.equal(calls.filter((a) => a === 'v2:recipe').length, 1);
+  assert.equal(calls.filter((a) => a === 'v3:recipe').length, 1);
 
   await t.test('Holiday decor, archived ownership and bundle discount', async () => {
     // Only the second synthetic profile receives extra funds in this in-memory database.
@@ -309,7 +337,7 @@ test('Authenticated ' + (web ? 'web' : 'mobile') + ' kitchen, purchases, invento
     assert.deepEqual([...purchased.decor].sort((a,b) => a-b), [3, 8, 13, 14, 15, 16, 17]);
     assert.deepEqual(purchased.hidden, [17]);
     assert.deepEqual(purchased.table, [null, 13]);
-    assert.equal(calls.filter(a => a === 'v2:bundle').length, 1);
+    assert.equal(calls.filter(a => a === 'v3:bundle').length, 1);
 
     if (process.env.KITCHEN_MOBILE_DIR) {
       await withLegacyPhone(other, async (room, events) => {
@@ -360,7 +388,7 @@ test('Authenticated ' + (web ? 'web' : 'mobile') + ' kitchen, purchases, invento
     await db.query('insert into auth.users(id) values($1)', [owner]);
     await p.setViewportSize(web ? { width: 1280, height: 900 } : { width: 390, height: 844 });
     await login(owner);
-    const created = await rpcTest({ p_account: owner, p_action: 'v2:read', p_item: -1, p_slot: -1, p_revision: -1 });
+    const created = await rpcTest({ p_account: owner, p_action: 'v3:read', p_item: -1, p_slot: -1, p_revision: -1 });
     assert.equal(created.data.status, 'ok');
     await db.query(`update tb_kitchen.profiles set room=jsonb_set(room,'{coins}',to_jsonb($1::int)),
       revision=revision+1 where owner=$2`, [coins, owner]);
@@ -375,7 +403,7 @@ test('Authenticated ' + (web ? 'web' : 'mobile') + ' kitchen, purchases, invento
         [...new Set(nodes.map(el => el.dataset.do + ':' + el.dataset.finish))].sort());
       assert.deepEqual(painted, expected.map((choice, i) => 'fitting:' + i + ':' + (i === slot ? item : choice)));
     };
-    const mutations = () => calls.filter(action => action === 'v2:furnish').length;
+    const mutations = () => calls.filter(action => action === 'v3:furnish').length;
     const initialCalls = mutations();
     let confirmed = 0;
     const checkState = async (previewSlot, previewItem) => {
@@ -452,6 +480,157 @@ test('Authenticated ' + (web ? 'web' : 'mobile') + ' kitchen, purchases, invento
     await p.locator('#kitchenFrame').waitFor({ state: 'detached' });
     await open();
     await checkState();
+  });
+  await t.test('Expand the windowsill, plant, water and move without losing progress', async () => {
+    // A new synthetic account uses only its initial coins and seed packets.
+    const owner = randomUUID();
+    await db.query('insert into auth.users(id) values($1)', [owner]);
+    const saved = async () => (await db.query('select revision, room from tb_kitchen.profiles where owner=$1', [owner])).rows[0];
+    const scene = f.locator('.tb-scene');
+    const spot = index => scene.locator('.piece[data-do="plot:' + index + '"]');
+    const tapSpot = async index => {
+      await spot(index).tap();
+      await f.locator('.scrim:visible').waitFor();
+    };
+    const checkLayout = async count => {
+      for (const width of web ? [320, 360, 390, 768, 1280] : [320, 360, 390, 430]) {
+        await p.setViewportSize({ width, height: 844 });
+        const { bounds, places } = await scene.evaluate(el => {
+          const box = node => {
+            const { left, right, top, bottom } = node.getBoundingClientRect();
+            return { left, right, top, bottom };
+          };
+          const buttons = [...el.querySelectorAll('.piece[data-do^="plot:"]')];
+          return { bounds: box(el), places: buttons.map(b => ({ action: b.dataset.do, ...box(b) })) };
+        });
+        const label = count + ' places at ' + width + 'px';
+        assert.deepEqual(places.map(b => b.action).sort(), Array.from({length: count}, (_, i) => 'plot:' + i), label);
+        for (const [i, a] of places.entries()) {
+          assert(a.right > a.left && a.bottom > a.top, label + ': invisible ' + a.action);
+          assert(a.left >= bounds.left - 0.5 && a.right <= bounds.right + 0.5 &&
+            a.top >= bounds.top - 0.5 && a.bottom <= bounds.bottom + 0.5, label + ': outside scene ' + a.action);
+          for (const b of places.slice(i + 1)) {
+            const dx = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+            const dy = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+            assert(dx <= 0.5 || dy <= 0.5, label + ': overlap ' + a.action + ' / ' + b.action);
+          }
+        }
+      }
+      await p.setViewportSize({ width: 320, height: 844 });
+    };
+    await p.setViewportSize({ width: 320, height: 844 });
+    await login(owner);
+    await open();
+    await balance(120);
+    const initial = latestRead.get(owner);
+    assert.deepEqual(initial?.expansionCosts, [40, 60], 'v3:read must return the two prices outside state');
+    assert.equal(initial.state.pots.length, 2);
+    await checkLayout(2);
+    const purchaseCount = () => calls.filter(a => a === 'v3:expand').length;
+    const buyPlace = async index => {
+      const before = await saved(), previousCalls = purchaseCount();
+      const price = initial.expansionCosts[index - 2];
+      const action = 'expand:-1:' + index;
+      assert.equal(before.room.pots.length, index);
+      await click('askexpand');
+      await f.locator('.scrim [data-do="' + action + '"]').waitFor();
+      assert.match(await f.locator('.scrim').innerText(), new RegExp('\\b' + price + '\\b'));
+      await click('close');
+      assert.deepEqual(await saved(), before);
+      assert.equal(purchaseCount(), previousCalls);
+      await click('askexpand');
+      await click(action);
+      assert.equal(purchaseCount(), previousCalls + 1);
+      assert.equal(await f.locator('.scrim:visible').count(), 0, 'purchase must not open the seed chooser');
+      await balance(before.room.coins - price);
+      const after = await saved();
+      assert.equal(Number(after.revision), Number(before.revision) + 1);
+      assert.equal(after.room.coins, before.room.coins - price);
+      assert.deepEqual(after.room.pots, [...before.room.pots, null]);
+      assert.deepEqual(after.room.seeds, before.room.seeds);
+      await checkLayout(index + 1);
+      await shot('garden-' + (index + 1) + '-places-320');
+      await tapSpot(index);
+      await f.locator('.scrim [data-do="from:2"]').waitFor();
+    };
+    await buyPlace(2);
+    await click('from:2');
+    await click('plant:2:2');
+    const planted = (await saved()).room;
+    assert.equal(planted.pots[2].id, 2);
+    assert.equal(planted.seeds[2], initial.state.seeds[2] - 1);
+    await click('water:2');
+    const watered = (await saved()).room;
+    assert.deepEqual(watered.pots[2], { ...planted.pots[2], bonus: 1 });
+    assert.equal(await f.locator('[data-do="water:2"]').count(), 0);
+    await buyPlace(3);
+    await click('close');
+    assert.equal(await f.locator('[data-do="askexpand"]:visible').count(), 0);
+    await tapSpot(2);
+    await click('move:2');
+    await click('swap:2:3');
+    const moved = (await saved()).room;
+    assert.deepEqual(moved.pots, [...initial.state.pots, null, watered.pots[2]]);
+    assert.deepEqual(moved.seeds, planted.seeds);
+    assert.equal(moved.coins, 20);
+    await balance(20);
+    await back();
+    await p.locator('#kitchenFrame').waitFor({ state: 'detached' });
+
+    // Both earlier RPC formats project two pots only. Old clients cannot discard the others.
+    for (const action of ['read', 'v2:read']) {
+      const { data } = await rpcTest({ p_action: action, p_account: owner, p_item: -1, p_slot: -1, p_revision: -1 });
+      assert.deepEqual(data.state.pots, initial.state.pots);
+      assert.equal(Object.hasOwn(data, 'expansionCosts'), false);
+    }
+    if (process.env.KITCHEN_MOBILE_DIR) {
+      await withLegacyPhone(owner, async (room, events) => {
+        assert.deepEqual(events[0].state.pots, initial.state.pots);
+        await room.locator('[data-do="water:1"]').tap();
+        await room.locator('.tb-app:not([aria-busy])').waitFor();
+        assert.equal(events.find(e => e.action === 'water')?.status, 'ok');
+        assert.deepEqual((await saved()).room.pots.slice(2), [null, watered.pots[2]]);
+      });
+    }
+    latestRead.delete(owner);
+    await open();
+    await balance(20);
+    const reopened = latestRead.get(owner);
+    assert.deepEqual(reopened?.state, (await saved()).room);
+    assert.deepEqual(reopened.state.pots.slice(2), [null, watered.pots[2]]);
+    await checkLayout(4);
+    await tapSpot(3);
+    assert.equal(await f.locator('.scrim [data-do="water:3"]').count(), 0);
+    await f.locator('.scrim [data-do="move:3"]').waitFor();
+    await click('close');
+    await shot('garden-moved-320');
+
+    // Two empty spots must not cause a kept plant to jump to the first free one.
+    await click('collect:0');
+    await click('keep:0');
+    await click('stow:0');
+    await tapSpot(2);
+    await click('choose-kept:2');
+    await click('kept:1:2');
+    await click('return:1:2');
+    const restored = await saved();
+    assert.equal(restored.room.pots[0], null);
+    assert.equal(restored.room.pots[2].id, 1);
+    assert.equal(restored.room.pots[2].kept, true);
+    assert.deepEqual(restored.room.pots[3], watered.pots[2]);
+    await back();
+    await p.locator('#kitchenFrame').waitFor({ state: 'detached' });
+    offline = true;
+    await open();
+    await f.locator('.sync').waitFor();
+    await balance(20);
+    assert.equal(await scene.locator('.piece[data-do^="plot:"]').count(), 4);
+    assert.equal(await f.locator('[data-do="askexpand"]').count(), 0);
+    offline = false;
+    await click('refresh');
+    await f.locator('.sync').waitFor({ state: 'hidden' });
+    assert.deepEqual(await saved(), restored);
+    assert.equal(purchaseCount(), 2);
   });
   assert.deepEqual(errs, []);
 });
