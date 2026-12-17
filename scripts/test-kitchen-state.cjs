@@ -29,12 +29,14 @@ test('Kitchen RPC', async t => {
     return (await tx.query(sql, args)).rows
   })
   const rpc = 'select public.kitchen_action($1, $2, $3, $4, $5) as response'
-  async function client() {
-    const uid = randomUUID()
-    await db.query('insert into auth.users values ($1)', [uid])
+  async function client(prefix = '', uid) {
+    if (!uid) {
+      uid = randomUUID()
+      await db.query('insert into auth.users values ($1)', [uid])
+    }
     let last
     async function act(action = 'read', item = 0, slot = 0, rev = last?.revision ?? 0, account = uid) {
-      const [{ response }] = await request(uid, rpc, [action, item, slot, rev, account])
+      const [{ response }] = await request(uid, rpc, [prefix + action, item, slot, rev, account])
       assert.equal(response.status, 'ok', action)
       if (last && action !== 'read') {
         assert.equal(response.revision, last.revision + 1, action)
@@ -42,8 +44,8 @@ test('Kitchen RPC', async t => {
       }
       return last = response
     }
-    async function unchanged(status, ...args) {
-      const [{ response }] = await request(uid, rpc, [...args, uid])
+    async function unchanged(status, action, ...args) {
+      const [{ response }] = await request(uid, rpc, [prefix + action, ...args, uid])
       assert.equal(response.status, status)
       assert.equal(response.delta, 0)
       assert.equal(response.revision, last.revision)
@@ -54,6 +56,16 @@ test('Kitchen RPC', async t => {
       if (last) await unchanged('ok', 'read', 0, 0, 0)
     }
     return { uid, act, unchanged, reject }
+  }
+
+  // Owner-only fixture. The public RPC has no operation to set the balance.
+  async function fundedV2(coins) {
+    const a = await client('v2:')
+    await a.act()
+    await db.query(`update tb_kitchen.profiles set room = jsonb_set(room, '{coins}', to_jsonb($1::int))
+      where owner=$2`, [coins, a.uid])
+    await a.act()
+    return a
   }
 
   await t.test('account binding, table access and one initial grant', async () => {
@@ -117,6 +129,108 @@ test('Kitchen RPC', async t => {
     assert.deepEqual(cleared.state.decor, [3, 8, 4])
     assert.equal(cleared.state.coins, 85)
     await a.unchanged('ok', 'read', 0, 0, 0)
+  })
+
+  await t.test('v2 decor prices, bounds and unique purchases', async () => {
+    const a = await fundedV2(330)
+    await a.reject('kitchen_invalid', 'put', 2, 0)
+    await a.reject('kitchen_invalid', 'put', 18, 0)
+    await a.reject('kitchen_invalid', 'put', 9, 2)
+    await a.reject('kitchen_invalid', 'v2:put', 9, 0)
+    const prices = [20, 25, 30, 35, 45, 45, 25, 40, 65]
+    for (const [offset, price] of prices.entries()) {
+      const id = 9 + offset
+      const bought = await a.act('put', id, 0)
+      assert.equal(bought.delta, -price)
+      assert.equal(bought.state.decor.filter(item => item === id).length, 1)
+      await a.unchanged('stale', 'put', id, 0, bought.revision - 1)
+      await a.reject('kitchen_invalid', 'put', id, 1)
+    }
+    const final = await a.act()
+    assert.equal(final.state.coins, 0)
+    assert.deepEqual(final.state.decor, [3, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17])
+    assert.deepEqual((await a.act('shift')).state.table, [8, 17])
+    assert.deepEqual((await a.act('untable', 17)).state.table, [8, null])
+    assert.equal((await a.act('put', 17, 1)).delta, 0)
+  })
+
+  await t.test('bundle is atomic, account-bound and safe to retry', async () => {
+    const a = await fundedV2(160), b = await fundedV2(159)
+    await b.reject('kitchen_account', 'bundle', -1, -1, 0, a.uid)
+    await b.reject('kitchen_funds', 'bundle', -1, -1)
+    await a.reject('kitchen_invalid', 'bundle', 13, -1)
+    await a.reject('kitchen_invalid', 'bundle', -1, 0)
+    const before = await a.act()
+    const bought = await a.act('bundle', -1, -1)
+    assert.equal(bought.delta, -160)
+    assert.equal(bought.state.coins, 0)
+    assert.equal(bought.state.purchased, true)
+    assert.deepEqual(bought.state.table, before.state.table)
+    assert.deepEqual(bought.state.decor, [3, 8, 13, 14, 15, 16, 17])
+    await a.unchanged('stale', 'bundle', -1, -1, before.revision)
+    await a.unchanged('ok', 'bundle', -1, -1, bought.revision)
+    assert.equal((await a.act('put', 13, 1)).delta, 0)
+  })
+
+  await t.test('bundle credits archived items once and never refunds excess', async () => {
+    const a = await fundedV2(180)
+    await a.act('put', 9, 0)  // Outside the set.
+    await a.act('put', 17, 1)
+    await a.act('archive', 17)
+    await a.act('put', 13, 1)
+    const bought = await a.act('bundle', -1, -1)
+    assert.equal(bought.delta, -50)
+    assert.equal(bought.state.coins, 0)
+    assert.deepEqual(bought.state.table, [9, 13])
+    assert.deepEqual(bought.state.hidden, [17])
+    assert.deepEqual(bought.state.decor, [3, 8, 9, 17, 13, 14, 15, 16])
+    await a.unchanged('ok', 'bundle', -1, -1, bought.revision)
+    await a.reject('kitchen_invalid', 'put', 17, 0)
+    await a.act('restore', 17)
+    assert.equal((await a.act('put', 17, 0)).delta, 0)
+
+    const b = await fundedV2(195)
+    for (const id of [13, 14, 16, 17]) await b.act('put', id, 0)
+    const free = await b.act('bundle', -1, -1)
+    assert.equal(free.delta, 0)
+    assert.equal(free.state.coins, 0)
+    assert.deepEqual(free.state.decor, [3, 8, 13, 14, 16, 17, 15])
+    await b.unchanged('ok', 'bundle', -1, -1, free.revision)
+  })
+
+  await t.test('v1 sees a projection and cannot overwrite invisible slots or inventory', async () => {
+    const a = await fundedV2(300), old = await client('', a.uid)
+    const start = await old.act()
+    await a.act('put', 4, 0)
+    await a.act('archive', 4)
+    await a.act('bundle', -1, -1)
+    await a.act('archive', 15)
+    await a.act('put', 17, 0)
+    const full = await a.act('put', 14, 1)
+    const legacy = await old.act()
+    assert.deepEqual(legacy.state, {...full.state, table:[null, null], decor:[3, 8, 4], hidden:[4]})
+    assert.equal(legacy.revision, full.revision)
+    await old.unchanged('stale', 'style', 1, 0, start.revision)
+    await old.unchanged('stale', 'put', 5, 0, legacy.revision)
+    await old.unchanged('stale', 'shift', -1, -1, legacy.revision)
+    await old.reject('kitchen_invalid', 'put', 9, 0)
+    await old.reject('kitchen_invalid', 'archive', 14)
+    await old.reject('kitchen_invalid', 'bundle', -1, -1)
+    await a.unchanged('ok', 'read', 0, 0, 0)
+    const reward = await old.act('recipe', 1, -1, -1)
+    assert.deepEqual(reward.state.decor, [3, 8, 4])
+    assert.deepEqual(reward.state.table, [null, null])
+    assert.deepEqual((await old.act('restore', 4)).state.hidden, [])
+    const actual = await a.act()
+    assert.deepEqual(actual.state.decor, full.state.decor)
+    assert.deepEqual(actual.state.table, [17, 14])
+    assert.deepEqual(actual.state.hidden, [15])
+    assert.deepEqual(actual.state.claims, [1])
+    await a.unchanged('claimed', 'recipe', 1, -1, -1)
+    await a.act('untable', 14)
+    await old.act()
+    assert.deepEqual((await old.act('put', 4, 1)).state.table, [null, 4])
+    assert.deepEqual((await a.act()).state.table, [17, 4])
   })
 
   await t.test('harvest cannot be replayed and one seed cannot fill two pots', async () => {

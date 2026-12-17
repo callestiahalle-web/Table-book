@@ -62,7 +62,7 @@
     const frame = document.createElement('iframe');
     frame.id = 'kitchenFrame';
     frame.title = 'Моя кухня';
-    frame.src = './mobile/kitchen/index.html?v=51';
+    frame.src = './mobile/kitchen/index.html?v=52';
     room = {uid: cloudUser.id, frame};
     frame.addEventListener('load', () => {
       frame.contentDocument?.addEventListener('keydown', e => {
@@ -109,7 +109,9 @@
 
   function snapshot(uid) {
     try {
-      const data = JSON.parse(localStorage.getItem('tablebook:kitchen:' + uid));
+      // Old clients cannot render the new inventory. Only read their cache as a fallback.
+      const data = JSON.parse(localStorage.getItem('tablebook:kitchen:v2:' + uid) ??
+        localStorage.getItem('tablebook:kitchen:' + uid));
       if (data?.state && Number.isInteger(data.revision)) return data;
     } catch { /* Storage is optional. */ }
     return null;
@@ -120,7 +122,7 @@
     let response;
     try {
       response = await cloud.rpc('kitchen_action', {
-        p_action: action, p_item: index, p_slot: slot, p_revision: rev, p_account: uid
+        p_action: 'v2:' + action, p_item: index, p_slot: slot, p_revision: rev, p_account: uid
       });
     } catch (error) {
       response = {error};
@@ -138,7 +140,7 @@
       throw new Error('Не удалось обновить кухню. Попробуйте ещё раз.');
     }
     if (data.state && Number.isInteger(data.revision) && data.revision >= (snapshot(uid)?.revision ?? -1)) {
-      try { localStorage.setItem('tablebook:kitchen:' + uid, JSON.stringify(data)); }
+      try { localStorage.setItem('tablebook:kitchen:v2:' + uid, JSON.stringify(data)); }
       catch { /* A missing cache must not invalidate an accepted operation. */ }
     }
     return data;

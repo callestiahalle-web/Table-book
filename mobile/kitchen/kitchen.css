@@ -279,6 +279,7 @@ button:focus-visible { outline: 3px solid #d99b42; outline-offset: -2px; }
 }
 .plant { background-image: var(--botany); background-size: 305.854% 305.854%; aspect-ratio: 1; }
 .prop { background-image: var(--things); filter: url(#tb-alpha); }
+.prop.winter-item { background-image: url('./holiday.webp'); }
 .piece .prop { filter: url(#tb-alpha) drop-shadow(1px 3px 1px #4e291328); }
 
 /* Garden and inventory navigation */
@@ -404,6 +405,35 @@ button:focus-visible { outline: 3px solid #d99b42; outline-offset: -2px; }
 }
 .goldpic .ic { width: 22px; height: 22px; }
 .gift small { display: block; margin-top: 3px; }
+.collection {
+  margin: 18px 0 9px;
+  font: 500 clamp(17px, calc(4.6 * var(--unit)), 20px)/1.2 var(--title);
+  letter-spacing: -.3px;
+}
+.festivities {
+  margin: 12px 0 4px;
+  background: linear-gradient(110deg, var(--pale), var(--tint));
+  border: 1px solid var(--line);
+  padding-block: 8px;
+}
+.festivities > .sprite { width: 52px; }
+.arrangement { width: 72px; height: 66px; position: relative; flex: none; }
+.arrangement .prop { position: absolute; bottom: 1px; }
+.arrangement .prop:first-child { width: 50px; left: 0; }
+.arrangement .prop:last-child { width: 30px; right: 0; }
+.bundle-list { list-style: none; padding: 0; margin: 3px 0 14px; }
+.bundle-list li {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 48px minmax(0, 1fr) auto;
+  gap: 9px;
+  border-bottom: 1px solid var(--line);
+  padding: 6px 0;
+  font-size: clamp(13px, calc(3.75 * var(--unit)), 16px);
+}
+.bundle-list .prop { justify-self: center; width: min(100%, calc(50px * var(--ratio))); }
+.bundle-list .small { color: var(--green); }
+.collection + .shelf .tile .small { margin-top: auto; }
 .link.reset { margin: 5px auto 0; color: var(--muted); font-weight: 400; }
 
 /* Inventory and furniture */

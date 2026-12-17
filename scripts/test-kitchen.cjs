@@ -1,5 +1,6 @@
 // Run after "node scripts/prepare-mobile.mjs" with Playwright and PGlite 0.3.14.
 // Set KITCHEN_WEB=1 to test the web edition. No cloud requests or real accounts.
+// Optional KITCHEN_MOBILE_DIR = assets/public extracted from the legacy 1.0.51 APK.
 const { chromium } = require('playwright');
 const { PGlite } = require('@electric-sql/pglite');
 const assert = require('node:assert/strict');
@@ -26,7 +27,9 @@ test('Authenticated ' + (web ? 'web' : 'mobile') + ' kitchen, purchases, invento
   await db.query('insert into auth.users(id) values($1), ($2)', [uid, other]);
   const browser = await chromium.launch({ channel: 'chrome', headless: true });
   t.after(() => browser.close());
-  const p = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const phoneOptions = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true,
+    offline: true, serviceWorkers: 'block' };
+  const p = await browser.newPage(phoneOptions);
   const errs = [],
     calls = [];
   p.on('pageerror', (e) => errs.push(e.message));
@@ -83,6 +86,32 @@ test('Authenticated ' + (web ? 'web' : 'mobile') + ' kitchen, purchases, invento
       closeTopAuth();
     }, id);
   };
+  // The old APK has separate browser storage, but uses the same server-side account.
+  const withLegacyPhone = async (account, check) => {
+    const phone = await browser.newPage(phoneOptions);
+    const events = [];
+    try {
+      phone.setDefaultTimeout(4600);
+      phone.on('pageerror', e => errs.push(e.message));
+      await phone.route('**/*', serveLocal(path.resolve(process.env.KITCHEN_MOBILE_DIR)));
+      await phone.addInitScript(() => (window.Capacitor = {isNativePlatform: () => true}));
+      await phone.exposeFunction('rpcTest', async args => {
+        const reply = await rpcTest(args);
+        events.push({ action: args.p_action, ...reply.data });
+        return reply;
+      });
+      await phone.goto('https://test.local/');
+      await phone.locator('#countryGrid button').first().waitFor();
+      await login(account, phone);
+      await phone.locator('#kitchenOpen').tap();
+      const room = phone.frameLocator('#kitchenFrame');
+      await room.locator('.balance').waitFor();
+      assert.equal(events[0].action, 'read', 'expected the original unprefixed 1.0.51 RPC');
+      await check(room, events);
+    } finally {
+      await phone.close();
+    }
+  };
   const f = p.frameLocator('#kitchenFrame');
   const click = async (a) => {
     await f
@@ -138,21 +167,11 @@ test('Authenticated ' + (web ? 'web' : 'mobile') + ' kitchen, purchases, invento
   await click('apply:1');
   await balance(20);
   if (web && process.env.KITCHEN_MOBILE_DIR) {
-    // A separate browser context cannot see this tab's cache or localStorage.
-    const phone = await browser.newPage({ viewport: {width: 390, height: 844}, isMobile: true });
-    phone.on('pageerror', e => errs.push(e.message));
-    await phone.route('**/*', serveLocal(path.resolve(process.env.KITCHEN_MOBILE_DIR)));
-    await phone.addInitScript(() => (window.Capacitor = {isNativePlatform: () => true}));
-    await phone.exposeFunction('rpcTest', rpcTest);
-    await phone.goto('https://test.local/');
-    await phone.locator('#countryGrid button').first().waitFor();
-    await login(uid, phone);
-    await phone.locator('#kitchenOpen').click();
-    const room = phone.frameLocator('#kitchenFrame');
-    assert.equal((await room.locator('.balance').innerText()).trim(), '20');
-    await room.locator('[data-do="go:2"]').click();
-    assert.equal(await room.locator('[data-do="style:1"]').getAttribute('aria-pressed'), 'true');
-    await phone.close();
+    await withLegacyPhone(uid, async room => {
+      assert.equal((await room.locator('.balance').innerText()).trim(), '20');
+      await room.locator('[data-do="go:2"]').tap();
+      assert.equal(await room.locator('[data-do="style:1"]').getAttribute('aria-pressed'), 'true');
+    });
   }
   await click('style:2');
   assert.equal(await f.locator('[data-do="apply:2"]').count(), 0);
@@ -244,6 +263,93 @@ test('Authenticated ' + (web ? 'web' : 'mobile') + ' kitchen, purchases, invento
     await p.keyboard.press('Escape');
     await p.locator('#kitchenFrame').waitFor({state: 'detached'});
   }
+  assert.equal(calls.filter((a) => a === 'v2:recipe').length, 1);
+
+  await t.test('Holiday decor, archived ownership and bundle discount', async () => {
+    // Only the second synthetic profile receives extra funds in this in-memory database.
+    await db.query(`update tb_kitchen.profiles set room=jsonb_set(room,'{coins}','220'::jsonb),
+      revision=revision+1 where owner=$1`, [other]);
+    const saved = async () => (await db.query('select room from tb_kitchen.profiles where owner=$1', [other])).rows[0].room;
+    await login(other);
+    await open();
+    await balance(220);
+    await click('go:2');
+    await click('type:1');
+    const prices = [20, 25, 30, 35, 45, 45, 25, 40, 65];
+    for (const [index, price] of prices.entries()) {
+      const item = f.locator('[data-do="thing:' + (index + 9) + '"]:visible');
+      assert.match(await item.innerText(), new RegExp('\\b' + price + '\\b'));
+    }
+    await click('holiday');
+    await f.locator('[data-do="bundle"]').waitFor();
+    assert.match(await f.locator('.scrim').innerText(), /\b160\b/);
+    await click('close');
+    assert.equal((await saved()).coins, 220);
+
+    await click('thing:17');
+    await click('offer:17:0');
+    await click('put:17:0');
+    await balance(155);
+    assert.deepEqual((await saved()).table, [17, 8]);
+    await click('thing:13');
+    await click('offer:13:1');
+    await click('put:13:1');
+    await balance(110);
+    await click('thing:17');
+    await click('archive:17');
+    assert.deepEqual((await saved()).hidden, [17]);
+    assert.deepEqual((await saved()).table, [null, 13]);
+
+    // 160 minus 65 for the archived tree and 45 for the item still on the table.
+    await click('holiday');
+    assert.match(await f.locator('.scrim').innerText(), /\b50\b/);
+    await click('bundle');
+    await balance(60);
+    const purchased = await saved();
+    assert.deepEqual([...purchased.decor].sort((a,b) => a-b), [3, 8, 13, 14, 15, 16, 17]);
+    assert.deepEqual(purchased.hidden, [17]);
+    assert.deepEqual(purchased.table, [null, 13]);
+    assert.equal(calls.filter(a => a === 'v2:bundle').length, 1);
+
+    if (process.env.KITCHEN_MOBILE_DIR) {
+      await withLegacyPhone(other, async (room, events) => {
+        assert.deepEqual(events[0].state.decor, [3, 8]);
+        assert.deepEqual(events[0].state.hidden, []);
+        assert.deepEqual(events[0].state.table, [null, null]);
+        const tap = async action => {
+          await room.locator('[data-do="' + action + '"]:visible').last().tap();
+          await room.locator('.tb-app:not([aria-busy])').waitFor();
+        };
+        // The legacy UI sees an empty right slot. Writing there must not erase item 13.
+        await tap('table:1');
+        await tap('thing:3');
+        await tap('put:3:1');
+        assert.equal(events.find(e => e.action === 'put')?.status, 'stale');
+        assert.deepEqual(await saved(), purchased);
+        await tap('go:1');
+        await tap('bin:3');
+        assert.equal(await room.locator('[data-do="restore:17"]').count(), 0);
+        await tap('go:2');
+        await tap('type:2');
+        await tap('cat:2');
+        assert.deepEqual(await saved(), { ...purchased, cat: 2 });
+      });
+    }
+
+    // Reopen from the server and restore the tree without buying it twice.
+    await login(uid);
+    await open();
+    await balance(6);
+    await login(other);
+    await open();
+    await click('go:1');
+    await click('bin:3');
+    await click('restore:17');
+    await click('thing:17');
+    await click('put:17:0');
+    await balance(60);
+    assert.deepEqual((await saved()).hidden, []);
+    assert.deepEqual((await saved()).table, [17, 13]);
+  });
   assert.deepEqual(errs, []);
-  assert.equal(calls.filter((a) => a === 'recipe').length, 1);
 });
