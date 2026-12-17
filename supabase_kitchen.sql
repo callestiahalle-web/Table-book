@@ -26,6 +26,9 @@ declare
   seed_cost constant int[] := array[8,10,8,12,0,10,12,14];
   sale constant int[] := array[15,20,15,25,10,20,25,25];
   style_cost constant int[] := array[0,100,100];
+  -- Dishes, pans, kettle, curtains, towels. Each finish works in every room style.
+  finish_cost constant int[] := array[25,30,20,35,15];
+  finish_defaults constant jsonb := '{"furnishing":[0,0,0,0,0],"finishes":[]}'::jsonb;
   decor_cost constant int[] := array[0,0,0,0,35,45,40,30,0,20,25,30,35,45,45,25,40,65];
   v2 constant boolean := left(p_action,3) = 'v2:';
   -- it-bruschetta, cn-tomato-egg, med-fish. One packet per account per recipe.
@@ -45,7 +48,7 @@ begin
   select room, revision into doc, rev from tb_kitchen.profiles where owner=uid for update;
   if not found then
     if p_action not in ('read','recipe') then raise exception 'kitchen_reopen'; end if;
-    insert into tb_kitchen.profiles(owner,room) values (uid,
+    insert into tb_kitchen.profiles(owner,room) values (uid, finish_defaults ||
       jsonb_build_object('coins',120,'purchased',false,'style',0,'styles',jsonb_build_array(0),
         'cat',0,'table',jsonb_build_array(3,8),'decor',jsonb_build_array(3,8),
         'seeds',jsonb_build_array(3,2,2,1,-1,1,1,0),'owned',jsonb_build_array(0,0,0,0,0,0,0,0),
@@ -55,6 +58,10 @@ begin
           jsonb_build_object('id',0,'start',t-2*86400))))
     on conflict(owner) do nothing;
     select room, revision into strict doc, rev from tb_kitchen.profiles where owner=uid for update;
+  end if;
+  -- Existing accounts receive the defaults on read. Persist on the next change only.
+  if not (doc ?& array['furnishing','finishes']) then
+    doc := finish_defaults || doc;
   end if;
   cash := (doc->>'coins')::int;
   idx := p_item;
@@ -91,6 +98,17 @@ begin
           doc := jsonb_set(doc,'{styles}',(doc->'styles') || to_jsonb(idx));
         end if;
         doc := jsonb_set(doc,'{style}',to_jsonb(idx));
+      when v2 and p_action = 'furnish' then
+        if idx not between 0 and 2 or p_slot not between 0 and 4 then raise exception 'kitchen_invalid'; end if;
+        touching := (doc->'furnishing'->>p_slot)::int <> idx;
+        if idx > 0 then
+          k := p_slot*2 + idx;
+          if not (doc->'finishes' @> to_jsonb(k)) then
+            cost := finish_cost[p_slot+1];
+            doc := jsonb_set(doc,'{finishes}',(doc->'finishes') || to_jsonb(k));
+          end if;
+        end if;
+        doc := jsonb_set(doc,array['furnishing',p_slot::text],to_jsonb(idx));
       when p_action = 'cat' then
         if idx not between 0 and 2 then raise exception 'kitchen_invalid'; end if;
         doc := jsonb_set(doc,'{cat}',to_jsonb(idx));
@@ -207,6 +225,7 @@ begin
   end if;
   -- Project only the response after persisting the full, shared inventory.
   if not v2 then
+    doc := doc - 'furnishing' - 'finishes';
     doc := jsonb_set(doc,'{decor}',jsonb_path_query_array(doc,'$.decor[*] ? (@ >= 3 && @ <= 8)'));
     doc := jsonb_set(doc,'{hidden}',jsonb_path_query_array(doc,'$.hidden[*] ? (@ >= 3 && @ <= 8)'));
     for k in 0..1 loop
