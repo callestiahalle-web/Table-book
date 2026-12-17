@@ -26,7 +26,8 @@ declare
   seed_cost constant int[] := array[8,10,8,12,0,10,12,14];
   sale constant int[] := array[15,20,15,25,10,20,25,25];
   style_cost constant int[] := array[0,100,100];
-  decor_cost constant int[] := array[0,0,0,0,35,45,40,30,0];
+  decor_cost constant int[] := array[0,0,0,0,35,45,40,30,0,20,25,30,35,45,45,25,40,65];
+  v2 constant boolean := left(p_action,3) = 'v2:';
   -- it-bruschetta, cn-tomato-egg, med-fish. One packet per account per recipe.
   gifts constant int[] := array[0,5,3];
   doc jsonb; rev bigint; pot jsonb; k int; idx int; n int; age int;
@@ -39,6 +40,7 @@ begin
   if p_action is null or p_item is null or p_slot is null or p_revision is null then
     raise exception 'kitchen_invalid';
   end if;
+  if v2 then p_action := substr(p_action,4); end if;
   -- Lock a single profile before spending. A first open and a first recipe may race.
   select room, revision into doc, rev from tb_kitchen.profiles where owner=uid for update;
   if not found then
@@ -72,6 +74,13 @@ begin
   elsif p_revision <> rev then
     -- Replayed taps, offline retries and stale devices receive the latest snapshot.
     result := 'stale';
+  elsif not v2 and (
+    (p_action='put' and idx between 3 and 8 and p_slot between 0 and 1
+      and (doc->'table'->>p_slot)::int > 8)
+    or (p_action='shift' and ((doc->'table'->>0)::int > 8 or (doc->'table'->>1)::int > 8))
+  ) then
+    -- A v1 view cannot see the occupant. Do not spend or move it implicitly.
+    result := 'stale';
   else
     touching := true;
     case
@@ -85,8 +94,22 @@ begin
       when p_action = 'cat' then
         if idx not between 0 and 2 then raise exception 'kitchen_invalid'; end if;
         doc := jsonb_set(doc,'{cat}',to_jsonb(idx));
+      when v2 and p_action = 'bundle' then
+        if idx <> -1 or p_slot <> -1 then raise exception 'kitchen_invalid'; end if;
+        -- Ownership includes archived objects. Leave both the archive and table intact.
+        cost := 160;
+        touching := false;
+        for k in 13..17 loop
+          if doc->'decor' @> to_jsonb(k) then
+            cost := cost - decor_cost[k+1];
+          else
+            doc := jsonb_set(doc,'{decor}',(doc->'decor') || to_jsonb(k));
+            touching := true;
+          end if;
+        end loop;
+        cost := greatest(0,cost);
       when p_action in ('put','archive','restore','untable') then
-        if idx not between 3 and 8 then raise exception 'kitchen_invalid'; end if;
+        if idx not between 3 and 17 or (not v2 and idx > 8) then raise exception 'kitchen_invalid'; end if;
         if p_action = 'put' then
           if p_slot not between 0 and 1 or doc->'hidden' @> to_jsonb(idx)
               or doc->'table' @> to_jsonb(idx) then raise exception 'kitchen_invalid'; end if;
@@ -181,6 +204,16 @@ begin
     doc:=jsonb_set(doc,'{coins}',to_jsonb(cash+award-cost));
     rev:=rev+1;
     update tb_kitchen.profiles set room=doc,revision=rev,updated_at=now() where owner=uid;
+  end if;
+  -- Project only the response after persisting the full, shared inventory.
+  if not v2 then
+    doc := jsonb_set(doc,'{decor}',jsonb_path_query_array(doc,'$.decor[*] ? (@ >= 3 && @ <= 8)'));
+    doc := jsonb_set(doc,'{hidden}',jsonb_path_query_array(doc,'$.hidden[*] ? (@ >= 3 && @ <= 8)'));
+    for k in 0..1 loop
+      if (doc->'table'->>k)::int not between 3 and 8 then
+        doc := jsonb_set(doc,array['table',k::text],'null'::jsonb);
+      end if;
+    end loop;
   end if;
   return jsonb_build_object('state',doc,'revision',rev,'status',result,'now',t,'delta',award-cost);
 end

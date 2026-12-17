@@ -67,6 +67,15 @@
     'Лаванда',
     'Панкейки',
     'Свеча',
+    'Земляничная кружка',
+    'Какао с маршмеллоу',
+    'Синий фарфор',
+    'Имбирные звёзды',
+    'Снежный шар',
+    'Пряничный домик',
+    'Подарки',
+    'Мандарины',
+    'Ёлка с гирляндой',
   ];
   const themes = ['Рождество', 'Прованс', 'Лимонная Италия'];
   const tabNames = ['Сад', 'Кладовая', 'Интерьер'],
@@ -87,10 +96,21 @@
     [39, 816, 324, 405],
     [419, 863, 394, 339],
     [847, 850, 390, 359],
+    [24, 58, 386, 312],
+    [456, 58, 356, 318],
+    [836, 68, 398, 286],
+    [7, 403, 400, 385],
+    [451, 393, 338, 401],
+    [840, 395, 400, 388],
+    [26, 800, 359, 438],
+    [396, 825, 458, 389],
+    [865, 784, 353, 455],
   ];
   const host = parent.tableBookKitchen;
-  const decorPrices = [0, 0, 0, 0, 35, 45, 40, 30, 0],
+  const decorPrices = [0, 0, 0, 0, 35, 45, 40, 30, 0, 20, 25, 30, 35, 45, 45, 25, 40, 65],
     stylePrices = [0, 100, 100];
+  const holiday = [17, 13, 14, 15, 16];
+  const propWidths = [0, 0, 0, 32, 25, 25, 18.5, 25, 20, 19, 19, 24, 24, 20, 24, 20, 27, 24];
   const ui = { tab: 0, bin: 0, type: 0 };
   let s,
     revision = -1,
@@ -114,7 +134,7 @@
   function prop(n) {
     const [x, y, w, h] = bounds[n];
     return (
-      '<span aria-hidden="true" class="sprite prop" style="--ratio:' +
+      '<span aria-hidden="true" class="sprite prop' + (n >= 9 ? ' winter-item' : '') + '" style="--ratio:' +
       w / h +
       ';aspect-ratio:' +
       w +
@@ -240,7 +260,7 @@
     });
     html += spot('go:2:2', 'Котик. ' + props[s.cat], prop(s.cat), 80, 94.7, 32);
     s.table.forEach((v, i) => {
-      let w = v == null ? 20 : [0, 0, 0, 32, 25, 25, 18.5, 25, 20][v];
+      let w = v == null ? 20 : propWidths[v];
       html += spot(
         'table:' + i,
         v == null ? 'Поставить предмет на стол' : props[v] + '. Заменить или убрать',
@@ -362,26 +382,43 @@
   function seeds(a) {
     return grid(plants.map((v, i) => tile(a + ':' + i, v, plant(i), count(i))));
   }
-  function tabletop() {
-    return grid(
-      props
-        .map((v, i) =>
-          i >= 3 && !s.hidden.includes(i) && (ui.tab === 2 || s.decor.includes(i))
-            ? tile(
-                'thing:' + i,
-                v,
-                prop(i),
-                s.table.includes(i)
-                  ? 'На столе'
-                  : s.decor.includes(i)
-                    ? 'В кладовой'
-                    : decorPrices[i] + ' монет',
-                s.table.includes(i),
-              )
-            : '',
-        )
-        .filter(Boolean),
-    );
+  function tabletop(items = s.decor, title = '') {
+    const visible = items.filter(i => !s.hidden.includes(i));
+    if (!visible.length) return '';
+    return (title ? '<h3 class="collection">' + title + '</h3>' : '') + grid(visible.map(i => {
+      const onTable = s.table.includes(i);
+      return tile('thing:' + i, props[i], prop(i),
+        onTable ? 'На столе' : s.decor.includes(i) ? 'В кладовой' : decorPrices[i] + ' монет', onTable);
+    }));
+  }
+  function holidayOffer() {
+    const owned = holiday.filter(i => s.decor.includes(i));
+    const cost = Math.max(0, 160 - owned.reduce((sum, i) => sum + decorPrices[i], 0));
+    return {owned, cost, complete: owned.length === holiday.length};
+  }
+  function holidayBanner() {
+    const {owned, cost, complete} = holidayOffer();
+    const subtitle = complete ? 'Все 5 предметов у тебя' :
+      (owned.length ? 'Собрано ' + owned.length + ' из 5' : '5 украшений') +
+      ' · ' + (cost ? cost + ' монет' : 'Забрать бесплатно');
+    return button('holiday', '<span class="arrangement">' + prop(17) + prop(15) +
+      '</span><span><b>Новогодний набор</b><small class="small">' + subtitle +
+      '</small></span>' + ic('right'), 'gift festivities');
+  }
+  function showHoliday() {
+    const {owned, cost, complete} = holidayOffer();
+    const contents = holiday.map(i => '<li>' + prop(i) + '<span>' + props[i] +
+      '</span><small class="small">' + (s.hidden.includes(i) ? 'В архиве' :
+      s.table.includes(i) ? 'На столе' : owned.includes(i) ? 'В кладовой' : decorPrices[i] + ' монет') +
+      '</small></li>').join('');
+    const note = complete ? 'Все украшения уже в коллекции.' :
+      (owned.length ? (cost ? 'Осталось доплатить ' + cost + ' монет.' : 'Остальные украшения можно забрать бесплатно.') :
+        'Вместе за 160 монет, по отдельности за 220.') +
+      ' Новые предметы появятся в кладовой. На столе всё останется как есть.';
+    popup('Новогодний набор', '<ul class="bundle-list">' + contents + '</ul>' + prompt(note) +
+      (complete ? btn('go:1:2', 'К моим украшениям', 'pantry') :
+        cost === 0 ? btn('bundle', 'Забрать бесплатно', 'gift') :
+        purchase('bundle', owned.length ? 'Дополнить набор' : 'Купить набор', cost)));
   }
   const empty = (icon, text, a, label) =>
     '<div class="noitems">' +
@@ -440,13 +477,17 @@
             ),
           ),
         ) +
-        '<p class="small help">Выбери стиль. Растения и декор останутся на месте.</p>'
+        '<p class="small help">Выбери стиль. Растения и декор останутся на месте.</p>' +
+        button('type:1', prop(10) + '<span><b>Посуда и украшения</b><small class="small">Зимняя коллекция</small></span>' + ic('right'), 'gift festivities')
       );
     if (ui.type === 1)
       return (
         h +
         (slot >= 0 ? prompt('Выбери предмет ' + (slot ? 'для правой' : 'для левой') + ' части стола.') : '') +
-        (s.hidden.length < 6 ? tabletop() : empty('store', 'Декор в архиве.', 'go:1:3', 'Вернуть предметы')) +
+        holidayBanner() +
+        tabletop([...holiday, 8], 'Зимние украшения') +
+        tabletop([10, 9, 11, 12, 4, 7], 'К чаепитию') +
+        tabletop([3, 5, 6], 'Уютные мелочи') +
         button('go:1:3', 'Архив (' + s.hidden.length + ')', 'link reset')
       );
     return (
@@ -708,6 +749,7 @@
     clear: 'Место свободно',
     untable: 'Предмет в кладовой',
     put: 'Предмет на столе',
+    bundle: 'Набор в кладовой',
     archive: 'В архиве',
     restore: 'Снова в кладовой',
   };
@@ -766,6 +808,8 @@
         );
       case 'tasks':
         return taskMenu();
+      case 'holiday':
+        return showHoliday();
       case 'dish':
         return host.openDish(i);
       case 'seed':
@@ -862,6 +906,7 @@
       case 'minus':
       case 'cat':
       case 'put':
+      case 'bundle':
       case 'untable':
       case 'shift':
       case 'swap':
@@ -885,6 +930,7 @@
         }
         if (['plant', 'pick', 'stow', 'keep', 'return', 'water', 'clear', 'swap'].includes(a)) tab(0);
         if (a === 'restore') tab(1, 2);
+        if (a === 'bundle') tab(1, 2);
         growth = a === 'plant' || a === 'water';
         slot = -1;
         break;
@@ -903,6 +949,7 @@
         'apply',
         'plant',
         'put',
+        'bundle',
         'return',
         'cat',
         'pick',
