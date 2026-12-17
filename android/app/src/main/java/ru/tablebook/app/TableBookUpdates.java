@@ -15,20 +15,22 @@ import androidx.core.content.pm.PackageInfoCompat;
 import com.getcapacitor.*;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import java.io.*;
-import java.util.Arrays;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.Locale;
 import java.util.concurrent.*;
 import org.json.JSONObject;
 
 @CapacitorPlugin(name = "TableBookUpdates")
 public class TableBookUpdates extends Plugin {
-    private static final long CHECK_INTERVAL = TimeUnit.MINUTES.toMillis(5);
+    private static final long CHECK_INTERVAL = TimeUnit.HOURS.toMillis(3);
     private final Handler timer = new Handler(Looper.getMainLooper());
     private final Runnable poll = this::scheduleCheck;
     private long nextCheck;
     private static final ExecutorService IO = Executors.newSingleThreadExecutor();
     private boolean busy, foreground, manual;
     private UpdateRelease afterSettings;
+    private long pauseCount;
     private Runnable pending;
     private AlertDialog progress;
 
@@ -61,6 +63,7 @@ public class TableBookUpdates extends Plugin {
     }
 
     @Override protected void handleOnPause() {
+        pauseCount++;
         foreground = false;
         timer.removeCallbacks(poll);
     }
@@ -109,6 +112,20 @@ public class TableBookUpdates extends Plugin {
         Toast.makeText(getContext(), message, Toast.LENGTH_SHORT).show();
     }
 
+    // Older apps only understand the top-level bridge. The bridge and newer
+    // apps read the nested release. Missing/null means that delivery is paused.
+    private UpdateRelease published() throws Exception {
+        ByteArrayOutputStream data = new ByteArrayOutputStream();
+        UpdateRelease.fetch(UpdateRelease.MANIFEST, data, 8192);
+        JSONObject root = new JSONObject(data.toString("UTF-8"));
+        if (root.isNull("current")) return null;
+        JSONObject json = root.getJSONObject("current");
+        UpdateRelease release = new UpdateRelease(json.getInt("versionCode"), json.getString("versionName"),
+                json.getString("sha256"), json.getLong("size"));
+        if (release.code <= 53) throw new IOException("Invalid post-bridge release");
+        return release;
+    }
+
     private void startCheck(boolean requested) {
         timer.removeCallbacks(poll);
         busy = true;
@@ -117,12 +134,9 @@ public class TableBookUpdates extends Plugin {
         IO.execute(() -> {
             try {
                 PackageInfo installed = getContext().getPackageManager().getPackageInfo(getContext().getPackageName(), 0);
-                ByteArrayOutputStream data = new ByteArrayOutputStream();
-                UpdateRelease.fetch(UpdateRelease.MANIFEST, data, 8192);
-                JSONObject json = new JSONObject(data.toString("UTF-8"));
-                UpdateRelease release = new UpdateRelease(json.getInt("versionCode"), json.getString("versionName"),
-                        json.getString("sha256"), json.getLong("size"));
-                boolean newer = release.code > PackageInfoCompat.getLongVersionCode(installed);
+                UpdateRelease release = published();
+                boolean newer = release != null && release.code > PackageInfoCompat.getLongVersionCode(installed);
+                new File(getContext().getCacheDir(), "tablebook-update.apk").delete();
                 if (!newer) apk().delete();
                 prefs().edit()
                         .putInt("availableCode", newer ? release.code : 0)
@@ -132,7 +146,7 @@ public class TableBookUpdates extends Plugin {
                     notifyListeners("availability", availableVersion());
                     // Automatic checks use the in-app notice. Only a user action opens confirmation.
                     if (manual && newer) offer(release, installed.versionName);
-                    else if (manual) toast("Установлена последняя версия Table book " + installed.versionName);
+                    else if (manual) toast("Нет доступных обновлений. Установлена версия " + installed.versionName);
                 });
             } catch (Exception e) {
                 ui(() -> {
@@ -160,7 +174,7 @@ public class TableBookUpdates extends Plugin {
             .setPositiveButton("Скачать", (d, w) -> prepare(release)).show();
     }
 
-    private File apk() { return new File(getContext().getCacheDir(), "tablebook-update.apk"); }
+    private File apk() { return new File(getContext().getCacheDir(), "updates/tablebook-update.apk"); }
 
     private void prepare(UpdateRelease release) {
         if (busy) return;
@@ -169,16 +183,23 @@ public class TableBookUpdates extends Plugin {
                 .setMessage("Загрузка и проверка файла…").setCancelable(false)
                 .setNegativeButton("Отмена", null).show();
         AlertDialog active = progress;
+        long session = pauseCount;
         Future<?> task = IO.submit(() -> {
             boolean valid = false;
             File file = apk();
             try {
+                if (!release.stillCurrent(published())) throw new IOException("Release withdrawn");
+                File directory = file.getParentFile();
+                if (directory == null || (!directory.isDirectory() && !directory.mkdirs())) {
+                    throw new IOException("Update cache unavailable");
+                }
                 if (!release.intact(file)) {
                     try (OutputStream out = new FileOutputStream(file)) {
                         UpdateRelease.fetch(release.url(), out, release.bytes);
                     }
                 }
-                valid = release.intact(file) && signedUpgrade(file, release);
+                valid = release.intact(file) && signedUpgrade(file, release)
+                        && release.stillCurrent(published()) && !Thread.currentThread().isInterrupted();
             } catch (Exception ignored) {
                 // Fail closed on network errors, invalid archives and unsupported signatures.
             }
@@ -189,13 +210,19 @@ public class TableBookUpdates extends Plugin {
                 progress.dismiss();
                 progress = null;
                 busy = false;
+                if (verified && pauseCount == session) {
+                    nextCheck = SystemClock.elapsedRealtime() + CHECK_INTERVAL;
+                    install(release);
+                } else {
+                    nextCheck = 0;
+                    toast("Обновление не подтверждено. Установка отменена. Проверьте обновления ещё раз.");
+                }
                 scheduleCheck();
-                if (verified) install(release);
-                else toast("Не удалось загрузить или проверить APK. Установка отменена.");
             });
         });
         progress.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener(v -> {
             task.cancel(true);
+            IO.execute(() -> apk().delete());
             progress.dismiss();
             progress = null;
             busy = false;
@@ -203,18 +230,36 @@ public class TableBookUpdates extends Plugin {
         });
     }
 
+    private static String fingerprint(Signature certificate) throws NoSuchAlgorithmException {
+        byte[] digest = MessageDigest.getInstance("SHA-256").digest(certificate.toByteArray());
+        StringBuilder text = new StringBuilder(64);
+        for (byte b : digest) text.append(String.format(Locale.ROOT, "%02x", b & 0xff));
+        return text.toString();
+    }
+
     @SuppressWarnings("deprecation")
-    private boolean signedUpgrade(File file, UpdateRelease release) throws PackageManager.NameNotFoundException {
+    private boolean signedUpgrade(File file, UpdateRelease release)
+            throws PackageManager.NameNotFoundException, NoSuchAlgorithmException {
         PackageManager pm = getContext().getPackageManager();
         String id = getContext().getPackageName();
         int flags = Build.VERSION.SDK_INT >= 28 ? PackageManager.GET_SIGNING_CERTIFICATES : PackageManager.GET_SIGNATURES;
         PackageInfo own = pm.getPackageInfo(id, flags);
         PackageInfo next = pm.getPackageArchiveInfo(file.getAbsolutePath(), flags);
-        if (next == null) return false;
+        if (next == null || !"ru.tablebook.app".equals(id) || next.applicationInfo == null
+                || (next.applicationInfo.flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0) return false;
+        if (Build.VERSION.SDK_INT >= 28 && (own.signingInfo == null || next.signingInfo == null
+                || own.signingInfo.hasMultipleSigners() || next.signingInfo.hasMultipleSigners())) return false;
         Signature[] a = Build.VERSION.SDK_INT >= 28 ? own.signingInfo.getApkContentsSigners() : own.signatures;
         Signature[] b = Build.VERSION.SDK_INT >= 28 ? next.signingInfo.getApkContentsSigners() : next.signatures;
+        if (a == null || a.length != 1 || b == null || b.length != 1) return false;
+        Signature[] lineage = Build.VERSION.SDK_INT >= 28
+                ? next.signingInfo.getSigningCertificateHistory() : b;
+        if (lineage == null || lineage.length > 2) return false;
+        String[] history = new String[lineage.length];
+        for (int i = 0; i < lineage.length; i++) history[i] = fingerprint(lineage[i]);
+        boolean trusted = SigningPolicy.accepts(Build.VERSION.SDK_INT, fingerprint(a[0]), fingerprint(b[0]), history);
         return release.matches(PackageInfoCompat.getLongVersionCode(own), PackageInfoCompat.getLongVersionCode(next),
-                next.versionName, next.packageName, id, a != null && a.length > 0 && Arrays.equals(a, b));
+                next.versionName, next.packageName, id, trusted);
     }
 
     private boolean canInstall() {

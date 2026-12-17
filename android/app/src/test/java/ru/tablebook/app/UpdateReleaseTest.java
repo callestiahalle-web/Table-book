@@ -29,6 +29,16 @@ public class UpdateReleaseTest {
         assertFalse(r.matches(10,26,"1.0.25","other",ID,true));
     }
 
+    @Test public void revalidateAfterDownloadOrSettings() throws Exception {
+        UpdateRelease r = new UpdateRelease(54, "1.0.53", HASH, 3);
+        assertTrue(r.stillCurrent(new UpdateRelease(54, "1.0.53", HASH, 3)));
+        assertFalse(r.stillCurrent(null));
+        assertFalse(r.stillCurrent(new UpdateRelease(55, "1.0.53", HASH, 3)));
+        assertFalse(r.stillCurrent(new UpdateRelease(54, "1.0.54", HASH, 3)));
+        assertFalse(r.stillCurrent(new UpdateRelease(54, "1.0.53", HASH, 4)));
+        assertFalse(r.stillCurrent(new UpdateRelease(54, "1.0.53", "1" + HASH.substring(1), 3)));
+    }
+
     @Test public void checksBytesAndHash() throws Exception {
         UpdateRelease r = new UpdateRelease(26, "1.0.25", HASH, 3);
         File file = File.createTempFile("update", ".apk");

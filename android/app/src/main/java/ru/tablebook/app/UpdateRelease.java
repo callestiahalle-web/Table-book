@@ -29,9 +29,14 @@ final class UpdateRelease {
     }
 
     boolean matches(long current, long downloaded, String version, String pkg,
-                    String expectedPackage, boolean sameSigner) {
+                    String expectedPackage, boolean authorizedSigner) {
         return code > current && code == downloaded && name.equals(version)
-                && expectedPackage.equals(pkg) && sameSigner;
+                && expectedPackage.equals(pkg) && authorizedSigner;
+    }
+
+    boolean stillCurrent(UpdateRelease published) {
+        return published != null && code == published.code && bytes == published.bytes
+                && name.equals(published.name) && hash.equals(published.hash);
     }
 
     static void fetch(String address, OutputStream out, long limit) throws IOException {
@@ -48,6 +53,7 @@ final class UpdateRelease {
                 c.setConnectTimeout(12000);
                 c.setReadTimeout(25000);
                 c.setUseCaches(false);
+            c.setRequestProperty("Cache-Control", "no-cache");
                 c.setRequestProperty("User-Agent", "TableBook-Android");
                 c.setRequestProperty("Accept-Encoding", "identity");
                 int status = c.getResponseCode();

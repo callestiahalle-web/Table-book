@@ -1,6 +1,13 @@
 node_modules/
 www/
 dist/
+*.p12
+*.keystore
+*.jks
+*.dpapi
+*.lineage
+*.apk
+*.idsig
 
 .idea/
 *.iml
