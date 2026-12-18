@@ -50,7 +50,7 @@
     // The global outside-click handler would otherwise dismiss the sign-in form.
     event.stopPropagation();
     const more = document.getElementById('navMore');
-    if (event.currentTarget.id === 'kitchenMenu' && more.offsetWidth) more.focus({preventScroll: true});
+    if (more.offsetWidth) more.focus({preventScroll: true});
     more.setAttribute('aria-expanded', 'false');
     if (!cloudUser?.id) {
       openTopAuth('login');
@@ -77,30 +77,15 @@
     rememberRoom();
   }
 
-  function entry(id) {
-    const button = document.createElement('button');
-    button.id = id;
-    button.type = 'button';
-    button.setAttribute('aria-haspopup', 'dialog');
-    button.setAttribute('aria-controls', dialog.id);
-    button.addEventListener('click', open);
-    return button;
-  }
-  const menu = entry('kitchenMenu');
-  if (native) menu.className = 'phone-only';
+  // The same link lives in More on phones and in the header on wide screens.
+  const menu = document.createElement('button');
+  menu.id = 'kitchenMenu';
+  menu.type = 'button';
   menu.textContent = 'Моя кухня';
+  menu.setAttribute('aria-haspopup', 'dialog');
+  menu.setAttribute('aria-controls', dialog.id);
+  menu.addEventListener('click', open);
   document.getElementById('extraLinks').prepend(menu);
-  const home = entry('kitchenOpen');
-  home.innerHTML = `
-    <svg viewBox="0 0 48 48" aria-hidden="true">
-      <path d="M24 28Q23 15 32 10M24 26Q22 19 14 15"/>
-      <path d="M24 19Q23 7 39 5Q39 20 24 19ZM22 21Q10 24 7 11Q21 10 22 21Z" fill="var(--sage)"/>
-      <path d="M14 30h20l-3 12H17Z" fill="var(--rose)" stroke="var(--berry)"/>
-      <rect x="11" y="25" width="26" height="6" rx="2" fill="var(--tb-field)"/>
-    </svg>
-    <span><strong>Моя кухня</strong>Растения и декор</span>
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>`;
-  document.getElementById('cuisineCarouselShell').after(home);
 
   function currentRoom(active) {
     return !!active && room === active && dialog.open && active.frame.isConnected &&

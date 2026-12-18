@@ -125,18 +125,45 @@ test('Authenticated ' + (web ? 'web' : 'mobile') + ' kitchen, purchases, invento
     await f.locator('.tb-app:not([aria-busy])').waitFor();
   };
   const balance = async (n) => assert.equal((await f.locator('.balance').innerText()).trim(), String(n));
+  const menu = p.locator('#extraLinks #kitchenMenu');
+  const more = p.locator('#navMore');
+  const enterKitchen = async () => {
+    if (!await menu.isVisible()) await more.tap();
+    await menu.tap();
+    assert.equal(await more.getAttribute('aria-expanded'), 'false');
+  };
   const open = async () => {
-    await p.locator('#kitchenOpen').tap();
+    await enterKitchen();
     await f.locator('.balance').waitFor();
   };
   const back = async () => p.evaluate(() => goBackPage());
   await p.goto('https://test.local/');
   await p.locator('#countryGrid button').first().waitFor();
   assert.equal(await p.locator('#kitchenFrame').count(), 0);
-  await p.locator('#kitchenOpen').tap();
+  assert.equal(await p.locator('button[aria-controls="kitchenDialog"]').count(), 1);
+  assert.equal(await p.locator('#home #kitchenOpen').count(), 0);
+  await enterKitchen();
   await p.locator('#topAuthPanel').waitFor();
   assert.equal(calls.length, 0);
   await login(uid);
+  await t.test('Kitchen has one entry and returns to the current page', async () => {
+    await more.tap();
+    await p.locator('#likedRecipesCard').tap();
+    await p.locator('#likedview').waitFor();
+    for (const [width, height] of [[320, 640], [740, 280], [960, 540], [961, 700], [1280, 800]]) {
+      await p.setViewportSize({width, height});
+      assert.equal(await more.isVisible(), width <= 960);
+      assert.equal(await menu.isVisible(), width > 960);
+      await open();
+      await back();
+      await p.locator('#kitchenFrame').waitFor({state: 'detached'});
+      assert(await p.locator('#likedview').isVisible());
+      assert.equal(await more.getAttribute('aria-expanded'), 'false');
+    }
+    await p.setViewportSize({width: 390, height: 844});
+    await p.locator('#navHome').tap();
+    await p.locator('#home').waitFor();
+  });
   if (web) {
     assert.equal(await p.locator('script[src*="android-updates"]').count(), 0);
     for (const width of [961, 1024, 1121, 1131, 1280, 1440, 1920]) {
