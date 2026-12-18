@@ -29,13 +29,16 @@ declare
   seed_cost constant int[] := array[8,10,8,12,0,10,12,14];
   sale constant int[] := array[15,20,15,25,10,20,25,25];
   expansion_cost constant int[] := array[40,60];
-  style_cost constant int[] := array[0,100,100];
+  style_cost constant int[] := array[0,100,100,100,100];
   -- Dishes, pans, kettle, curtains, towels. Each finish works in every room style.
   finish_cost constant int[] := array[25,30,20,35,15];
   finish_defaults constant jsonb := '{"furnishing":[0,0,0,0,0],"finishes":[]}'::jsonb;
-  decor_cost constant int[] := array[0,0,0,0,35,45,40,30,0,20,25,30,35,45,45,25,40,65];
-  v3 constant boolean := left(p_action,3) = 'v3:';
+  decor_cost constant int[] := array[0,0,0,0,35,45,40,30,0,20,25,30,35,45,45,25,40,65,25,30,35,25,30,35];
+  v4 constant boolean := left(p_action,3) = 'v4:';
+  v3 constant boolean := v4 or left(p_action,3) = 'v3:';
   v2 constant boolean := v3 or left(p_action,3) = 'v2:';
+  decor_slots constant int := case when v4 then 4 else 2 end;
+  decor_limit constant int := case when v4 then 23 when v2 then 17 else 8 end;
   -- it-bruschetta, cn-tomato-egg, med-fish. One packet per account per recipe.
   gifts constant int[] := array[0,5,3];
   doc jsonb; rev bigint; pot jsonb; k int; idx int; n int; age int; slots int;
@@ -55,7 +58,8 @@ begin
     if p_action not in ('read','recipe') then raise exception 'kitchen_reopen'; end if;
     insert into tb_kitchen.profiles(owner,room) values (uid, finish_defaults ||
       jsonb_build_object('coins',120,'purchased',false,'style',0,'styles',jsonb_build_array(0),
-        'cat',0,'table',jsonb_build_array(3,8),'decor',jsonb_build_array(3,8),
+        'cat',0,'table',case when v4 then '[3,8,null,null]'::jsonb else '[3,8]'::jsonb end,
+        'decor',jsonb_build_array(3,8),
         'seeds',jsonb_build_array(3,2,2,1,-1,1,1,0),'owned',jsonb_build_array(0,0,0,0,0,0,0,0),
         'claims','[]'::jsonb,'hidden','[]'::jsonb,
         'pots',jsonb_build_array(
@@ -67,6 +71,10 @@ begin
   -- Existing accounts receive the defaults on read. Persist on the next change only.
   if not (doc ?& array['furnishing','finishes']) then
     doc := finish_defaults || doc;
+  end if;
+  -- The two free worktop positions follow the original pair of table positions.
+  if v4 and jsonb_array_length(doc->'table') = 2 then
+    doc := jsonb_set(doc,'{table}',(doc->'table') || '[null,null]'::jsonb);
   end if;
   -- The locked array length is the only entitlement. Unpurchased positions do
   -- not exist. A v1/v2 client can only view and manipulate its first two pots.
@@ -91,18 +99,21 @@ begin
   elsif p_revision <> rev then
     -- Replayed taps, offline retries and stale devices receive the latest snapshot.
     result := 'stale';
-  elsif not v2 and (
-    (p_action='put' and idx between 3 and 8 and p_slot between 0 and 1
-      and (doc->'table'->>p_slot)::int > 8)
-    or (p_action='shift' and ((doc->'table'->>0)::int > 8 or (doc->'table'->>1)::int > 8))
+  elsif not v4 and (
+    (p_action='put' and idx between 3 and decor_limit and p_slot between 0 and 1
+      and (doc->'table'->>p_slot)::int > decor_limit)
+    or (p_action='shift' and ((doc->'table'->>0)::int > decor_limit or (doc->'table'->>1)::int > decor_limit))
+    or (p_action in ('put','archive','untable') and idx between 3 and decor_limit
+      and idx in ((doc->'table'->>2)::int,(doc->'table'->>3)::int))
   ) then
-    -- A v1 view cannot see the occupant. Do not spend or move it implicitly.
+    -- Older clients must not pay to replace an invisible object or remove
+    -- a known item that is actually in use on the unseen worktop.
     result := 'stale';
   else
     touching := true;
     case
       when p_action = 'style' then
-        if idx not between 0 and 2 then raise exception 'kitchen_invalid'; end if;
+        if idx not between 0 and 4 or (not v4 and idx > 2) then raise exception 'kitchen_invalid'; end if;
         if not (doc->'styles' @> to_jsonb(idx)) then
           cost := style_cost[idx+1];
           doc := jsonb_set(doc,'{styles}',(doc->'styles') || to_jsonb(idx));
@@ -137,9 +148,9 @@ begin
         end loop;
         cost := greatest(0,cost);
       when p_action in ('put','archive','restore','untable') then
-        if idx not between 3 and 17 or (not v2 and idx > 8) then raise exception 'kitchen_invalid'; end if;
+        if idx not between 3 and decor_limit then raise exception 'kitchen_invalid'; end if;
         if p_action = 'put' then
-          if p_slot not between 0 and 1 or doc->'hidden' @> to_jsonb(idx)
+          if p_slot < 0 or p_slot >= decor_slots or doc->'hidden' @> to_jsonb(idx)
               or doc->'table' @> to_jsonb(idx) then raise exception 'kitchen_invalid'; end if;
           if not (doc->'decor' @> to_jsonb(idx)) then
             cost := decor_cost[idx+1];
@@ -158,7 +169,7 @@ begin
             if p_action='archive' then
               doc := jsonb_set(doc,'{hidden}',(doc->'hidden') || to_jsonb(idx));
             end if;
-            for k in 0..1 loop
+            for k in 0..decor_slots-1 loop
               if doc->'table'->k=to_jsonb(idx) then
                 doc:=jsonb_set(doc,array['table',k::text],'null'::jsonb);
               end if;
@@ -180,7 +191,15 @@ begin
         doc := jsonb_set(doc,array['pots',idx::text],doc->'pots'->p_slot);
         doc := jsonb_set(doc,array['pots',p_slot::text],pot);
       when p_action = 'shift' then
-        doc:=jsonb_set(doc,'{table}',jsonb_build_array(doc->'table'->1,doc->'table'->0));
+        if not v4 then
+          idx := 0;
+          p_slot := 1;
+        elsif idx not between 0 and 3 or p_slot not between 0 and 3 or idx = p_slot
+            or doc->'table'->idx = 'null'::jsonb then
+          raise exception 'kitchen_invalid';
+        end if;
+        doc := jsonb_set(jsonb_set(doc,array['table',idx::text],doc->'table'->p_slot),
+                         array['table',p_slot::text],doc->'table'->idx);
       when p_action in ('buy','minus','plant','return') then
         if idx not between 0 and 7 then raise exception 'kitchen_invalid'; end if;
         n := (doc->'seeds'->>idx)::int;
@@ -249,16 +268,24 @@ begin
   end if;
   if not v2 then
     doc := doc - 'furnishing' - 'finishes';
-    doc := jsonb_set(doc,'{decor}',jsonb_path_query_array(doc,'$.decor[*] ? (@ >= 3 && @ <= 8)'));
-    doc := jsonb_set(doc,'{hidden}',jsonb_path_query_array(doc,'$.hidden[*] ? (@ >= 3 && @ <= 8)'));
+  end if;
+  if not v4 then
+    if (doc->>'style')::int > 2 then doc := jsonb_set(doc,'{style}','0'); end if;
+    doc := jsonb_set(doc,'{styles}',jsonb_path_query_array(doc,'$.styles[*] ? (@ <= 2)'));
+    doc := jsonb_set(doc,'{decor}',jsonb_path_query_array(doc,'$.decor[*] ? (@ >= 3 && @ <= $max)',
+      jsonb_build_object('max',decor_limit)));
+    doc := jsonb_set(doc,'{hidden}',jsonb_path_query_array(doc,'$.hidden[*] ? (@ >= 3 && @ <= $max)',
+      jsonb_build_object('max',decor_limit)));
+    doc := jsonb_set(doc,'{table}',jsonb_build_array(doc->'table'->0,doc->'table'->1));
     for k in 0..1 loop
-      if (doc->'table'->>k)::int not between 3 and 8 then
+      if (doc->'table'->>k)::int not between 3 and decor_limit then
         doc := jsonb_set(doc,array['table',k::text],'null'::jsonb);
       end if;
     end loop;
   end if;
   return jsonb_build_object('state',doc,'revision',rev,'status',result,'now',t,'delta',award-cost)
-    || case when v3 then jsonb_build_object('expansionCosts', expansion_cost) else '{}'::jsonb end;
+    || case when v3 then jsonb_build_object('expansionCosts', expansion_cost) else '{}'::jsonb end
+    || case when v4 then jsonb_build_object('decorSlots', decor_slots) else '{}'::jsonb end;
 end
 $body$;
 revoke all on function tb_kitchen.act(text,integer,integer,bigint,uuid) from public, anon, authenticated;

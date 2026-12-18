@@ -37,7 +37,11 @@ test('Kitchen RPC', async t => {
     }
     let last
     function checkProjection(response) {
-      if (prefix === 'v3:') {
+      const current = prefix === 'v4:'
+      if (current) assert.equal(response.decorSlots, 4)
+      else assert.equal('decorSlots' in response, false)
+      assert.equal(response.state.table.length, current ? 4 : 2)
+      if (current || prefix === 'v3:') {
         assert.deepEqual(response.expansionCosts, [40, 60])
         assert.ok([2, 3, 4].includes(response.state.pots.length))
       } else {
@@ -355,6 +359,116 @@ test('Kitchen RPC', async t => {
     assert.deepEqual(cleared.state.decor, [3, 8, 4])
     assert.equal(cleared.state.coins, 85)
     await a.unchanged('ok', 'read', 0, 0, 0)
+  })
+
+  await t.test('v4 upgrades without rewriting old rooms and bills each new style once', async () => {
+    const old = await fundedV2(225)
+    const before = await old.act('furnish', 1, 0)
+    const read = async () => (await db.query('select * from tb_kitchen.profiles where owner=$1', [old.uid])).rows[0]
+    const saved = await read()
+    const a = await client('v4:', old.uid), b = await client('v4:')
+    const start = await a.act()
+    assert.deepEqual(start.state, {...before.state, table:[3, 8, null, null]})
+    assert.equal(start.revision, before.revision)
+    assert.deepEqual(await read(), saved)
+    await b.reject('kitchen_account', 'style', 3, -1, start.revision, old.uid)
+    for (const id of [-1, 5, 2147483647]) await a.reject('kitchen_invalid', 'style', id)
+    for (const id of [3, 4]) {
+      const purchase = await a.act('style', id)
+      assert.equal(purchase.state.style, id)
+      assert.equal(purchase.delta, -100)
+      assert.deepEqual(purchase.state.furnishing, before.state.furnishing)
+      await a.unchanged('stale', 'style', id, -1, purchase.revision - 1)
+    }
+    await a.reject('kitchen_funds', 'style', 1)
+    assert.equal((await a.act('style', 3)).delta, 0)
+    const again = await a.act('style', 4)
+    assert.deepEqual(again.state.styles, [0, 3, 4])
+    assert.equal(again.state.coins, 0)
+    await db.exec(migration)
+    assert.deepEqual((await read()).room, again.state)
+    await a.unchanged('ok', 'read', 0, 0, -1)
+  })
+
+  await t.test('v4 charges once per decoration, moves and swaps across all four slots', async () => {
+    const old = await fundedV2(180)
+    const a = await client('v4:', old.uid)
+    const start = await a.act()
+    for (const [id, slot] of [[2, 0], [24, 0], [18, -1], [18, 4], [18, 2147483647]]) {
+      await a.reject('kitchen_invalid', 'put', id, slot)
+    }
+    for (const [from, to] of [[-1, 0], [4, 0], [1, -1], [1, 4], [1, 1], [2, 3], [3, 0], [2147483647, 0]]) {
+      await a.reject('kitchen_invalid', 'shift', from, to)
+    }
+    assert.deepEqual((await a.act('shift', 1, 3)).state.table, [3, null, null, 8])
+    await a.unchanged('stale', 'shift', 1, 3, start.revision)
+    assert.deepEqual((await a.act('shift', 0, 3)).state.table, [8, null, null, 3])
+    assert.deepEqual((await a.act('shift', 3, 1)).state.table, [8, 3, null, null])
+    for (const [n, price] of [25, 30, 35, 25, 30, 35].entries()) {
+      const id = 18 + n, slot = 2 + n % 2
+      const purchase = await a.act('put', id, slot)
+      assert.equal(purchase.delta, -price)
+      assert.equal(purchase.state.table[slot], id)
+      assert.equal(purchase.state.decor.filter(v => v === id).length, 1)
+      await a.unchanged('stale', 'put', id, slot, purchase.revision - 1)
+      await a.reject('kitchen_invalid', 'put', id, 0)
+    }
+    await a.reject('kitchen_funds', 'put', 4, 2)
+    assert.deepEqual((await a.act('shift', 2, 3)).state.table, [8, 3, 23, 22])
+    assert.deepEqual((await a.act('archive', 22)).state.table, [8, 3, 23, null])
+    await a.reject('kitchen_invalid', 'put', 22, 1)
+    await a.act('restore', 22)
+    assert.deepEqual((await a.act('untable', 23)).state.table, [8, 3, null, null])
+    assert.equal((await a.act('put', 22, 2)).delta, 0)
+    const placed = await a.act('put', 23, 0)
+    assert.equal(placed.state.coins, 0)
+    const reload = await client('v4:', a.uid)
+    assert.deepEqual((await reload.act()).state.table, [23, 3, 22, null])
+  })
+
+  await t.test('older clients protect invisible purchases and cannot clear the worktop', async () => {
+    const base = await fundedV2(440)
+    const a = await client('v4:', base.uid)
+    await a.act()
+    await a.act('style', 3)
+    await a.act('style', 4)
+    await a.act('expand', -1, 2)
+    await a.act('put', 19, 3)
+    await a.act('archive', 19)
+    await a.act('put', 18, 0)
+    await a.act('put', 3, 2)
+    const full = await a.act('put', 23, 3)
+    assert.deepEqual(full.state.table, [18, 8, 3, 23])
+    for (const prefix of ['', 'v2:', 'v3:']) {
+      const legacy = await client(prefix, a.uid)
+      const view = await legacy.act()
+      assert.equal(view.state.style, 0)
+      assert.deepEqual(view.state.styles, [0])
+      assert.deepEqual(view.state.decor, [3, 8])
+      assert.deepEqual(view.state.hidden, [])
+      assert.deepEqual(view.state.table, [null, 8])
+      assert.equal(view.state.pots.length, prefix === 'v3:' ? 3 : 2)
+      await legacy.reject('kitchen_invalid', 'style', 3)
+      await legacy.reject('kitchen_invalid', 'put', 18, 1)
+      await legacy.reject('kitchen_invalid', 'put', 4, 2)
+      await legacy.reject('kitchen_invalid', 'archive', 23)
+      await legacy.reject('kitchen_invalid', 'restore', 19)
+      await legacy.unchanged('stale', 'put', 4, 0, view.revision)
+      await legacy.unchanged('stale', 'shift', -1, -1, view.revision)
+      for (const op of ['put', 'untable', 'archive']) {
+        await legacy.unchanged('stale', op, 3, 1, view.revision)
+      }
+      await a.unchanged('ok', 'read', 0, 0, -1)
+    }
+    const placed = await a.act('put', 4, 0)
+    for (const prefix of ['', 'v2:', 'v3:']) {
+      const legacy = await client(prefix, a.uid)
+      const visible = await legacy.act()
+      const swapped = await legacy.act('shift', -1, -1)
+      assert.deepEqual(swapped.state.table, visible.state.table.slice().reverse())
+      const updated = await a.act()
+      assert.deepEqual(updated.state, {...placed.state, table:[...swapped.state.table, 3, 23]})
+    }
   })
 
   await t.test('v2 decor prices, bounds and unique purchases', async () => {

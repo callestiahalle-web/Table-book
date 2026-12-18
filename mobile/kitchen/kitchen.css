@@ -58,9 +58,6 @@ body:has(.night) { background: #102538; }
   --cash: #825018;
   --sky: #efe6d5;
   --title: KitchenLora, Georgia, serif;
-  --room0: url('./room0.webp');
-  --room1: url('./room1.webp');
-  --room2: url('./room2.webp');
   --juvenile: url('./young.webp');
   --botany: url('./plants.webp');
   --things: url('./decor.webp');
@@ -168,6 +165,36 @@ button:focus-visible { outline: 3px solid #d99b42; outline-offset: -2px; }
 }
 .iconbtn { width: 44px; flex-shrink: 0; border-radius: 50%; }
 .tb-head .iconbtn:not(.back) { color: var(--accent); }
+.light-toggle { background: var(--pale); }
+.lights {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 24px;
+  background: var(--surface);
+  margin: 12px 0;
+}
+.lights .tool {
+  min-height: 38px;
+  border-radius: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+.lights .tool[aria-pressed=true] { color: var(--active); background: var(--tint); }
+.lights [data-do="light:day"][aria-pressed=true] { color: #774211; background: #fae7bc; }
+.lights [data-do="light:night"][aria-pressed=true] { color: #ffebc1; background: #304267; }
+.lights .ic { width: 18px; height: 18px; }
+@media (max-width: 370px) {
+  .tb-head .group { gap: 0; }
+  .tb-head .iconbtn { width: 38px; }
+  .tb-head h1 { font-size: 20px; }
+  .tb-head .balance > span:first-child { padding-inline: 5px; min-width: 60px; }
+}
 .iconbtn .ic { width: 23px; height: 23px; }
 .gold {
   position: relative;
@@ -216,24 +243,17 @@ button:focus-visible { outline: 3px solid #d99b42; outline-offset: -2px; }
   border-radius: inherit;
   box-shadow: inset 0 0 0 1px #582c111f;
 }
-.painting { height: 100%; position: absolute; inset: 0; background-size: 100% 100%; }
+.painting { width: 100%; height: 100%; position: absolute; inset: 0; }
 .wash, .fitting-target { position: absolute; }
 .wash { inset: 0; width: 100%; height: 100%; pointer-events: none; }
-.oven-towel { filter: drop-shadow(2px 4px 3px #44291350); }
-.night .painting, .night .wash { filter: brightness(.7) saturate(.83); }
 .fitting-target { border-radius: 12px; }
 .fitting-target:focus-visible { outline-offset: -3px; }
 @media (hover: hover) {
   .fitting-target:hover { box-shadow: inset 0 0 0 1px #ffefd9ae; background: #fff2d410; }
 }
-.night .tb-scene:before {
-  content: '';
-  position: absolute;
-  z-index: 2;
-  inset: 0;
-  background: radial-gradient(ellipse at 68% 12%, #ffc4735e, transparent 52%), radial-gradient(ellipse at 30% 23%, #082c5a80, transparent 45%), linear-gradient(0deg, #48291424, #18296222);
-  pointer-events: none;
-}
+.moonlit .piece:not(.empty) { filter: brightness(.87) saturate(.88) sepia(.12); }
+.moonlit .piece[data-do^="plot:"]:not(.empty) { filter: brightness(.8) saturate(.77); }
+.moonlit .piece:has(.lit) { filter: drop-shadow(0 0 calc(1.6 * var(--unit)) #ffd27b80); }
 .piece {
   position: absolute;
   min-width: 44px;
@@ -251,12 +271,12 @@ button:focus-visible { outline: 3px solid #d99b42; outline-offset: -2px; }
   left: 10%;
   width: 79%;
   height: 13%;
-  background: radial-gradient(ellipse, #57290090, transparent 69%);
+  background: radial-gradient(ellipse, #6950454a, transparent 70%);
   mix-blend-mode: multiply;
   pointer-events: none;
 }
 .piece .sprite {
-  filter: drop-shadow(1px 2px 1px #461b0538);
+  filter: drop-shadow(0 2px 2px #58463920);
   width: 100%;
   transition: transform .35s ease;
   transform-origin: 50% 95%;
@@ -288,11 +308,37 @@ button:focus-visible { outline: 3px solid #d99b42; outline-offset: -2px; }
 }
 .plant { background-image: var(--botany); background-size: 305.854% 305.854%; aspect-ratio: 1; }
 .prop { background-image: var(--things); filter: url(#tb-alpha); }
+.prop.book { --pages: url('./quill.webp'); background-image: var(--pages); }
+.piece:has(.book)::before { bottom: -1%; left: 3%; width: 94%; height: 10%; }
 .prop.winter-item { background-image: url('./holiday.webp'); }
 .prop.tea-plate { background-image: url('./teatime.webp'); }
+.prop.accent-item { background-image: url('./accents.webp'); }
 .piece:has(.tea-plate)::before { bottom: 1%; left: 18%; width: 64%; height: 11%; }
 .tilepic:has(.tea-plate) { align-items: center; }
-.piece .prop { filter: url(#tb-alpha) drop-shadow(1px 3px 1px #4e291328); }
+.piece .prop { filter: url(#tb-alpha) drop-shadow(0 2px 2px #58463918); }
+
+/* Aim the far edge of the book towards the room's vanishing point.
+   Render at twice the display size to keep the nib sharp after projection. */
+@supports (width: 1cqw) {
+  .tb-scene { container-type: inline-size; }
+  .piece .prop.book { background-image: none; filter: drop-shadow(0 1px 1px #58391f24); }
+  .piece .book::before {
+    content: '';
+    position: absolute;
+    left: -50%;
+    bottom: 0;
+    width: 200%;
+    height: 200%;
+    background: var(--pages) no-repeat;
+    background-size: inherit;
+    background-position: inherit;
+    transform-origin: 50% 100%;
+    transform: perspective(var(--distance, 32cqw)) rotateX(-41deg) scale(.5, .575) skewX(var(--azimuth, 0deg));
+  }
+  .piece[data-do="table:0"] .book { --azimuth: -22deg; }
+  .piece[data-do="table:2"] .book { --distance: 11cqw; --azimuth: -45deg; }
+  .piece[data-do="table:3"] .book { --distance: 11cqw; --azimuth: 14deg; }
+}
 
 /* Garden and inventory navigation */
 .tabs {
@@ -543,7 +589,9 @@ button:focus-visible { outline: 3px solid #d99b42; outline-offset: -2px; }
   place-items: center;
 }
 .tick .ic { width: 14px; height: 14px; stroke-width: 2.5; }
-.tile.theme { padding: 0 0 11px; gap: 11px; background: var(--surface); overflow: hidden; }
+.tile.theme { grid-column: span 2; padding: 0 0 11px; gap: 11px; background: var(--surface); overflow: hidden; }
+.shelf:has(> .theme) { grid-template-columns: repeat(6,minmax(0,1fr)); }
+.shelf:has(> .theme:nth-child(5)) > .theme:nth-child(n+4) { grid-column: span 3; }
 .preview { width: 100%; aspect-ratio: 4/3; }
 .theme b { font: 500 clamp(13px, calc(3.8 * var(--unit)), 16px)/1.2 var(--title); }
 .tile.theme.chosen { background: var(--tint); }
@@ -560,7 +608,6 @@ button:focus-visible { outline: 3px solid #d99b42; outline-offset: -2px; }
 .fit-chip[aria-pressed=true] { border-color: var(--green); color: var(--active); background: var(--tint); font-weight: 600; }
 .fit-choice { padding: 0 0 10px; overflow: hidden; min-width: 0; }
 .fit-picture { display: block; width: 100%; aspect-ratio: 1.28; margin-bottom: 4px; pointer-events: none; }
-.night .fit-picture, .night .fit-hint { filter: brightness(.8) saturate(.9); }
 .fit-choice.chosen { box-shadow: inset 0 0 0 1px var(--green); }
 .fit-apply { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
 .fit-apply .iconbtn { border: 1px solid var(--line); background: var(--surface); }
@@ -773,3 +820,49 @@ html:has(.scrim:not([hidden])) { overflow: hidden; }
   animation: tbFade .35s ease-in;
 }
 .tb-app[aria-busy=true] .action { opacity: .7; }
+
+/* Keep slim objects in proportion, with a full-size tap target on small screens. */
+.piece[data-do^="table:"]::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  transform: translateX(-50%);
+  width: 44px;
+  height: 44px;
+}
+/* Extend worktop targets downwards, away from plants on the sill. */
+.piece:is([data-do="table:2"], [data-do="table:3"]) { min-height: 34px; }
+.piece:is([data-do="table:2"], [data-do="table:3"])::after { bottom: -10px; }
+.piece:is([data-do="table:2"], [data-do="table:3"]) .prop {
+  width: min(100%, calc(70% * var(--ratio)));
+}
+.piece[data-do^="table:"] {
+  min-width: 0;
+  border-radius: 12px;
+  box-shadow: 0 0 0 calc(2px * var(--picked, 0)) #fff8eb, 0 0 0 calc(4px * var(--picked, 0)) #37684e;
+}
+.decor-selection {
+  background: var(--tint);
+  color: var(--active);
+  border-radius: 14px;
+  padding: 6px 6px 6px 12px;
+}
+.decor-place {
+  display: grid;
+  grid-template-columns: 39px minmax(0, 1fr) 22px;
+  gap: 10px;
+  align-items: center;
+  text-align: left;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: var(--surface);
+  padding: 8px 10px;
+  min-height: 52px;
+}
+.decor-place .prop { width: min(100%, calc(41px * var(--ratio))); justify-self: center; }
+.decor-place .ic { color: var(--green); justify-self: center; }
+.decor-place small, .decor-selection small { display: block; margin-top: 2px; }
+@media (hover: hover) {
+  .decor-place:hover { background: var(--tint); border-color: var(--green); }
+}

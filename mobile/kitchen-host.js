@@ -62,7 +62,7 @@
     const frame = document.createElement('iframe');
     frame.id = 'kitchenFrame';
     frame.title = 'Моя кухня';
-    frame.src = './mobile/kitchen/index.html?v=garden3';
+    frame.src = './mobile/kitchen/index.html?v=hearth';
     room = {uid: cloudUser.id, frame};
     frame.addEventListener('load', () => {
       frame.contentDocument?.addEventListener('keydown', e => {
@@ -93,18 +93,22 @@
   }
 
   function snapshot(uid) {
-    try {
-      // Old clients cannot render the new inventory. Only read their cache as a fallback.
-      const data = JSON.parse(localStorage.getItem('tablebook:kitchen:v3:' + uid) ??
-        localStorage.getItem('tablebook:kitchen:v2:' + uid) ??
-        localStorage.getItem('tablebook:kitchen:' + uid));
-      if (data?.state && Number.isInteger(data.revision)) return data;
-    } catch { /* Storage is optional. */ }
-    return null;
+    // A previous release may have updated the same account. Prefer the
+    // richest inventory at a given revision, without hiding newer changes.
+    let newest = null;
+    for (const prefix of ['v4:', 'v3:', 'v2:', '']) {
+      try {
+        const data = JSON.parse(localStorage.getItem('tablebook:kitchen:' + prefix + uid));
+        if (data?.state && Number.isInteger(data.revision) && data.revision > (newest?.revision ?? -1))
+          newest = data;
+      } catch { /* Storage or an individual snapshot may be unavailable. */ }
+    }
+    return newest;
   }
 
-  // Until the server update lands, older deployments still support the
-  // original two pots. Negotiate on reads only. Never retry a purchase.
+  // Negotiate on reads only. An older server treats an unknown prefix as
+  // a stale mutation or rejects it outright. Never retry a purchase.
+  const version = data => data.decorSlots === 4 ? 'v4:' : data.expansionCosts ? 'v3:' : 'v2:';
   let protocol = 'v2:';
   async function rpc(uid, action, index, slot, rev) {
     if (!uid || uid !== cloudUser?.id) throw new Error('Войдите в свою учётную запись.');
@@ -114,13 +118,13 @@
     });
     try {
       if (action === 'read') {
-        response = await call('v3:');
-        if (uid !== cloudUser?.id) throw new Error('Учётная запись изменилась.');
-        if ((response.data?.status === 'stale' && !response.data.expansionCosts) ||
-            /^kitchen_(reopen|invalid)$/.test(response.error?.message)) {
-          response = await call('v2:');
+        for (const prefix of ['v4:', 'v3:', 'v2:']) {
+          response = await call(prefix);
+          if (uid !== cloudUser?.id) throw new Error('Учётная запись изменилась.');
+          if (response.data?.status !== 'stale' &&
+              !/^kitchen_(reopen|invalid)$/.test(response.error?.message)) break;
         }
-        if (response.data?.state) protocol = response.data.expansionCosts ? 'v3:' : 'v2:';
+        if (response.data?.state) protocol = version(response.data);
       } else {
         response = await call(protocol);
       }
@@ -140,7 +144,7 @@
       throw new Error('Не удалось обновить кухню. Попробуйте ещё раз.');
     }
     if (data.state && Number.isInteger(data.revision) && data.revision >= (snapshot(uid)?.revision ?? -1)) {
-      const key = data.expansionCosts ? 'tablebook:kitchen:v3:' : 'tablebook:kitchen:v2:';
+      const key = 'tablebook:kitchen:' + version(data);
       try { localStorage.setItem(key + uid, JSON.stringify(data)); }
       catch { /* A missing cache must not invalidate an accepted operation. */ }
     }

@@ -54,10 +54,12 @@ test('Authenticated ' + (web ? 'web' : 'mobile') + ' kitchen, purchases, invento
   await p.route('**/*', serveLocal(base));
   if (!web) await p.addInitScript(() => (window.Capacitor = { isNativePlatform: () => true }));
   let offline = false,
+    v3Server = false,
     session = uid;
   const rpcTest = async (args) => {
     if (offline) return { status: 0, error: { message: 'Failed to fetch' } };
     calls.push(args.p_action);
+    if (v3Server && args.p_action.startsWith('v4:')) return { error: { message: 'kitchen_invalid' } };
     try {
       const data = await db.transaction(async (tx) => {
         await tx.exec('set local role authenticated');
@@ -72,7 +74,7 @@ test('Authenticated ' + (web ? 'web' : 'mobile') + ' kitchen, purchases, invento
           ])
         ).rows[0].r;
       });
-      if (args.p_action === 'v3:read') latestRead.set(args.p_account, data);
+      if (args.p_action === 'v4:read') latestRead.set(args.p_account, data);
       return { data };
     } catch (e) {
       errs.push(e.message);
@@ -210,8 +212,10 @@ test('Authenticated ' + (web ? 'web' : 'mobile') + ' kitchen, purchases, invento
   await click('style:0');
   await click('style:1');
   await balance(20);
-  await t.test('Provence towel is on the oven, separate from the drawer and cat', async () => {
+  const checkOvenTowel = async (style) => {
     const scene = f.locator('.tb-scene');
+    const towel = scene.locator('[data-do="fitting:4"]').first();
+    const swatches = f.locator('.fit-choices[aria-label="Полотенца"]');
     const tapPainting = async (x, y) => {
       const { width, height } = await scene.boundingBox();
       await scene.tap({ position: { x: width * x / 1080, y: height * y / 810 } });
@@ -220,20 +224,33 @@ test('Authenticated ' + (web ? 'web' : 'mobile') + ' kitchen, purchases, invento
       await p.setViewportSize({ width, height: 844 });
       await click('go:0');
       await tapPainting(982, 555);
-      const swatches = f.locator('.fit-choices[aria-label="Полотенца"]');
       await swatches.waitFor();
-      assert.equal(await swatches.locator('.oven-towel').count(), 3);
+      // Each swatch must crop the oven hit area from its own room and finish.
+      const oven = await towel.evaluate(el => {
+        const box = el.getBoundingClientRect(), room = el.closest('.tb-scene').getBoundingClientRect();
+        return [(box.left - room.left) * 1080 / room.width, (box.top - room.top) * 810 / room.height,
+          box.width * 1080 / room.width, box.height * 810 / room.height].map(Math.round);
+      });
+      const previews = await swatches.locator('.fit-picture').evaluateAll(nodes => nodes.map(svg => ({
+        crop: svg.getAttribute('viewBox').split(/\s+/).map(Number),
+        images: [...svg.querySelectorAll('image')].map(img =>
+          new URL(img.getAttribute('href'), document.baseURI).pathname.split('/').pop()),
+      })));
+      assert.deepEqual(previews, ['', '-1', '-2'].map(suffix =>
+        ({ crop: oven, images: ['room' + style + suffix + '.webp'] })));
       await click('try:2');
+      assert.equal(await towel.getAttribute('data-finish'), '2');
       await tapPainting(946, 610); // The lower hem next to the sleeping cat.
-      await swatches.waitFor();
+      await swatches.locator('[data-do="try:0"][aria-pressed="true"]').waitFor();
       await tapPainting(804, 694);
       await f.locator('.panel [data-do="cat:1"]').waitFor();
       await tapPainting(706, 514); // The freed drawer now opens the style picker.
-      await f.locator('.panel [data-do="style:1"]').waitFor();
+      await f.locator('.panel [data-do="style:' + style + '"][aria-pressed="true"]').waitFor();
       await balance(20);
     }
     await p.setViewportSize({ width: 390, height: 844 });
-  });
+  };
+  await t.test('Provence oven towel, swatches, drawer and cat', () => checkOvenTowel(1));
   await click('go:0');
   await click('collect:0');
   await click('pick:0');
@@ -294,6 +311,13 @@ test('Authenticated ' + (web ? 'web' : 'mobile') + ' kitchen, purchases, invento
   assert.equal(await p.locator('#kitchenFrame').count(), 0);
   await open();
   await balance(120);
+  await t.test('Italy oven towel, swatches, drawer and cat', async () => {
+    await click('go:2');
+    await click('style:2');
+    await click('apply:2');
+    await checkOvenTowel(2);
+    await click('style:0');
+  });
   await login(uid);
   await open();
   await balance(6);
@@ -318,7 +342,7 @@ test('Authenticated ' + (web ? 'web' : 'mobile') + ' kitchen, purchases, invento
     await p.keyboard.press('Escape');
     await p.locator('#kitchenFrame').waitFor({state: 'detached'});
   }
-  assert.equal(calls.filter((a) => a === 'v3:recipe').length, 1);
+  assert.equal(calls.filter((a) => a === 'v4:recipe').length, 1);
 
   await t.test('Holiday decor, archived ownership and bundle discount', async () => {
     // Only the second synthetic profile receives extra funds in this in-memory database.
@@ -345,7 +369,7 @@ test('Authenticated ' + (web ? 'web' : 'mobile') + ' kitchen, purchases, invento
     await click('offer:17:0');
     await click('put:17:0');
     await balance(155);
-    assert.deepEqual((await saved()).table, [17, 8]);
+    assert.deepEqual((await saved()).table, [17, 8, null, null]);
     await click('thing:13');
     await click('offer:13:1');
     await click('put:13:1');
@@ -353,7 +377,7 @@ test('Authenticated ' + (web ? 'web' : 'mobile') + ' kitchen, purchases, invento
     await click('thing:17');
     await click('archive:17');
     assert.deepEqual((await saved()).hidden, [17]);
-    assert.deepEqual((await saved()).table, [null, 13]);
+    assert.deepEqual((await saved()).table, [null, 13, null, null]);
 
     // 160 minus 65 for the archived tree and 45 for the item still on the table.
     await click('holiday');
@@ -363,8 +387,8 @@ test('Authenticated ' + (web ? 'web' : 'mobile') + ' kitchen, purchases, invento
     const purchased = await saved();
     assert.deepEqual([...purchased.decor].sort((a,b) => a-b), [3, 8, 13, 14, 15, 16, 17]);
     assert.deepEqual(purchased.hidden, [17]);
-    assert.deepEqual(purchased.table, [null, 13]);
-    assert.equal(calls.filter(a => a === 'v3:bundle').length, 1);
+    assert.deepEqual(purchased.table, [null, 13, null, null]);
+    assert.equal(calls.filter(a => a === 'v4:bundle').length, 1);
 
     if (process.env.KITCHEN_MOBILE_DIR) {
       await withLegacyPhone(other, async (room, events) => {
@@ -404,7 +428,7 @@ test('Authenticated ' + (web ? 'web' : 'mobile') + ' kitchen, purchases, invento
     await click('put:17:0');
     await balance(60);
     assert.deepEqual((await saved()).hidden, []);
-    assert.deepEqual((await saved()).table, [17, 13]);
+    assert.deepEqual((await saved()).table, [17, 13, null, null]);
   });
 
   await t.test('Preview, purchase and reuse five kitchen fittings', async () => {
@@ -415,7 +439,7 @@ test('Authenticated ' + (web ? 'web' : 'mobile') + ' kitchen, purchases, invento
     await db.query('insert into auth.users(id) values($1)', [owner]);
     await p.setViewportSize(web ? { width: 1280, height: 900 } : { width: 390, height: 844 });
     await login(owner);
-    const created = await rpcTest({ p_account: owner, p_action: 'v3:read', p_item: -1, p_slot: -1, p_revision: -1 });
+    const created = await rpcTest({ p_account: owner, p_action: 'v4:read', p_item: -1, p_slot: -1, p_revision: -1 });
     assert.equal(created.data.status, 'ok');
     await db.query(`update tb_kitchen.profiles set room=jsonb_set(room,'{coins}',to_jsonb($1::int)),
       revision=revision+1 where owner=$2`, [coins, owner]);
@@ -430,7 +454,7 @@ test('Authenticated ' + (web ? 'web' : 'mobile') + ' kitchen, purchases, invento
         [...new Set(nodes.map(el => el.dataset.do + ':' + el.dataset.finish))].sort());
       assert.deepEqual(painted, expected.map((choice, i) => 'fitting:' + i + ':' + (i === slot ? item : choice)));
     };
-    const mutations = () => calls.filter(action => action === 'v3:furnish').length;
+    const mutations = () => calls.filter(action => action === 'v4:furnish').length;
     const initialCalls = mutations();
     let confirmed = 0;
     const checkState = async (previewSlot, previewItem) => {
@@ -550,10 +574,10 @@ test('Authenticated ' + (web ? 'web' : 'mobile') + ' kitchen, purchases, invento
     await open();
     await balance(120);
     const initial = latestRead.get(owner);
-    assert.deepEqual(initial?.expansionCosts, [40, 60], 'v3:read must return the two prices outside state');
+    assert.deepEqual(initial?.expansionCosts, [40, 60], 'v4:read must return the two prices outside state');
     assert.equal(initial.state.pots.length, 2);
     await checkLayout(2);
-    const purchaseCount = () => calls.filter(a => a === 'v3:expand').length;
+    const purchaseCount = () => calls.filter(a => a === 'v4:expand').length;
     const buyPlace = async index => {
       const before = await saved(), previousCalls = purchaseCount();
       const price = initial.expansionCosts[index - 2];
@@ -658,6 +682,150 @@ test('Authenticated ' + (web ? 'web' : 'mobile') + ' kitchen, purchases, invento
     await f.locator('.sync').waitFor({ state: 'hidden' });
     assert.deepEqual(await saved(), restored);
     assert.equal(purchaseCount(), 2);
+  });
+  await t.test('Modern kitchen, tavern, local lighting and two worktop spots', async () => {
+    const owner = randomUUID();
+    await db.query('insert into auth.users(id) values($1)', [owner]);
+    await p.setViewportSize({ width: 320, height: 800 });
+    await p.evaluate(() => document.body.classList.add('dark'));
+    await login(owner);
+    await rpcTest({ p_account: owner, p_action: 'v4:read', p_item: -1, p_slot: -1, p_revision: -1 });
+    // Exactly enough for both backgrounds, peonies and the coffee pot.
+    await db.query(`update tb_kitchen.profiles set room=jsonb_set(room,'{coins}','255'::jsonb),
+      revision=revision+1 where owner=$1`, [owner]);
+    const saved = async () => (await db.query('select room from tb_kitchen.profiles where owner=$1', [owner])).rows[0].room;
+    const scene = f.locator('.tb-scene');
+    const spots = scene.locator('[data-do^="table:"]');
+    const mood = async (night, style) => {
+      assert.equal(await scene.evaluate(el => el.classList.contains('moonlit')), night);
+      const file = await scene.locator('.wash image').first().evaluate(async el => {
+        const image = new Image();
+        image.src = el.getAttribute('href');
+        await image.decode();
+        return new URL(image.src).pathname.split('/').pop();
+      });
+      assert.equal(file, (night ? 'night' : 'room') + style + '.webp');
+    };
+    await open();
+    assert.equal(latestRead.get(owner).decorSlots, 4);
+    assert.deepEqual(latestRead.get(owner).state.table, [3, 8, null, null]);
+    await mood(true, 0);
+    const startCalls = calls.length;
+    await click('lighting');
+    await click('light:day');
+    await mood(false, 0);
+    await click('go:2');
+    assert.equal(await f.locator('.panel [data-do^="style:"]').count(), 5);
+    await click('style:3');
+    await shot('modern-preview');
+    await click('close');
+    assert.equal(calls.length, startCalls, 'Lighting and preview are local');
+    await balance(255);
+    for (const style of [3, 4]) {
+      await click('style:' + style);
+      await click('apply:' + style);
+      await balance(style === 3 ? 155 : 55);
+      assert.equal((await saved()).style, style);
+      await mood(false, style);
+      await shot('room-' + style + '-day');
+      await click('light:night');
+      await mood(true, style);
+      await shot('room-' + style + '-night');
+      await click('light:day');
+    }
+    // The kettle sits on the stone arch. The towel hangs on the cupboard
+    // next to the sink. Neither should use the old cooker hit targets.
+    for (const [x, y, label] of [[950, 340, 'Чайник'], [610, 565, 'Полотенца']]) {
+      const { width, height } = await scene.boundingBox();
+      await scene.tap({ position: { x: width * x / 1080, y: height * y / 810 } });
+      await f.locator('.fit-choices[aria-label="' + label + '"]').waitFor();
+      await click('try:1');
+      await shot('hearth-' + x);
+      await click('cancel-fit');
+    }
+    await click('type:1');
+    assert.equal(await spots.count(), 4);
+    // Moving the same book to the worktop switches to its lower viewing angle.
+    const bookRatio = async index => scene.locator('[data-do="table:' + index + '"] .book').evaluate(el => {
+      const {width, height} = el.getBoundingClientRect();
+      return width / height;
+    });
+    const near = await bookRatio(0);
+    assert(near > 3 && near < 5);
+    await scene.locator('[data-do="table:0"]').tap();
+    await click('shift:0:3');
+    assert((await bookRatio(3)) > near * 1.5);
+    assert.deepEqual((await saved()).table, [null, 8, null, 3]);
+    await scene.locator('[data-do="table:3"]').tap();
+    await click('shift:3:0');
+    assert.deepEqual((await saved()).table, [3, 8, null, null]);
+    await balance(55);
+    for (const [offset, cost] of [25, 30, 35, 25, 30, 35].entries()) {
+      const tile = f.locator('.panel [data-do="thing:' + (18 + offset) + '"]');
+      assert.match(await tile.innerText(), new RegExp('\\b' + cost + '\\b'));
+    }
+    for (const [id, index] of [[18, 2], [19, 3]]) {
+      await scene.locator('[data-do="table:' + index + '"]').tap();
+      await click('thing:' + id);
+      await click('offer:' + id + ':' + index);
+      await click('put:' + id + ':' + index);
+    }
+    await balance(0);
+    assert.deepEqual((await saved()).table, [3, 8, 18, 19]);
+    await click('go:0');
+    await scene.locator('[data-do="table:2"]').tap();
+    await click('shift:2:3');
+    assert.deepEqual((await saved()).table, [3, 8, 19, 18]);
+    await click('go:2');
+    await click('style:3');
+    await shot('modern-decor');
+    await click('type:1');
+    await click('thing:18');
+    await click('archive:18');
+    assert.deepEqual((await saved()).table, [3, 8, 19, null]);
+    await click('go:1:3');
+    await click('restore:18');
+    await click('thing:18');
+    await click('put:18:3');
+    await balance(0);
+    await back();
+    await p.locator('#kitchenFrame').waitFor({ state: 'detached' });
+    await p.setViewportSize({width: web ? 1280 : 390, height: 860});
+    offline = true;
+    await open();
+    await f.locator('.sync').waitFor();
+    await mood(false, 3);
+    assert.equal(await spots.count(), 4);
+    await click('lighting');
+    await click('light:auto');
+    await mood(true, 3);
+    offline = false;
+    await click('refresh');
+    await f.locator('.sync').waitFor({state: 'hidden'});
+    assert.equal(latestRead.get(owner).state.style, 3);
+    assert.deepEqual(latestRead.get(owner).state.table, [3, 8, 19, 18]);
+    await balance(0);
+  });
+  await t.test('Previous server negotiates v3 on read and keeps its two-slot inventory', async () => {
+    const owner = randomUUID();
+    await db.query('insert into auth.users(id) values($1)', [owner]);
+    await login(owner);
+    const start = calls.length;
+    v3Server = true;
+    try {
+      await open();
+      assert.deepEqual(calls.slice(start), ['v4:read', 'v3:read']);
+      await click('go:2');
+      assert.equal(await f.locator('.panel [data-do^="style:"]').count(), 3);
+      await click('type:1');
+      assert.equal(await f.locator('.tb-scene [data-do^="table:"]').count(), 2);
+      assert.equal(await f.locator('[data-do="thing:18"]').count(), 0);
+      await click('type:2');
+      await click('cat:1');
+      assert.deepEqual(calls.slice(start + 2), ['v3:cat']);
+    } finally {
+      v3Server = false;
+    }
   });
   assert.deepEqual(errs, []);
 });

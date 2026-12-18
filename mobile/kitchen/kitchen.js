@@ -76,11 +76,17 @@
     'Подарки',
     'Мандарины',
     'Ёлка с гирляндой',
+    'Пионы',
+    'Кофейник',
+    'Фонарь',
+    'Блюдо с грушами',
+    'Букет трав',
+    'Песочные часы',
   ];
-  const themes = ['Рождество', 'Прованс', 'Лимонная Италия'];
+  const themes = ['Рождество', 'Прованс', 'Лимонная Италия', 'Современная', 'Средневековая таверна'];
   const tabNames = ['Сад', 'Кладовая', 'Интерьер'],
     binNames = ['Семена', 'Растения', 'Декор', 'Архив'],
-    typeNames = ['Стили', 'На столе', 'Котик', 'Детали'];
+    typeNames = ['Стили', 'Декор', 'Котик', 'Детали'];
   const tasks = [
     ['Брускетта с томатами и базиликом', 0],
     ['Китайские томаты с яйцом', 5],
@@ -90,7 +96,7 @@
     [22, 83, 391, 266],
     [433, 85, 392, 262],
     [836, 84, 402, 271],
-    [11, 477, 407, 284],
+    [35, 141, 1465, 401],
     [431, 457, 396, 303],
     [864, 437, 368, 344],
     [39, 816, 324, 405],
@@ -105,12 +111,30 @@
     [26, 800, 359, 438],
     [396, 825, 458, 389],
     [865, 784, 353, 455],
+    [12, 31, 489, 457],
+    [595, 17, 379, 462],
+    [1135, 13, 274, 469],
+    [41, 549, 439, 436],
+    [563, 521, 414, 482],
+    [1144, 532, 274, 455],
   ];
+  // The farther worktop is seen at a lower angle. Both views use the
+  // same inventory item and the original 1536 × 1024 sheet coordinates.
+  const bookOnWorktop = [23, 707, 1486, 185];
   const host = parent.tableBookKitchen;
-  const decorPrices = [0, 0, 0, 0, 35, 45, 40, 30, 0, 20, 25, 30, 35, 45, 45, 25, 40, 65],
-    stylePrices = [0, 100, 100];
+  const decorPrices = [0, 0, 0, 0, 35, 45, 40, 30, 0, 20, 25, 30, 35, 45, 45, 25, 40, 65, 25, 30, 35, 25, 30, 35],
+    stylePrices = [0, 100, 100, 100, 100];
   const holiday = [17, 13, 14, 15, 16];
-  const propWidths = [0, 0, 0, 25, 23, 22, 18.5, 22, 19, 17, 16, 22, 22, 19, 22, 19, 23, 23];
+  const propWidths = [0, 0, 0, 25, 23, 22, 18.5, 22, 19, 17, 16, 22, 22, 19, 22, 19, 23, 23, 20, 17, 12, 20, 18, 12];
+  const decorPlaces = ['Стол слева', 'Стол справа', 'Слева от мойки', 'Справа от мойки'];
+  // The foreground table is shared. Each painting has its own counter height.
+  const worktops = [
+    [[10, 61.3], [64.5, 61.3]],
+    [[10, 58.6], [64, 58.6]],
+    [[11, 60.3], [65, 60.3]],
+    [[10, 58.6], [64, 58.6]],
+    [[10, 60], [60, 60]],
+  ];
   const ui = { tab: 0, bin: 0, type: 0 };
   let s,
     expansionCosts = [],
@@ -124,6 +148,22 @@
     nextStage,
     lastRead = 0;
   app.classList.toggle('night', !!host?.dark);
+  // Lighting belongs to this device, just like the app theme. Changing it
+  // never spends coins or changes the account's room revision.
+  const lightKey = 'tablebook:kitchen:light';
+  const modes = [['auto', 'Авто', ''], ['day', 'День', 'sun'], ['night', 'Ночь', 'moon']];
+  let lighting = 'auto';
+  try {
+    const stored = localStorage.getItem(lightKey);
+    if (modes.some(([mode]) => mode === stored)) lighting = stored;
+  } catch { /* The preference still works without storage. */ }
+  const moonlit = () => lighting === 'auto' ? !!host?.dark : lighting === 'night';
+  function lightPicker() {
+    return '<div class="lights" role="group" aria-label="Освещение кухни">' +
+      modes.map(([mode, label, icon]) =>
+        button('light:' + mode, ic(icon) + label, 'tool', '', press(lighting === mode))).join('') +
+      '</div>';
+  }
   const plant = (n, cls = '') =>
     '<span aria-hidden="true" class="sprite plant ' +
     cls +
@@ -132,12 +172,14 @@
     '% ' +
     [0, 47.986, 96.564][Math.floor(n / 3)] +
     '%"></span>';
-  function prop(n) {
-    const [x, y, w, h] = bounds[n];
+  function prop(n, place = -1) {
+    const book = n === 3;
+    const [x, y, w, h] = book && place >= 2 ? bookOnWorktop : bounds[n];
     const plates = n === 11 || n === 12;
-    const [width, height] = plates ? [1064, 214] : [1254, 1254];
+    const [width, height] = book || n >= 18 ? [1536, 1024] : plates ? [1064, 214] : [1254, 1254];
+    const atlas = book ? ' book' : n >= 18 ? ' accent-item' : plates ? ' tea-plate' : n >= 9 ? ' winter-item' : '';
     return (
-      '<span aria-hidden="true" class="sprite prop' + (plates ? ' tea-plate' : n >= 9 ? ' winter-item' : '') + '" style="--ratio:' +
+      '<span aria-hidden="true" class="sprite prop' + atlas + (n === 20 || n === 8 ? ' lit' : '') + '" style="--ratio:' +
       w / h +
       ';aspect-ratio:' +
       w +
@@ -239,8 +281,8 @@
       'style="left:' + (x - w / 2) + '%;bottom:' + (100 - y) + '%;width:' + w + '%;' + z + '"',
     );
   }
-  // Geometry uses the original 1080 × 810 painting. Combine only the selected
-  // areas, with a soft seam. The window, worktops and furniture remain unchanged.
+  // The 1448 × 1086 paintings share a 1080 × 810 coordinate system with
+  // the tap targets and the close-ups in the fitting picker.
   const fittings = [
     {name: 'Посуда', cost: 25, names: ['Сервиз', 'Еловый лес', 'Сердечки']},
     {name: 'Сковородки', cost: 30, names: ['Медь', 'Чугун', 'Сталь']},
@@ -248,150 +290,81 @@
     {name: 'Шторы', cost: 35, names: ['Родные', 'Хвоя', 'Бархат']},
     {name: 'Полотенца', cost: 15, names: ['Полоска', 'Клетка', 'Горошек']},
   ];
+  // Paint changes only inside these shapes. Each curtain pair shares one
+  // finish, as do the hanging towel and the napkin on the table.
+  const cottage = [
+    'M686 -15H1095V119H686Z',
+    'M746 137H939V307L858 348H746Z',
+    'M854 370L897 325H1001V466H854Z',
+    'M-15 408V196Q29 68 191 33Q160 164 83 234L112 382L47 410Z M520 33Q672 59 691 187L701 408L598 408L611 235Q548 163 520 33Z',
+    'M942 539H1056V679H942Z M-15 657L155 697L144 762L85 825H-15Z',
+  ];
   const areas = [
     [
-      'M774 147V99L814 81L830 23H997L1072 44V147Z M771 161H1063V232H771Z',
-      'M793 247H968V374L910 402L883 425H792Z',
-      'M932 388L966 374V337H1066V472H948Z',
-      'M22 436L42 173Q93 104 212 76L186 180L105 289L145 416Z M516 76Q607 94 681 172L707 434L584 420L607 290L542 176Z',
-      'M380 500H503L511 646H381Z M-15 657L180 700L154 790L77 825H-15Z',
+      'M776 146V89L819 79L828 24H1070V146Z M766 162H1065V235H766Z',
+      'M790 248H968V373L910 398L887 427H790Z',
+      'M932 390L966 374V337H1066V478H946Z',
+      'M26 435L45 159Q96 100 213 73Q175 215 107 286L135 419Z M514 74Q610 91 673 161L704 436L591 421L610 286Q548 210 514 74Z',
+      'M383 500H514V642H383Z M-15 654L172 697L161 756L74 825H-15Z',
     ],
+    cottage,
     [
-      'M708 -15H1095V109H708Z',
-      'M755 134H938V291L855 332H755Z',
-      'M861 312H996V444H864Z',
-      null, // The inner arch clips the fabric in the two summer kitchens.
-      'M-15 628L148 658L132 786H-15Z',
+      'M749 -15H1095V141H749Z',
+      'M808 161H1010V319L931 329L917 355H808Z',
+      'M902 378L935 345H1044V472H910Z',
+      'M16 405V197Q47 75 198 43Q166 166 94 259L117 394Z M544 43Q675 70 709 196L717 405L621 395L644 260Q572 167 544 43Z',
+      'M952 541H1061V665H952Z M-15 663L160 692L154 752L84 816H-15Z',
     ],
+    cottage,
     [
-      'M767 -15H1095V136H765Z',
-      'M815 157H1008V302L906 345H817Z',
-      'M908 334H1045V455H909Z',
-      null,
-      'M606 504H743V640H606Z M-15 645L167 681L125 797H-15Z',
+      cottage[0],
+      'M741 144H935V260L910 304H870L855 350H741Z',
+      'M871 309H907L920 273H997V381H871Z',
+      'M13 413L31 208Q49 111 195 54Q165 190 116 266L137 412Z M517 55Q641 101 664 203L684 417H567L581 266Q539 199 517 55Z',
+      'M555 519H659V671H555Z M-15 657L155 697L144 762L85 825H-15Z',
     ],
   ];
   // Tap targets are deliberately larger than the silhouettes. The foreground
   // plants, cat and table decorations keep priority over the painted objects.
+  const cottageTargets = [[700,0,380,128],[750,132,194,204],[851,329,162,140],[14,70,133,326],[904,535,173,149]];
   const targets = [
     [[756,17,321,221],[780,243,177,181],[934,339,146,153],[35,96,132,324],[370,494,156,149]],
-    [[708,0,372,124],[750,125,198,200],[850,310,167,142],[0,0,126,403],[886,510,178,140]],
-    [[753,0,327,154],[797,155,215,180],[896,329,163,143],[0,0,105,399],[597,493,164,151]],
+    cottageTargets,
+    [[753,0,327,154],[797,155,215,188],[896,345,163,135],[25,88,133,309],[904,530,173,145]],
+    cottageTargets,
+    [[695,0,385,124],[747,149,181,198],[876,272,124,111],[14,70,133,326],[544,515,129,161]],
   ];
-  const leftCurtain = [[35,96,132,324],[62,84,108,279],[64,78,100,286]];
-  const rightCurtain = [[580,106,120,310],[530,84,108,279],[580,78,100,286]];
+  const rightCurtain = [[580,106,120,310],[559,70,133,326],[583,88,133,309],[559,70,133,326],[551,84,119,318]];
   let fitting = 0, trial = null;
   const installed = k => s.furnishing?.[k] || 0;
   const finish = k => trial !== null && k === fitting ? trial : installed(k);
-  const edition = (i, room = s.style) => './room' + room + (i ? '-' + i : '') + '.webp';
-  // One continuous rail along the inside of the wooden arch. Both the
-  // curtain clip and the rings use the same pair of cubic curves.
-  function windowTrim(room) {
-    const [left, top, mid, rise, handle, end] = [
-      [61,176,364,75,105,193],
-      [66,196,350,19,87,185],
-      [71,194,372,8,83,205],
-    ][room];
-    const start = room ? left + 6 : 118;
-    const right = 2 * mid - left;
-    const arc = 'M' + left + ' ' + top + ' C' + start + ' ' + handle + ' ' + end + ' ' + rise +
-      ' ' + mid + ' ' + rise + ' S' + (2*mid-start) + ' ' + handle + ' ' + right + ' ' + top;
-    const at = (a,b,c,d,t,q) => a*q*q*q + 3*b*q*q*t + 3*c*q*t*t + d*t*t*t;
-    const anchors = [[.07,.2,.33,.44,.53],[.12,.28,.42,.54,.64],[.11,.25,.37,.48,.56]];
-    const rings = anchors[room].map(t => {
-      const x = at(left,start,end,mid,t,1-t);
-      const y = at(top,handle,rise,rise,t,1-t);
-      return [x,2*mid-x].map(a =>
-        '<g transform="translate(' + a + ' ' + y + ')">' +
-          '<circle cy="13" r="4.3" fill="#43220e" stroke="#cf9957" stroke-width="2"/>' +
-          '<path d="M-3 -2C-6 -9 6 -10 4 2L2 12Q0 15 -2 12Z" fill="url(#bronze)" stroke="#653211" stroke-width="1.5"/></g>'
-      ).join('');
-    }).join('');
-    const cap = x => '<circle cx="' + x + '" cy="' + top + '" r="8" fill="url(#bronze)" stroke="#60340c" stroke-width="1.5"/>';
-    const bow = '<clipPath id="bow"><path clip-rule="evenodd" d="M0 0H1080V810H0Z M330 38L308 107L337 107L359 38Z M369 38L393 106L424 106L392 38Z"/></clipPath>';
-    const tracks = '<defs><radialGradient id="bronze" cx=".35" cy=".24" r=".74">' +
-        '<stop stop-color="#fff3bc"/><stop offset=".35" stop-color="#eab45f"/>' +
-        '<stop offset=".8" stop-color="#92511a"/><stop offset="1" stop-color="#623013"/></radialGradient>' +
-        (room ? '' : bow) + '</defs>' +
-        '<g opacity=".95"' + (room ? '' : ' clip-path="url(#bow)"') + '>' +
-        '<g stroke-linecap="round" fill="none">' +
-        '<path d="' + arc + '" stroke="#542909" stroke-width="8"/>' +
-        '<path d="' + arc + '" stroke="#c28844" stroke-width="5"/>' +
-        '<path d="' + arc + '" transform="translate(0,-1.4)" stroke="#ffdb8d" stroke-width="1.8"/></g>' +
-        cap(left) + cap(right) + rings + '</g>';
-    if (!room) return tracks;
-
-    // Reveal the previously covered frame. Reuse the painted left drape on
-    // both sides so that the edges, tiebacks and hang length line up.
-    const cloth = finish(3);
-    const edge = [
-      ['M0 0H174Q130 172 49 224L53 235L81 359L6 402H0Z',
-       'M0 0H174Q125 176 49 224L54 234L82 357L5 402H0Z',
-       'M0 0H173Q127 177 49 224L52 235L81 357L30 383L0 395Z'],
-      ['M0 0H153Q130 156 44 229L48 239L59 381L1 397H0Z',
-       'M0 0H147Q119 155 43 229L47 241L74 379L1 397H0Z',
-       'M0 0H153Q123 154 44 226L46 237L77 371L0 395Z'],
-    ][room-1][cloth];
-    const frame = room === 1 ? 'M-16 -15H705V128L717 213L759 424H-16Z' :
-      'M-16 -15H728L743 204L778 427H-16Z';
-    const panel = '<image width="1080" height="810" href="' + edition(cloth, room) + '" clip-path="url(#hem)"/>';
-    return '<defs><mask id="reveal"><path d="' + frame + '" fill="white" filter="url(#soft-edge)"/></mask>' +
-      '<clipPath id="opening"><path d="' + arc + ' V380H' + left + 'Z"/></clipPath>' +
-      '<clipPath id="hem"><path d="' + edge + '"/></clipPath></defs>' +
-      '<image width="' + (room === 1 ? 761 : 777) + '" height="428" mask="url(#reveal)" href="./window' + room + '.webp"/>' +
-      '<g clip-path="url(#opening)">' +
-      '<g transform="translate(' + left + ' 0) scale(1 .92)">' + panel + '</g>' +
-      '<g transform="translate(' + right + ' 0) scale(-1 .92)">' + panel + '</g></g>' + tracks;
-  }
-  // Clip just the fabric from the matching linen set. Leave the painted oven
-  // handle exposed on the left and wrap the fold over its right side.
-  function ovenTowel(i, id = 'linen') {
-    const outline = [
-      'M630 519Q631 513 638 516Q679 512 713 516Q718 516 719 522L724 627L708 628L707 632L641 635V622L624 621L616 618Z',
-      'M630 519Q631 514 638 516Q672 513 714 516Q720 517 720 523L725 625L708 628V631L641 632V622L616 618Z',
-      'M628 519Q630 513 642 516Q677 511 716 516L720 521L727 619Q719 626 709 623Q698 634 684 628Q670 633 659 628Q646 634 638 623Q623 626 616 619Z',
-    ][i];
-    return '<defs><clipPath id="' + id + '"><path d="' + outline + '"/></clipPath></defs>' +
-      '<g transform="translate(983 546) scale(.86 .78) translate(-675 -523)" class="oven-towel">' +
-      '<image width="1080" height="810" clip-path="url(#' + id + ')" href="' + edition(i, 2) + '"/></g>';
-  }
-  function provenceLinen() {
-    // Continue the adjacent oak and drawer paint. The lower door is wider
-    // than its neighbour, so align its inset separately from the brass pull.
-    const paint = '<image width="1080" height="810" href="' + edition(0, 1) + '"/>';
-    return '<defs><mask id="oak"><path fill="white" filter="url(#soft-edge)" d="M542 450H665V548L658 556V601H545Z"/></mask></defs>' +
-      '<g mask="url(#oak)"><g transform="translate(-122 0)">' + paint + '</g>' +
-      '<svg x="540" y="551" width="119" height="52" viewBox="695 551 88 52" preserveAspectRatio="none">' +
-      paint + '</svg></g>' +
-      ovenTowel(finish(4));
-  }
+  const edition = (i, room = s.style) => (moonlit() ? './night' : './room') + room + (i ? '-' + i : '') +
+    '.webp?v=' + (room === 4 ? 'hearth' : 'atelier4');
   function paintedDetails(room = s.style, preview = '') {
+    // The scene, catalog and purchase dialog may all show the same kitchen.
+    const id = (preview || 'scene').replaceAll(' ', '-') + room;
     const layers = [1, 2].map(i => {
-      const paths = areas[room].filter((path, k) => path && finish(k) === i);
+      const paths = areas[room].filter((_, k) => finish(k) === i);
       if (!paths.length) return '';
-      return '<mask id="wash' + i + '">' +
-        '<path filter="url(#soft-edge)" fill="white" d="' + paths.join(' ') + '"/></mask>' +
-        '<image width="1080" height="810" href="' + edition(i, room) + '" mask="url(#wash' + i + ')"/>';
+      return '<mask id="' + id + '-wash' + i + '">' +
+        '<path filter="url(#' + id + '-edge)" fill="white" d="' + paths.join(' ') + '"/></mask>' +
+        '<image width="1080" height="810" href="' + edition(i, room) + '" mask="url(#' + id + '-wash' + i + ')"/>';
     }).join('');
-    const base = preview ? '<image width="1080" height="810" href="' + edition(0, room) + '"/>' : '';
-    const art = '<svg aria-hidden="true" class="' + (preview || 'wash') + '" viewBox="0 0 1080 810" preserveAspectRatio="none">' +
-      '<defs><filter id="soft-edge"><feGaussianBlur stdDeviation="3"/></filter></defs>' +
-      base + layers + windowTrim(room) + (room === 1 ? provenceLinen() : '') + '</svg>';
-    // The catalog and confirmation sheet can display the same scene at once.
-    const id = (preview === 'preview' ? 'sample' : 'detail') + room + '-';
-    return preview ? art.replaceAll('id="', 'id="' + id).replaceAll('url(#', 'url(#' + id) : art;
+    return '<svg aria-hidden="true" class="' + (preview || 'wash') + '" viewBox="0 0 1080 810">' +
+      '<defs><filter id="' + id + '-edge"><feGaussianBlur stdDeviation="2.5"/></filter></defs>' +
+      '<image width="1080" height="810" href="' + edition(0, room) + '"/>' + layers + '</svg>';
   }
   function fittingTargets() {
     function target(k, [x, y, w, h], extra = false) {
+      // Keep the tap center above the outer pots without cropping the swatch.
+      if (k === 3 && s.pots.length > 2) h = Math.min(h, 300 - y);
       return button('fitting:' + k, '', 'fitting-target', 'Изменить. ' + fittings[k].name,
         (extra ? 'tabindex="-1" ' : '') + 'data-finish="' + finish(k) + '" style="left:' + x/10.8 +
         '%;top:' + y/8.1 + '%;width:' + w/10.8 + '%;height:' + h/8.1 + '%"');
     }
-    // Keep the grab point on the visible upper fold above the candle.
-    return targets[s.style].map((rect, k) => {
-      if (k === 3) return target(k, leftCurtain[s.style]);
-      return target(k, s.style === 0 && k === 4 ? [362, 467, 139, 131] : rect);
-    }).join('') +
+    // Keep the exposed upper fold accessible above the foreground decorations.
+    const towel = s.style === 0 ? [362, 467, 139, 131] : s.style === 4 ? [561, 522, 98, 109] : null;
+    return targets[s.style].map((rect, k) => target(k, k === 4 && towel ? towel : rect)).join('') +
       target(3, rightCurtain[s.style], true) + target(4, [0,662,136,127], true);
   }
   function fittingPanel() {
@@ -401,12 +374,15 @@
     const switching = installed(fitting) !== chosen;
     const chips = fittings.map(({name}, k) =>
       button('fitting:' + k, name, 'fit-chip', '', press(k === fitting))).join('');
-    const oven = s.style === 1 && fitting === 4;
     const rect = targets[s.style][fitting];
+    // Keep towel hems and the arched handle of the tavern kettle in view.
+    let crop = 'xMidYMid slice';
+    if (fitting === 4) crop = s.style === 0 || s.style === 4 ? 'xMidYMid meet' : 'xMaxYMid meet';
+    if (fitting === 2 && s.style === 4) crop = 'xMidYMid meet';
     const previews = names.map((label, i) => {
       const picture = '<svg aria-hidden="true" class="fit-picture" viewBox="' + rect.join(' ') +
-        '" preserveAspectRatio="xMidYMid slice"><image width="1080" height="810" href="' +
-        edition(oven ? 0 : i) + '"/>' + (oven ? ovenTowel(i, 'swatch-linen-' + i) : '') + '</svg>';
+        '" preserveAspectRatio="' + crop + '"><image width="1080" height="810" href="' +
+        edition(i) + '"/></svg>';
       const sub = i === installed(fitting) ? 'На кухне' : owns(i) ? 'В наличии' : cost + ' монет';
       return button('try:' + i, picture + '<b>' + label + '</b><small class="small">' + sub + '</small>',
         'tile fit-choice' + (i === chosen ? ' chosen' : ''), '', press(i === chosen));
@@ -427,19 +403,14 @@
   }
   function scenery() {
     let r = $('.tb-scene');
-    r.setAttribute('aria-label', 'Кухня. ' + themes[s.style]);
-    let html = button(
-      'go:2:0',
-      '',
-      'painting',
-      'Выбрать стиль кухни',
-      'style="width:100%;background-image:var(--room' + s.style + ')"',
-    );
+    r.classList.toggle('moonlit', moonlit());
+    r.setAttribute('aria-label', 'Кухня. ' + themes[s.style] + (moonlit() ? '. Ночь' : '. День'));
+    let html = button('go:2:0', '', 'painting', 'Выбрать стиль кухни');
     html += paintedDetails() + fittingTargets();
-    const low = [52.5, 47.4, 48.1][s.style];
+    const low = [53.1, 49.2, 50.0, 49.2, 49.8][s.style];
     const slots = s.pots.length;
     // Reserve the gap in the middle for the tap, which is in front of the sill.
-    const centers = slots === 2 ? [[20,49], [18,47], [18,50]][s.style] :
+    const centers = slots === 2 ? [[20,49], [18,47], [18,50], [18,47], [18,47]][s.style] :
       slots === 3 ? [11.5, 27, 50] : [11.5, 26.5, 43, 58];
     s.pots.forEach((v, i) => {
       const w = slots > 2 || !v ? 15 : mature(v) ? 18 : 17;
@@ -453,17 +424,31 @@
       );
     });
     // Leave the oven handle and the towel accessible behind the sleeping cat.
-    const catPosition = s.style === 1 ? [74.4, 95.4, 23.4] : [80, 94.7, 32];
+    const catPosition = s.style === 0 ? [80, 94.7, 32] : [75, 95.4, 24];
     html += spot('go:2:2', 'Котик. ' + props[s.cat], prop(s.cat), ...catPosition);
+    const arranging = ui.tab === 2 && ui.type === 1;
+    const places = [[26, 96], [51, 92.5], ...worktops[s.style]];
     s.table.forEach((v, i) => {
-      let w = v == null ? 20 : propWidths[v];
+      if (i >= 2 && v == null && !arranging) return;
+      let [x, y] = places[i];
+      let width = i >= 2 ? 14 : v == null ? 20 : propWidths[v];
+      if (v === 3) {
+        // Keep both covers entirely on the tabletop or the narrower worktop.
+        y = i >= 2 ? y + 0.6 : 96;
+        if (i >= 2) width = 17;
+      } else if (s.style === 4 && i === 1) {
+        // Leave the towel on the cabinet visible behind tall table decorations.
+        x = 46.5;
+        width = Math.min(width, 16);
+      }
       html += spot(
         'table:' + i,
-        v == null ? 'Поставить предмет на стол' : props[v] + '. Заменить или убрать',
-        v == null ? '' : prop(v),
-        i ? 51 : 26,
-        i ? 92.5 : 96,
-        w,
+        decorPlaces[i] + '. ' + (v == null ? 'Поставить украшение' : props[v] + '. Переставить, заменить или убрать'),
+        v == null ? '' : prop(v, i),
+        x,
+        y,
+        width,
+        arranging && i === slot ? '--picked:1' : '',
       );
     });
     r.innerHTML = html;
@@ -607,9 +592,9 @@
     const visible = items.filter(i => !s.hidden.includes(i));
     if (!visible.length) return '';
     return (title ? '<h3 class="collection">' + title + '</h3>' : '') + grid(visible.map(i => {
-      const onTable = s.table.includes(i);
+      const position = s.table.indexOf(i);
       return tile('thing:' + i, props[i], prop(i),
-        onTable ? 'На столе' : s.decor.includes(i) ? 'В кладовой' : decorPrices[i] + ' монет', onTable);
+        position >= 0 ? decorPlaces[position] : s.decor.includes(i) ? 'В кладовой' : decorPrices[i] + ' монет', position >= 0);
     }));
   }
   function holidayOffer() {
@@ -630,12 +615,12 @@
     const {owned, cost, complete} = holidayOffer();
     const contents = holiday.map(i => '<li>' + prop(i) + '<span>' + props[i] +
       '</span><small class="small">' + (s.hidden.includes(i) ? 'В архиве' :
-      s.table.includes(i) ? 'На столе' : owned.includes(i) ? 'В кладовой' : decorPrices[i] + ' монет') +
+      s.table.includes(i) ? 'На кухне' : owned.includes(i) ? 'В кладовой' : decorPrices[i] + ' монет') +
       '</small></li>').join('');
     const note = complete ? 'Все украшения уже в коллекции.' :
       (owned.length ? (cost ? 'Осталось доплатить ' + cost + ' монет.' : 'Остальные украшения можно забрать бесплатно.') :
         'Вместе за 160 монет, по отдельности за 220.') +
-      ' Новые предметы появятся в кладовой. На столе всё останется как есть.';
+      ' Новые предметы появятся в кладовой. Расстановка на кухне сохранится.';
     popup('Новогодний набор', '<ul class="bundle-list">' + contents + '</ul>' + prompt(note) +
       (complete ? btn('go:1:2', 'К моим украшениям', 'pantry') :
         cost === 0 ? btn('bundle', 'Забрать бесплатно', 'gift') :
@@ -668,7 +653,8 @@
     if (ui.bin === 2)
       body =
         s.hidden.length === s.decor.length
-          ? empty('store', 'Верни декор из архива или выбери новый для кухни.', 'bin:3', 'Открыть архив')
+          ? empty('store', 'Верни украшения из архива или выбери новые для кухни.', 'bin:3', 'Открыть архив') +
+            button('go:2:1', 'Выбрать декор', 'link reset')
           : tabletop() + button('go:2:1', 'Выбрать декор', 'link reset');
     if (ui.bin === 3)
       body = s.hidden.length
@@ -686,9 +672,9 @@
     if (ui.type === 3) return h + fittingPanel();
     if (!ui.type)
       return (
-        h +
+        h + lightPicker() +
         grid(
-          themes.map((v, i) =>
+          themes.slice(0, s.table.length === 4 ? 5 : 3).map((v, i) =>
             tile(
               'style:' + i,
               v,
@@ -700,14 +686,20 @@
           ),
         ) +
         '<p class="small help">Растения и декор останутся на месте.</p>' +
-        button('type:3', '<span class="fit-hint" style="background-image:var(--room' + s.style + ')"></span>' +
+        button('type:3', '<span class="fit-hint" style="background-image:url(' + edition(0) + ')"></span>' +
           '<span><b>Детали кухни</b><small class="small">Посуда, шторы и текстиль</small></span>' + ic('right'), 'gift festivities') +
-        button('type:1', prop(10) + '<span><b>Посуда и украшения</b><small class="small">Зимняя коллекция</small></span>' + ic('right'), 'gift festivities')
+        button('type:1', prop(s.table.length === 4 ? 18 : 10) + '<span><b>Расставить декор</b><small class="small">' +
+          (s.table.length === 4 ? 'На столе и у мойки' : 'На столе') + '</small></span>' + ic('right'), 'gift festivities')
       );
     if (ui.type === 1)
       return (
         h +
-        (slot >= 0 ? prompt('Выбери предмет ' + (slot ? 'для правой' : 'для левой') + ' части стола.') : '') +
+        (slot >= 0 ? '<div class="line decor-selection"><span><b>' + decorPlaces[slot] +
+          '</b><small class="small">Выбери украшение для этого места</small></span>' +
+          button('unslot', ic('close'), 'iconbtn', 'Снять выбор места') + '</div>' :
+          prompt(s.table.length === 4 ? 'Для декора есть два места на столе и два у мойки. Выбери место или украшение.' :
+            'Выбери место на столе или украшение.')) +
+        (s.table.length === 4 ? tabletop([18, 19, 20, 21, 22, 23], 'Цветы и находки') : '') +
         holidayBanner() +
         tabletop([...holiday, 8], 'Зимние украшения') +
         tabletop([10, 9, 11, 12, 4, 7], 'К чаепитию') +
@@ -726,6 +718,8 @@
     $('.tabs').hidden = false;
     $('#tb-utils').innerHTML =
       button('money', '<span>' + coin + s.coins + '</span>', 'balance', 'Монеты. Баланс ' + s.coins) +
+      button('lighting', ic(moonlit() ? 'moon' : 'sun'), 'iconbtn light-toggle',
+        'Освещение кухни. Сейчас ' + (moonlit() ? 'ночь' : 'день'), 'aria-haspopup="dialog"') +
       button('help', ic('info'), 'iconbtn', 'Как устроена кухня');
     $('.tabs').innerHTML = tabNames
       .map((t, i) =>
@@ -831,34 +825,31 @@
     if (price[n] && available) buttons.push(button('discard:' + n, 'Убрать один пакетик', 'link reset'));
     popup(plants[n], detail(plant(n), count(n), desc) + stack(...buttons));
   }
-  function thingMenu(n) {
-    const pos = s.table.indexOf(n),
-      has = pos >= 0,
-      free = s.table.indexOf(null),
-      op = [],
-      owned = s.decor.includes(n);
-    const desc = has
-      ? 'На столе ' + (pos ? 'справа' : 'слева')
-      : owned
-        ? 'В кладовой'
-        : decorPrices[n] + ' монет';
-    let info = 'Занимает одно место на столе.';
-    const place = (index, label) =>
-      owned
-        ? btn('put:' + n + ':' + index, label, 'swap', 'alt')
-        : btn('offer:' + n + ':' + index, label, 'plus', 'alt');
-    if (has) {
-      op.push(btn('untable:' + n, 'Убрать в кладовую', 'store'), btn('shift', 'Переставить', 'swap', 'alt'));
-    } else if (slot >= 0 || free !== -1) {
-      const p = slot >= 0 ? slot : free;
-      op.push(place(p, (owned ? 'Поставить' : 'Купить и поставить') + (p ? ' справа' : ' слева')));
-      if (s.table[p] != null) info = props[s.table[p]] + ' вернётся в кладовую.';
-    } else {
-      info = 'На столе два предмета. Выбери, что вернуть в кладовую.';
-      op.push(...s.table.map((v, i) => place(i, 'Заменить · ' + props[v])));
+  function thingMenu(n, destination = slot) {
+    const source = s.table.indexOf(n);
+    const placed = source >= 0, owned = s.decor.includes(n);
+    const selected = destination >= 0 && destination < s.table.length && destination !== source;
+    const desc = placed ? decorPlaces[source] : owned ? 'В кладовой' : decorPrices[n] + ' монет';
+    const info = placed ? 'Куда переставить?' : owned ? 'Куда поставить? Заменённый предмет вернётся в кладовую.' :
+      'Выбери место и подтверди покупку.';
+    const options = [];
+    s.table.forEach((v, i) => {
+      if (i === source || (selected && i !== destination)) return;
+      // Old servers swap the two table items without arguments.
+      const move = s.table.length === 4 ? 'shift:' + source + ':' + i : 'shift';
+      const action = placed ? move : (owned ? 'put:' : 'offer:') + n + ':' + i;
+      const label = v == null ? (placed ? 'Переставить сюда' : owned ? 'Поставить сюда' : 'Свободно') :
+        (placed ? 'Поменять местами · ' : 'Заменить · ') + props[v];
+      options.push(button(action, (v == null ? ic('plus') : prop(v)) +
+        '<span><b>' + decorPlaces[i] + '</b><small class="small">' + label + '</small></span>' +
+        ic(v == null ? 'right' : 'swap'), 'decor-place'));
+    });
+    if (placed) {
+      options.push(btn('repl:' + source, 'Заменить', 'swap', 'alt'),
+        btn('untable:' + n, 'Убрать в кладовую', 'store', 'plain'));
     }
-    if (owned) op.push(button('archive:' + n, 'Скрыть в архиве', 'link reset'));
-    popup(props[n], detail(prop(n), desc, info) + stack(...op));
+    if (owned) options.push(button('archive:' + n, 'Скрыть в архиве', 'link reset'));
+    popup(props[n], detail(prop(n), desc, info) + stack(...options));
   }
   function taskMenu() {
     popup(
@@ -983,7 +974,8 @@
     minus: 'Пакетик убран',
     clear: 'Место свободно',
     untable: 'Предмет в кладовой',
-    put: 'Предмет на столе',
+    put: 'Украшение на месте',
+    shift: 'Расстановка изменена',
     bundle: 'Набор в кладовой',
     furnish: 'Новый вид сохранён',
     archive: 'В архиве',
@@ -1005,6 +997,14 @@
     let result = '',
       growth = false;
     switch (a) {
+      case 'lighting':
+        return popup('Освещение кухни', lightPicker() +
+          prompt('В режиме «Авто» день и ночь меняются вместе с темой приложения. Выбор сохраняется на этом устройстве.'));
+      case 'light':
+        if (!modes.some(([mode]) => mode === b)) return;
+        lighting = b;
+        try { localStorage.setItem(lightKey, b); } catch { /* Session only. */ }
+        break;
       case 'close':
         close();
         return;
@@ -1113,31 +1113,23 @@
             stack(...placementChoices('return', i, j)),
         );
       case 'table':
-        if (s.table[i] != null) {
-          slot = -1;
-          return popup(
-            props[s.table[i]],
-            detail(prop(s.table[i]), 'На столе', i ? 'Справа' : 'Слева') +
-              stack(
-                btn('repl:' + i, 'Заменить', 'swap'),
-                btn('untable:' + s.table[i], 'Убрать в кладовую', 'store', 'alt'),
-                btn('shift', 'Переставить', 'swap', 'plain'),
-              ),
-          );
-        }
-        tab(2, 1);
-        slot = i;
-        break;
+        if (s.table[i] != null) return thingMenu(s.table[i], -1);
+        // The vacant spot is now the selected destination.
       case 'repl':
         tab(2, 1);
         slot = i;
+        break;
+      case 'unslot':
+        slot = -1;
         break;
       case 'thing':
         return thingMenu(i);
       case 'offer':
         return popup(
           'Купить декор?',
-          detail(prop(i), props[i], 'На балансе ' + s.coins + ' монет. Предмет останется в коллекции.') +
+          detail(prop(i), props[i] + ' · ' + decorPlaces[j], 'На балансе ' + s.coins + ' монет. ' +
+            (s.table[j] == null ? 'Предмет останется в коллекции.' :
+              'В кладовую вернётся «' + props[s.table[j]] + '».')) +
             purchase('put:' + i + ':' + j, 'Купить и поставить', decorPrices[i]),
         );
       case 'style':
@@ -1214,6 +1206,7 @@
         'cat',
         'pick',
         'shift',
+        'table',
         'repl',
         'stow',
         'keep',
