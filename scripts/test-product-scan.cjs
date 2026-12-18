@@ -22,7 +22,10 @@ const os=require('node:os'),path=require('node:path')
   })
   await p.goto('https://test.local/')
   await p.waitForSelector('#countryGrid button')
-  const click=s=>p.locator(s).first().click()
+  const click=async s=>{
+    await p.locator(s).first().click()
+    if(await p.isVisible('#scanDisclosure[open]'))await p.click('#allowScan')
+  }
   const msg=()=>p.innerText('#codeMessage')
   const photo=async(type)=>{
     const data=await p.evaluate(type=>{
@@ -54,7 +57,9 @@ const os=require('node:os'),path=require('node:path')
   }
   await search('12345')
   assert((await msg()).includes('контрольную'))
-  await p.setInputFiles('#codeImage',await photo('code'))
+  const chooser=p.waitForEvent('filechooser')
+  await click('#barcodeFile')
+  await (await chooser).setFiles(await photo('code'))
   await p.waitForFunction(()=>document.querySelector('[name=kcal]').value==='350')
   assert.equal(await msg(),'')
   assert.equal(await p.locator('#labelForm .scan-missing').count(),0)

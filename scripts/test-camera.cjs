@@ -16,9 +16,12 @@ const {chromium}=require('playwright'),fs=require('node:fs'),assert=require('nod
   })
   await p.goto('https://test.local/')
   await p.waitForSelector('#countryGrid button')
-  const click=s=>p.locator(s).first().click()
+  const click=async s=>{
+    await p.locator(s).first().click()
+    if(await p.isVisible('#scanDisclosure[open]'))await p.click('#allowScan')
+  }
   const msg=()=>p.innerText('#codeMessage')
-  const shot=async n=>{if(shots)await p.locator('#quickScan').screenshot({path:shots+'/'+n+'.png'})}
+  const shot=async n=>{if(shots)await p.locator('#labelForm').screenshot({path:shots+'/'+n+'.png'})}
   await p.evaluate(()=>{
     window.mockCamera=true;window.requests=[]
     navigator.mediaDevices.getUserMedia=async()=>{
@@ -43,6 +46,12 @@ const {chromium}=require('playwright'),fs=require('node:fs'),assert=require('nod
     }
   })
   await click('#homeScan');await p.waitForSelector('#snapCode:enabled')
+  assert(await p.isHidden('#labelForm .amount-box'))
+  await click('#cancelLabel')
+  // The home scanner saves packages only. Test portion controls in the full editor.
+  await click('#myRecipesCard');await click('#showProducts')
+  const start=async()=>{await click('#startBarcode');await p.waitForSelector('#snapCode:enabled')}
+  await start()
   await shot('camera39')
   await click('#cameraLight')
   assert.equal(await p.getAttribute('#cameraLight','aria-pressed'),'true')
@@ -79,7 +88,7 @@ const {chromium}=require('playwright'),fs=require('node:fs'),assert=require('nod
   assert.equal(await p.textContent('#videoSize'),'960×720')
   await click('#cancelLabel')
   await p.evaluate(()=>{window.mockCamera=false;document.body.classList.add('dark')})
-  await click('#homeScan');await p.waitForSelector('#snapCode:enabled')
+  await start()
   await click('#zoomIn')
   assert.equal(await p.evaluate(()=>document.querySelector('#cameraPreview').style.transform),'scale(1.5)')
   await shot('camera36-dark')
@@ -101,7 +110,7 @@ const {chromium}=require('playwright'),fs=require('node:fs'),assert=require('nod
     await read()
     console.log('Private sample OK')
     await click('#cancelLabel')
-    await click('#homeScan');await p.waitForSelector('#snapCode:enabled')
+    await start()
     const chooser=p.waitForEvent('filechooser')
     await click('#nativeCode')
     const picker=await chooser
@@ -110,6 +119,7 @@ const {chromium}=require('playwright'),fs=require('node:fs'),assert=require('nod
     await picker.setFiles(process.env.SAMPLE_CODE)
     await read()
     await click('#labelVerified');await click('#labelForm [type=submit]')
+    await click('[data-open-custom]')
     await p.waitForSelector('#planRecipe')
     assert.match(await p.innerText('#nutritionBox'),/В упаковке · 750 мл/)
     await click('#planRecipe')
@@ -124,7 +134,7 @@ const {chromium}=require('playwright'),fs=require('node:fs'),assert=require('nod
       return [saved.packageSize,saved.labelUnit,saved.weight,r.weight,r.nutrition.kcal]
     }),[750,'ml',250,375,0])
     await p.evaluate(()=>closeModalInstant())
-    await click('#homeScan');await p.waitForSelector('#snapCode:enabled')
+    await start()
     await click('#stopCamera')
   }
   await p.fill('#barcodeInput','4606791018604')
@@ -152,7 +162,7 @@ const {chromium}=require('playwright'),fs=require('node:fs'),assert=require('nod
       }
     },'data:image/jpeg;base64,'+fs.readFileSync(process.env.SOFT_CODE).toString('base64'))
     await p.setViewportSize({width:390,height:920})
-    await click('#homeScan');await p.waitForSelector('#snapCode:enabled')
+    await start()
     await p.evaluate(()=>{
       const read=softBarcode.readGuide
       softBarcode.readGuide=async(...args)=>{
@@ -167,7 +177,7 @@ const {chromium}=require('playwright'),fs=require('node:fs'),assert=require('nod
     assert.equal(await p.inputValue('#barcodeInput'),'')
     await click('#cancelLabel')
     for(const mode of ['live','snap']){
-      await click('#homeScan');await p.waitForSelector('#snapCode:enabled')
+      await start()
       if(mode==='snap')await click('#snapCode')
       await p.waitForFunction(()=>document.querySelector('#barcodeInput').value,null,{timeout:20000}).catch(async e=>{
         console.log('scan failed',mode,await msg(),await p.innerText('#focusNote'));throw e
@@ -179,13 +189,14 @@ const {chromium}=require('playwright'),fs=require('node:fs'),assert=require('nod
       await click('#cancelLabel')
     }
   }
-  await click('#homeScan');await p.waitForSelector('#snapCode:enabled')
+  await start()
   await click('#stopCamera')
   await p.fill('#labelForm [name=title]','Вода питьевая')
   await click('#waterValues')
   assert.equal(await p.inputValue('#labelUnit'),'ml')
   await p.fill('#labelForm [name=weight]','750')
   await click('#labelVerified');await click('#labelForm [type=submit]')
+  await click('[data-open-custom]')
   await p.waitForSelector('#planRecipe')
   const water=await p.evaluate(()=>myRecipes[0])
   assert.equal(water.labelUnit,'ml')

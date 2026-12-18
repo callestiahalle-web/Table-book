@@ -2,6 +2,8 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8" />
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'none'; object-src 'none'; form-action 'self'; script-src 'self' 'wasm-unsafe-eval' 'sha256-J18YHDG2d40Prv/RZMnhFKpkBt5rfTGDilWkK0IMgbM=' 'sha256-ff2BIc2Gb7F/IKrriP8SbvIYrZYvZ6gHt0yILIEN+fU='; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data:; frame-src 'self'; connect-src 'self' blob: data: https://qshwxcxhxkchpdjaecdk.supabase.co">
 <style>@layer winter,book-surfaces;</style>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <title>Table book</title>
@@ -24,12 +26,15 @@
 <script src="./js/chef-food-reference.js?v=20261212-kbju1" defer></script>
 <script src="./js/nutrition-additions.js?v=20261212-kbju1" defer></script>
 <script src="./js/nutrition-measures.js?v=20261213-30" defer></script>
-<script src="./js/app.js?v=20261217-kitchen51" fetchpriority="high" defer></script>
+<script src="./js/app.js?v=20261218-privacy1" fetchpriority="high" defer></script>
 <script src="./js/barcode-digits.js?v=39" defer></script>
-<script src="./js/product-scan.js?v=45" defer></script>
-<script src="./js/community-products.js?v=45" defer></script>
+<script src="./js/privacy.js?v=20261218-privacy1" defer></script>
+<script src="./js/product-scan.js?v=20261218-privacy1" defer></script>
+<script src="./js/community-products.js?v=20261218-privacy1" defer></script>
+<link rel="stylesheet" href="./css/account-deletion.css?v=20261218-privacy1">
+<script src="./js/account-deletion.js?v=20261218-privacy1" defer></script>
 <script src="./js/food-wheel.js?v=50" defer></script>
-<script src="./mobile/kitchen-host.js?v=hearth-menu1" defer></script>
+<script src="./mobile/kitchen-host.js?v=hearth-privacy1" defer></script>
 <script>
   // Both themes share the same watercolor files.
   const startsDark=(()=>{
@@ -63,6 +68,7 @@
 <link rel="stylesheet" href="./css/watercolor.css?v=1">
 <link rel="stylesheet" href="./css/winter.css?v=20261216-calendar47">
 <link rel="stylesheet" href="./css/product-scan.css?v=50">
+<link rel="stylesheet" href="./css/privacy.css?v=20261218-privacy1">
 <link rel="stylesheet" href="./css/food-wheel.css?v=49">
 <link rel="stylesheet" href="./mobile/kitchen-host.css?v=menu1">
 </head>
@@ -90,6 +96,7 @@
       <div id="extraLinks">
         <button id="likedRecipesCard" type="button" data-page="likedview">Избранное</button>
         <button id="encyclopediaCard" type="button" data-page="encyclopediaview">Энциклопедия</button>
+        <button type="button" class="phone-only" data-show-privacy>Конфиденциальность</button>
       </div>
     </nav>
     <div class="reader-tools">
@@ -267,6 +274,7 @@
     <div class="scan-line" id="codeSources"><button class="btn ghost" type="button" id="useCamera">Сканер</button><button class="btn" type="button" id="takeCode">Снять фото</button><button class="btn ghost" type="button" id="barcodeFile">Галерея</button></div>
     <input id="codeCapture" type="file" accept="image/*" capture="environment" hidden>
     <input id="codeImage" type="file" accept="image/*" hidden>
+    <small class="scan-privacy">Онлайн-поиск передаёт штрихкод в Supabase. <button class="privacy-link" type="button" data-show-privacy>Подробнее</button></small>
     <div id="codeMessage" role="status"></div><div id="codeChoices"></div>
     <button id="fillMissing" type="button" hidden></button>
     <div id="wheelScanResult" hidden>
@@ -367,5 +375,53 @@
   <div id="catalogBody"></div>
 </dialog>
 <div id="scanNotice" role="status" hidden></div>
+<dialog id="signOutOptions" class="privacy-dialog" aria-labelledby="signOutTitle" aria-describedby="signOutNote">
+  <h2 id="signOutTitle">Выйти на этом устройстве?</h2>
+  <p id="signOutNote">Изменения, которые ещё не отправлены в облако, сохранятся для следующего входа.</p>
+  <label><input id="clearSignOutExtras" type="checkbox" autocomplete="off" aria-describedby="signOutWarning"> Удалить с этого устройства мои черновики рецептов и отметки покупок</label>
+  <p id="signOutWarning" hidden>Удалённые черновики и отметки нельзя восстановить. Сохранённые рецепты останутся в аккаунте.</p>
+  <div class="privacy-actions">
+    <button id="cancelSignOut" type="button" class="btn ghost" autofocus>Отмена</button>
+    <button id="confirmSignOut" type="button" class="btn primary">Выйти</button>
+  </div>
+</dialog>
+<dialog id="scanDisclosure" class="privacy-dialog" aria-labelledby="scanDisclosureTitle" aria-describedby="scanData scanMlNotice scanDuration">
+  <h2 id="scanDisclosureTitle">Поиск по штрихкоду</h2>
+  <p id="scanCameraNotice">Для чтения кода Table book обрабатывает кадры камеры или фото на устройстве.</p>
+  <p id="scanMlNotice" hidden>Google ML Kit передаёт Google технические данные устройства и приложения, статистику сканирования, идентификатор сеанса, масштаб и координаты рамки. Кадры и сам код в Google не передаются.</p>
+  <p id="scanData">Для онлайн-поиска Table book отправляет штрихкод в Supabase и при необходимости загружает часть каталога с table-book.ru.</p>
+  <p id="scanDuration">Согласие действует до перезагрузки страницы. Можно отказаться и заполнить карточку вручную.</p>
+  <button type="button" class="privacy-link" data-show-privacy>Политика конфиденциальности</button>
+  <div class="privacy-actions">
+    <button id="declineScan" type="button" class="btn ghost" autofocus>Отказаться</button>
+    <button id="allowScan" type="button" class="btn primary">Согласиться</button>
+  </div>
+</dialog>
+<dialog id="privacyPolicy" class="privacy-dialog" aria-labelledby="privacyTitle">
+  <header>
+    <h2 id="privacyTitle">Политика конфиденциальности Table book</h2>
+    <button type="button" class="btn ghost" id="closePrivacy" aria-label="Закрыть политику конфиденциальности" autofocus>×</button>
+  </header>
+  <h3>Аккаунт и синхронизация</h3>
+  <p>Для регистрации и входа Table book передаёт почту и пароль службе Supabase Auth. После входа в Supabase синхронизируются профиль, личные рецепты и изменения блюд, продукты с их штрихкодами и КБЖУ, меню с порциями и избранное. Для уточнения пищевой ценности приложение может запрашивать в Supabase справочные данные по названиям ингредиентов.</p>
+  <p>Если вы заполняете параметры профиля, включая рост, вес, пол, возраст и активность, приложение использует их для оценки потребности в калориях и питательных веществах. Расчёты приблизительные.</p>
+  <p>В «Моей кухне» сервер обрабатывает действия с предметами и растениями, хранит баланс, прогресс и обстановку для вашего аккаунта.</p>
+  <h3>Камера, фото и поиск</h3>
+  <p>Сканер использует камеру или выбранный снимок. Кадры и фото этикеток распознаются на устройстве. Table book не отправляет изображения на сервер для распознавания.</p>
+  <p>В приложении Android Google ML Kit передаёт Google технические сведения о приложении и устройстве, статистику работы сканера и автозума, включая идентификатор сеанса, масштаб и координаты рамки. Кадры и содержимое кода в Google не передаются.</p>
+  <p>При онлайн-поиске Table book передаёт введённый или распознанный штрихкод в Supabase для проверки общего справочника. Для поиска в каталоге приложение загружает с table-book.ru нужный блок по его идентификатору. Можно отказаться от онлайн-поиска и заполнить карточку вручную. Разрешение на доступ к камере меняется в настройках устройства или браузера.</p>
+  <button id="resetScanConsent" type="button" class="privacy-link" hidden>Отозвать согласие на сканирование и онлайн-поиск</button>
+  <p id="privacyFeedback" role="status"></p>
+  <h3>Что видят другие</h3>
+  <p>Если вы отдельно предлагаете товар в общий справочник, после проверки его штрихкод, название, размер упаковки, единица измерения и КБЖУ становятся доступны другим людям. Эти записи хранятся отдельно, без идентификатора аккаунта, и сохраняются после его удаления.</p>
+  <p>По вашему подтверждению сервер создаёт публичную ссылку на личный рецепт. Любой, у кого есть ссылка, увидит сведения о блюде, состав, шаги, советы и КБЖУ. Отменить доступ можно кнопкой «Отозвать ссылку» в карточке. Это не удалит сохранённые копии или старые ссылки со встроенным текстом рецепта.</p>
+  <h3>Хранение и удаление</h3>
+  <p>На устройстве хранятся данные сеанса, локальные копии и черновики для работы без сети, настройки и кэш каталога. В приложении Android данные входа шифруются ключом устройства. Локальные данные приложения исключены из системного резервирования. При смене телефона сначала проверьте синхронизацию.</p>
+  <p>При выходе вы можете удалить с этого устройства черновики рецептов и отметки покупок. Облачные записи сохранятся. Изменения, которые ещё не отправлены в облако, остаются на устройстве до повторного входа. Очистка данных приложения или сайта может их удалить.</p>
+  <p>В настройках профиля выберите «Удалить аккаунт» и подтвердите заявку. До начала обработки её можно отозвать там же. Администратор свяжется с вами по почте для подтверждения. После удаления аккаунта исчезнут профиль, личные рецепты и продукты, ссылки на сервере, меню, избранное и прогресс в «Моей кухне». Локальные черновики могут остаться на устройстве.</p>
+  <button type="button" id="privacyErase" class="privacy-link">Перейти к удалению аккаунта</button>
+  <h3>Подключение к сервисам</h3>
+  <p>Версия Android с прямой установкой APK проверяет обновления на GitHub при запуске и раз в три часа, пока приложение открыто. Файл загружается с вашего согласия. При подключении к сайтам и внешним службам они получают IP-адрес и технические данные запроса.</p>
+</dialog>
 </body>
 </html>

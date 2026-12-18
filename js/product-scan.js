@@ -1,4 +1,4 @@
-// Public, immutable catalog shards only. Private matches never leave the library.
+// Check the local library before requesting a public catalog lookup.
 (() => {
 'use strict';
 const el=id=>document.getElementById(id);
@@ -395,6 +395,12 @@ async function lookup(raw){
     action('Другая упаковка',()=>{openLabelForm(mine[0]);el('newVersion').checked=true;check();});
     return;
   }
+  return window.tableBookPrivacy.beforeScan('search',()=>{
+    if(ticket!==sequence||code!==codeValue()||form.hidden)return;
+    return lookupCatalog(code,ticket,editing);
+  });
+}
+async function lookupCatalog(code,ticket,editing){
   message.textContent='Ищу продукт…';
   try{
     const [approved,index]=await Promise.all([editing?null:window.productCatalog.lookup(code),manifest().catch(()=>null)]);
@@ -783,8 +789,11 @@ snap.onclick=async()=>{
   readCodePhoto(photo?.size?photo:frames.shift(),frames,guide);
 };
 el('cameraGallery').onclick=()=>el('barcodeFile').click();
-async function live(){
+function live(){
   const native=window.Capacitor?.isNativePlatform?.()&&window.Capacitor.Plugins?.TableBookScanner;
+  return window.tableBookPrivacy.beforeScan(native?.scan?'native':'web',()=>startCamera(native));
+}
+async function startCamera(native){
   if(!native?.scan)return webCamera();
   pause();
   const ticket=sequence;
@@ -973,12 +982,17 @@ function fileInput(id,handler){
 }
 fileInput('codeImage',readCodePhoto);
 fileInput('codeCapture',readCodePhoto);
-el('nativeCode').onclick=el('takeCode').onclick=()=>{pause();message.textContent='';el('codeCapture').click();};
+function chooseBarcodePhoto(id){
+  pause();
+  message.textContent='';
+  window.tableBookPrivacy.beforeScan('photo',()=>el(id).click());
+}
+for(const id of ['nativeCode','takeCode'])el(id).addEventListener('click',()=>chooseBarcodePhoto('codeCapture'));
 fileInput('labelImage',readLabel);
 fileInput('labelCapture',readLabel);
 el('takeLabel').onclick=()=>{pause();el('labelCapture').click();};
 el('pickLabel').onclick=()=>{pause();el('labelImage').click();};
-el('barcodeFile').onclick=()=>{pause();el('codeImage').click();};
+el('barcodeFile').addEventListener('click',()=>chooseBarcodePhoto('codeImage'));
 el('useCamera').onclick=live;
 el('startBarcode').onclick=()=>{if(form.hidden)openLabelForm();if(!codeBox.readOnly)live();else form.scrollIntoView();};
 el('enterBarcode').onclick=()=>{if(form.hidden)openLabelForm();codeBox.focus();};

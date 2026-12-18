@@ -71,8 +71,7 @@ const CLOUD_LAST_SYNC_KEY_PREFIX="tableBookCloudLastSync:";
 const CLOUD_PENDING_CONFIRM_KEY="tableBookPendingConfirmEmail";
 function getAuthRedirectUrl(){
   try{
-    const isNative=!!(window.Capacitor && typeof window.Capacitor.isNativePlatform==='function' && window.Capacitor.isNativePlatform());
-    if(isNative) return 'https://www.table-book.ru/';
+    if(secureAndroidSession || window.Capacitor?.isNativePlatform?.()) return 'https://www.table-book.ru/';
     const u=new URL(window.location.href);
     u.hash='';
     u.search='';
@@ -83,79 +82,38 @@ function getAuthRedirectUrl(){
   }catch(e){return window.location.origin+window.location.pathname.replace(/index\.html$/,'');}
 }
 
-function authUrlParams(){
-  const hashRaw=(window.location.hash||'').replace(/^#/, '');
-  const queryRaw=(window.location.search||'').replace(/^\?/, '');
-  const hash=new URLSearchParams(hashRaw);
-  const query=new URLSearchParams(queryRaw);
-  return {hash,query,hasHash:!!hashRaw,hasQuery:!!queryRaw};
-}
-function hasAuthRedirectParams(){
-  const {hash,query}=authUrlParams();
-  return !!(hash.get('access_token')||hash.get('refresh_token')||hash.get('error')||hash.get('error_description')||hash.get('type')||query.get('code')||query.get('error')||query.get('error_description')||query.get('type')||query.get('token_hash'));
-}
-function cleanAuthUrl(){
-  try{
-    const u=new URL(window.location.href);
-    u.hash='';
-    ['code','error','error_description','error_code','type','token_hash'].forEach(k=>u.searchParams.delete(k));
-    history.replaceState(null,document.title,u.toString());
-  }catch(e){}
-}
-function authRedirectErrorMessage(){
-  const {hash,query}=authUrlParams();
-  const err=hash.get('error_description')||query.get('error_description')||hash.get('error')||query.get('error')||'';
-  if(!err) return '';
-  const low=err.toLowerCase();
-  if(low.includes('expired')) return 'Ссылка подтверждения устарела. Нажмите «Отправить письмо ещё раз» и подтвердите новое письмо.';
-  if(low.includes('invalid')) return 'Ссылка подтверждения недействительна. Запросите письмо подтверждения ещё раз.';
-  return 'Ошибка подтверждения email: '+err;
-}
+// Consume the callback once, before the first network request. Preserve unrelated
+// URLs such as #privacy and existing shared recipes. Never echo URL data into UI.
 async function processAuthRedirect(){
-  if(!cloud || !hasAuthRedirectParams()) return false;
-  const redirectError=authRedirectErrorMessage();
-  if(redirectError){
-    cloudStatus(redirectError);
-    setAuthPlaque(redirectError,'error',{showResend:true});
-    cleanAuthUrl();
-    return false;
-  }
-  const {hash,query}=authUrlParams();
-  const accessToken=hash.get('access_token')||query.get('access_token');
-  const refreshToken=hash.get('refresh_token')||query.get('refresh_token');
-  const code=query.get('code');
+  const url=new URL(location.href);
+  const hash=new URLSearchParams(url.hash.slice(1)),query=new URLSearchParams(url.search);
+  const fields=['code','token_hash','access_token','refresh_token','expires_in','expires_at',
+    'token_type','type','error','error_code','error_description','provider_token','provider_refresh_token'];
+  const inHash=fields.some(key=>hash.has(key));
+  if(!inHash&&!fields.some(key=>query.has(key))) return '';
+  if(inHash) url.hash='';
+  for(const key of fields) url.searchParams.delete(key);
+  const fallback='Автоматический вход недоступен. После подтверждения почты войдите с паролем на нужном устройстве.';
   try{
-    if(accessToken && refreshToken && cloud.auth?.setSession){
-      const {data,error}=await cloud.auth.setSession({access_token:accessToken,refresh_token:refreshToken});
-      if(error) throw error;
-      if(data?.user || data?.session?.user) setCloudUser(data.user||data.session.user);
-      localStorage.removeItem(CLOUD_PENDING_CONFIRM_KEY);
-      cleanAuthUrl();
-      cloudStatus('Email подтверждён. Вход выполнен, профиль загружается.');
-      return true;
+    history.replaceState(history.state,document.title,url.href);
+    if(['error','error_code','error_description'].some(k=>hash.has(k)||query.has(k))){
+      return 'Ссылка подтверждения недействительна или устарела. Запросите письмо ещё раз.';
     }
-    if(code && cloud.auth?.exchangeCodeForSession){
-      const {data,error}=await cloud.auth.exchangeCodeForSession(code);
-      if(error) throw error;
-      if(data?.user || data?.session?.user) setCloudUser(data.user||data.session.user);
-      localStorage.removeItem(CLOUD_PENDING_CONFIRM_KEY);
-      cleanAuthUrl();
-      cloudStatus('Email подтверждён. Вход выполнен, профиль загружается.');
-      return true;
+    if(query.has('access_token')||query.has('refresh_token')) return fallback;
+    let result;
+    if(query.get('code')&&!inHash){
+      result=await cloud.auth.exchangeCodeForSession(query.get('code'));
+    }else if(!query.has('code')&&hash.get('access_token')&&hash.get('refresh_token')){
+      result=await cloud.auth.setSession({access_token:hash.get('access_token'),refresh_token:hash.get('refresh_token')});
     }
-    if(accessToken && refreshToken){
-      // REST fallback processes tokens inside getSession().
-      cleanAuthUrl();
-      return true;
-    }
-  }catch(error){
-    console.warn('Auth redirect processing failed',error);
-    cloudStatus('Email мог быть подтверждён, но сессия не сохранилась в браузере: '+cloudErrorMessage(error));
-    cleanAuthUrl();
-    return false;
-  }
-  return false;
+    if(!result?.data?.session?.user?.id||result.error) return fallback;
+    localStorage.removeItem(CLOUD_PENDING_CONFIRM_KEY);
+    return '';
+  }catch{return fallback;}
 }
+// The APK carries this marker even if the native bridge did not start. Never
+// silently downgrade Android credentials to browser storage on a plugin error.
+const secureAndroidSession=!!document.querySelector('meta[name="tablebook-native"]');
 const cloud=createCloudClient();
 let cloudUser=null, cloudProfile={}, cloudSaveTimer=null, cloudBusy=false, cloudSyncApplying=false, cloudAutoSyncDoneForUser=null;
 let cloudLibraryLoadedForUser=null;
@@ -165,19 +123,62 @@ let productPortionWeights=normalizeProductPortionRows(window.TABLE_BOOK_PRODUCT_
 let foodNutritionReference=normalizeFoodNutritionRows(window.TABLE_BOOK_FOOD_NUTRITION_FALLBACK||[]);
 let foodStorageReference=normalizeFoodStorageRows(window.TABLE_BOOK_FOOD_STORAGE_FALLBACK||[]);
 function createCloudClient(){
-  if(window.supabase && typeof window.supabase.createClient==='function'){
-    try{return window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true,storage:window.localStorage,flowType:'implicit'}})}catch(e){console.warn('Supabase SDK init failed, using REST fallback',e)}
+  if(!secureAndroidSession && window.supabase && typeof window.supabase.createClient==='function'){
+    try{return window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:false,storage:window.localStorage,flowType:'pkce'}})}catch(e){console.warn('Supabase SDK init failed, using REST fallback',e)}
   }
   return createRestCloudClient();
 }
 function createRestCloudClient(){
-  let session=safeJson(localStorage.getItem(CLOUD_SESSION_KEY),null);
+  const vault=secureAndroidSession ? window.Capacitor?.Plugins?.SessionVault : null;
+  let session=null, refreshInFlight=null, writes=Promise.resolve();
+  async function restoreSession(){
+    if(!secureAndroidSession){
+      session=safeJson(localStorage.getItem(CLOUD_SESSION_KEY),null);
+      return;
+    }
+    if(!vault) throw Error('Не удалось открыть хранилище Android. Перезапустите приложение.');
+    const stored=await vault.read();
+    const legacy=localStorage.getItem(CLOUD_SESSION_KEY);
+    const value=stored.value??legacy;
+    if(!value) return;
+    const parsed=safeJson(value,null);
+    if(!parsed?.access_token) throw Error('Не удалось прочитать сохранённый вход. Данные оставлены на устройстве.');
+    if(!stored.value){
+      await vault.write({value});
+      if((await vault.read()).value!==value) throw Error('Перенос входа не подтверждён. Исходные данные сохранены.');
+    }
+    if(legacy!==null) localStorage.removeItem(CLOUD_SESSION_KEY);
+    session=parsed;
+  }
+  // Catch immediately to avoid an unhandled rejection while the UI initializes.
+  const restored=restoreSession().then(()=>null, failure=>failure);
+  async function ready(){
+    const failure=await restored;
+    if(failure) throw failure;
+    await writes;
+  }
   const authListeners=new Set();
   const base=SUPABASE_URL.replace(/\/+$/,'');
   function now(){return Math.floor(Date.now()/1000)}
   function emitAuth(event,next=session){authListeners.forEach(callback=>queueMicrotask(()=>{try{callback(event,next)}catch(error){console.warn('Auth listener failed',error)}}));}
-  function saveSession(next,event=null){const hadSession=Boolean(session?.access_token); session=next||null; try{session?localStorage.setItem(CLOUD_SESSION_KEY,JSON.stringify(session)):localStorage.removeItem(CLOUD_SESSION_KEY)}catch(e){console.warn('Session save failed',e)} if(event) emitAuth(event,session); else if(hadSession&&!session) emitAuth('SIGNED_OUT',null);}
-  window.addEventListener('storage',event=>{
+  function saveSession(next,event=null,expected=undefined){
+    const action=writes.then(async()=>{
+      const failure=await restored;
+      if(failure) throw failure;
+      if(expected!==undefined && session!==expected) return;
+      const value=next ? JSON.stringify(next) : null;
+      if(secureAndroidSession){
+        if(value) await vault.write({value});
+        else await vault.clear();
+      }else if(value) localStorage.setItem(CLOUD_SESSION_KEY,value);
+      else localStorage.removeItem(CLOUD_SESSION_KEY);
+      session=next||null;
+      if(event) emitAuth(event,session);
+    });
+    writes=action.catch(()=>{});
+    return action;
+  }
+  if(!secureAndroidSession) window.addEventListener('storage',event=>{
     if(event.key!==CLOUD_SESSION_KEY) return;
     const previousUserId=session?.user?.id||null;
     session=safeJson(event.newValue,null);
@@ -189,17 +190,28 @@ function createRestCloudClient(){
     const expiresAt=payload.expires_at || (payload.expires_in?now()+Number(payload.expires_in):null);
     return {access_token:payload.access_token,refresh_token:payload.refresh_token,expires_at:expiresAt,token_type:payload.token_type||'bearer',user:payload.user||payload};
   }
-  function readUrlSession(){
-    const {hash,query}=authUrlParams();
-    const accessToken=hash.get('access_token')||query.get('access_token');
-    const refreshToken=hash.get('refresh_token')||query.get('refresh_token');
-    if(!accessToken || !refreshToken) return null;
-    const payload={access_token:accessToken,refresh_token:refreshToken,token_type:hash.get('token_type')||query.get('token_type')||'bearer',expires_in:Number(hash.get('expires_in')||query.get('expires_in')||3600)};
+  const verifierKey='tablebook:signup:pkce';
+  const base64url=bytes=>btoa(String.fromCharCode(...bytes)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+  function forgetVerifier(value){
+    try{if(!value||localStorage.getItem(verifierKey)===value) localStorage.removeItem(verifierKey);}catch{}
+  }
+  async function signupProof(){
+    // Android confirms in an external browser, which cannot read a verifier
+    // from the WebView. Keep that route compatible with legacy confirmations.
+    if(secureAndroidSession) return {};
+    const verifier=base64url(crypto.getRandomValues(new Uint8Array(32)));
+    const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(verifier));
+    const value=JSON.stringify({verifier,expires:Date.now()+86400000});
+    localStorage.setItem(verifierKey,value);
+    return {value,challenge:{code_challenge:base64url(new Uint8Array(digest)),code_challenge_method:'s256'}};
+  }
+  async function acceptConfirmation(payload,previous){
+    if(!payload?.access_token||!payload.refresh_token||!payload.user?.id) throw Error('Вход не подтверждён.');
+    if(previous?.user?.id && previous.user.id!==payload.user.id) throw Error('Уже выполнен вход в другой аккаунт.');
     const next=normalizeSession(payload);
-    saveSession(next,'SIGNED_IN');
-    cleanAuthUrl();
-    localStorage.removeItem(CLOUD_PENDING_CONFIRM_KEY);
-    return next;
+    await saveSession(next,'SIGNED_IN',previous);
+    if(session!==next) throw Error('Учётная запись изменилась.');
+    return {data:{session:next,user:next.user},error:null};
   }
   function headers(token=session?.access_token,extra={}){return Object.assign({'apikey':SUPABASE_ANON_KEY,'Authorization':'Bearer '+(token||SUPABASE_ANON_KEY),'Content-Type':'application/json'},extra)}
   async function request(path,options={}){
@@ -209,10 +221,29 @@ function createRestCloudClient(){
     return body;
   }
   async function refreshSession(){
+    await ready();
     if(!session?.refresh_token) return session;
     if(session.expires_at && session.expires_at-now()>45) return session;
-    const payload=await request('/auth/v1/token?grant_type=refresh_token',{method:'POST',token:SUPABASE_ANON_KEY,body:JSON.stringify({refresh_token:session.refresh_token})});
-    const next=normalizeSession(payload); saveSession(next,'TOKEN_REFRESHED'); return next;
+    if(refreshInFlight?.previous===session) return refreshInFlight.job;
+    const previous=session;
+    const job=(async()=>{
+      try{
+        const payload=await request('/auth/v1/token?grant_type=refresh_token',{method:'POST',token:SUPABASE_ANON_KEY,body:JSON.stringify({refresh_token:previous.refresh_token})});
+        if(!payload?.access_token || !payload?.refresh_token) throw Error('Сервер не подтвердил продление входа.');
+        await saveSession(normalizeSession(payload),'TOKEN_REFRESHED',previous);
+        return session;
+      }catch(error){
+        // Never clear personal caches just because a request timed out or the phone is offline.
+        if([400,401,403].includes(error?.status) && session===previous){
+          await saveSession(null,'SIGNED_OUT',previous);
+        }
+        throw error;
+      }finally{
+        if(refreshInFlight?.previous===previous) refreshInFlight=null;
+      }
+    })();
+    refreshInFlight={previous,job};
+    return job;
   }
   function restFrom(table){
     const query={selectCols:null,head:false,count:null,filters:[],limitN:null,orderBy:null,action:'select'};
@@ -236,7 +267,7 @@ function createRestCloudClient(){
           return {data,error:null};
         }catch(error){return {data:null,error};}
       },
-      async upsert(row,opts={}){await refreshSession(); const onConflict=opts.onConflict?`?on_conflict=${encodeURIComponent(opts.onConflict)}`:''; try{const data=await request(`/rest/v1/${encodeURIComponent(table)}${onConflict}`,{method:'POST',headers:Object.assign(headers(session?.access_token),{'Prefer':'resolution=merge-duplicates,return=representation'}),body:JSON.stringify(row)}); return {data,error:null}}catch(error){return {data:null,error}}},
+      async upsert(row,opts={}){await refreshSession(); const onConflict=opts.onConflict?`?on_conflict=${encodeURIComponent(opts.onConflict)}`:''; try{const data=await request(`/rest/v1/${encodeURIComponent(table)}${onConflict}`,{method:'POST',headers:Object.assign(headers(session?.access_token),{'Prefer':'resolution=merge-duplicates,return=minimal'}),body:JSON.stringify(row)}); return {data,error:null}}catch(error){return {data:null,error}}},
       then(resolve,reject){return (query.action==='delete'?executeDelete():executeSelect()).then(resolve,reject);}
     };
     function queryParams(){
@@ -276,14 +307,120 @@ function createRestCloudClient(){
   }
   return {
     auth:{
-      async getSession(){try{readUrlSession();await refreshSession();if(session?.access_token && (!session.user || !session.user.id)){try{const user=await request('/auth/v1/user',{method:'GET',token:session.access_token});session.user=user;saveSession(session);}catch(e){console.warn('REST user fetch failed',e)}}return {data:{session:session},error:null}}catch(error){saveSession(null);return {data:{session:null},error}}},
-      async signInWithPassword({email,password}){try{const payload=await request('/auth/v1/token?grant_type=password',{method:'POST',token:SUPABASE_ANON_KEY,body:JSON.stringify({email,password})}); const next=normalizeSession(payload); if(next?.access_token && (!next.user || !next.user.id)){try{next.user=await request('/auth/v1/user',{method:'GET',token:next.access_token});}catch(e){console.warn('REST login user fetch failed',e)}} saveSession(next,'SIGNED_IN'); return {data:{session:next,user:next.user},error:null}}catch(error){return {data:{session:null,user:null},error}}},
-      async signUp({email,password,options={}}){try{const redirect=options.emailRedirectTo||options.redirectTo||getAuthRedirectUrl(); const path='/auth/v1/signup?redirect_to='+encodeURIComponent(redirect); const payload=await request(path,{method:'POST',token:SUPABASE_ANON_KEY,body:JSON.stringify({email,password,data:options.data||{},options:{email_redirect_to:redirect}})}); const next=payload.access_token?normalizeSession(payload):null; if(next) saveSession(next,'SIGNED_IN'); return {data:{session:next,user:next?.user||payload.user||payload},error:null}}catch(error){return {data:{session:null,user:null},error}}},
-      async resend({type,email,options={}}){try{const redirect=options.emailRedirectTo||options.redirectTo||getAuthRedirectUrl(); const payload=await request('/auth/v1/resend',{method:'POST',token:SUPABASE_ANON_KEY,body:JSON.stringify({type,email,options:{email_redirect_to:redirect}})}); return {data:payload,error:null}}catch(error){return {data:null,error}}},
-      async signOut({scope='local'}={}){try{if(session?.access_token) await request(`/auth/v1/logout?scope=${encodeURIComponent(scope)}`,{method:'POST',token:session.access_token,body:'{}'})}catch(e){} saveSession(null,'SIGNED_OUT'); return {error:null}},
-      async updateUser(payload){try{await refreshSession(); const data=await request('/auth/v1/user',{method:'PUT',token:session?.access_token,body:JSON.stringify(payload)}); if(session){session.user=data; saveSession(session,'USER_UPDATED')} return {data:{user:data},error:null}}catch(error){return {data:{user:null},error}}},
-      async setSession(tokens){try{const next=normalizeSession({access_token:tokens.access_token,refresh_token:tokens.refresh_token,expires_in:tokens.expires_in||3600,token_type:'bearer'}); if(next?.access_token){try{next.user=await request('/auth/v1/user',{method:'GET',token:next.access_token});}catch(e){console.warn('REST setSession user fetch failed',e)}} saveSession(next,'SIGNED_IN'); return {data:{session:next,user:next.user},error:null}}catch(error){return {data:{session:null,user:null},error}}},
-      async exchangeCodeForSession(){return {data:{session:null,user:null},error:new Error('Для ссылки с code нужен Supabase SDK. Перезагрузите страницу с интернетом или запросите новое письмо подтверждения.')}} ,
+      async getSession(){
+        try{
+          await ready();
+          try{ await refreshSession(); }
+          catch(error){
+            if(!session?.user?.id || (error.status && error.status<500 && error.status!==429)) throw error;
+            // Keep the last signed-in user's offline data visible, without treating a failed refresh as a new login.
+            return {data:{session},error:null};
+          }
+          if(session?.access_token && !session.user?.id){
+            const previous=session;
+            const user=await request('/auth/v1/user',{method:'GET',token:previous.access_token});
+            await saveSession({...previous,user},null,previous);
+          }
+          return {data:{session},error:null};
+        }catch(error){return {data:{session:null},error}}
+      },
+      async signInWithPassword({email,password}){
+        try{
+          await ready();
+          const previous=session;
+          const payload=await request('/auth/v1/token?grant_type=password',{
+            method:'POST',token:SUPABASE_ANON_KEY,body:JSON.stringify({email,password})
+          });
+          if(payload?.access_token&&!payload.user?.id){
+            payload.user=await request('/auth/v1/user',{method:'GET',token:payload.access_token});
+          }
+          const accepted=await acceptConfirmation(payload,previous);
+          forgetVerifier();
+          return accepted;
+        }catch(error){return {data:{session:null,user:null},error};}
+      },
+      async signUp({email,password,options={}}){
+        let proof;
+        try{
+          const redirect=options.emailRedirectTo||options.redirectTo||getAuthRedirectUrl();
+          proof=await signupProof();
+          const payload=await request('/auth/v1/signup?redirect_to='+encodeURIComponent(redirect),{
+            method:'POST',token:SUPABASE_ANON_KEY,body:JSON.stringify({
+              email,password,data:options.data||{},options:{email_redirect_to:redirect},...proof.challenge
+            })
+          });
+          const next=payload.access_token?normalizeSession(payload):null;
+          if(next) await saveSession(next,'SIGNED_IN');
+          const user=next?.user||payload.user||payload;
+          if(proof.value&&(next||user.identities?.length===0)) forgetVerifier(proof.value);
+          return {data:{session:next,user},error:null};
+        }catch(error){
+          if(proof?.value) forgetVerifier(proof.value);
+          return {data:{session:null,user:null},error};
+        }
+      },
+      async resend({type,email,options={}}){
+        try{
+          const redirect=options.emailRedirectTo||options.redirectTo||getAuthRedirectUrl();
+          const data=await request('/auth/v1/resend?redirect_to='+encodeURIComponent(redirect),{
+            method:'POST',token:SUPABASE_ANON_KEY,body:JSON.stringify({type,email,options:{email_redirect_to:redirect}})
+          });
+          return {data,error:null};
+        }catch(error){return {data:null,error};}
+      },
+      async signOut({scope='local'}={}){
+        try{
+          await ready();
+          const previous=session;
+          await saveSession(null,'SIGNED_OUT');
+          forgetVerifier();
+          if(previous?.access_token){
+            // The local session is gone. A slow server must not delay removing
+            // local drafts on a shared device or hold the interface open.
+            request(`/auth/v1/logout?scope=${encodeURIComponent(scope)}`,{
+              method:'POST',token:previous.access_token,body:'{}',keepalive:true
+            }).catch(()=>{});
+          }
+          return {error:null};
+        }catch(error){return {error}}
+      },
+      async updateUser(payload){try{await refreshSession(); const data=await request('/auth/v1/user',{method:'PUT',token:session?.access_token,body:JSON.stringify(payload)}); if(session) await saveSession({...session,user:data},'USER_UPDATED'); return {data:{user:data},error:null}}catch(error){return {data:{user:null},error}}},
+      async setSession(tokens){
+        try{
+          await ready();
+          const previous=session;
+          const user=await request('/auth/v1/user',{method:'GET',token:tokens.access_token});
+          if(!user?.id||!user.email||(previous?.user?.id&&previous.user.id!==user.id)) throw Error('Проверьте аккаунт.');
+          const expected=localStorage.getItem(CLOUD_PENDING_CONFIRM_KEY);
+          if(expected?.toLowerCase()!==user.email.toLowerCase()&&!confirm('Войти в Table book как '+user.email+' на этом устройстве?')){
+            throw Error('Вход отменён.');
+          }
+          // Verify both parts of an older link. Only store credentials freshly
+          // issued by Auth for that same user, never a pair taken from the URL.
+          const payload=await request('/auth/v1/token?grant_type=refresh_token',{
+            method:'POST',token:SUPABASE_ANON_KEY,body:JSON.stringify({refresh_token:tokens.refresh_token})
+          });
+          if(payload?.user?.id!==user.id) throw Error('Проверьте аккаунт.');
+          return await acceptConfirmation(payload,previous);
+        }catch(error){return {data:{session:null,user:null},error};}
+      },
+      async exchangeCodeForSession(code){
+        try{
+          await ready();
+          const previous=session;
+          const value=localStorage.getItem(verifierKey);
+          const proof=safeJson(value,null);
+          if(!/^[A-Za-z0-9_-]{43}$/.test(proof?.verifier||'')||!(proof.expires>Date.now())){
+            if(value) forgetVerifier(value);
+            throw Error('Откройте ссылку в том же браузере, где зарегистрировались.');
+          }
+          const payload=await request('/auth/v1/token?grant_type=pkce',{
+            method:'POST',token:SUPABASE_ANON_KEY,body:JSON.stringify({auth_code:code,code_verifier:proof.verifier})
+          });
+          forgetVerifier(value);
+          return await acceptConfirmation(payload,previous);
+        }catch(error){return {data:{session:null,user:null},error};}
+      },
       onAuthStateChange(callback){if(typeof callback==='function'){authListeners.add(callback);queueMicrotask(()=>callback('INITIAL_SESSION',session));} return {data:{subscription:{unsubscribe(){authListeners.delete(callback)}}}}}
     },
     from:restFrom,
@@ -472,8 +609,15 @@ function publicStateForStorage(){
   };
 }
 function personalCacheKey(user=cloudUser){return user?.id?STORAGE_PERSONAL_KEY_PREFIX+user.id:null;}
+// Only discard a saved recipe at logout when this exact revision was confirmed.
+// Old caches have no acknowledgement markers, so retain them until the first sync.
+const confirmedRecipeStamps=new Map();
+let pendingProfileEdits=null, pendingLikedRecipes=false;
 function personalCacheSnapshot(){
   return {
+    recipeVersions:Object.fromEntries(recipeVersions),
+    pendingRecipeIds:myRecipes.filter(r=>confirmedRecipeStamps.get(String(r.id))!==recipeStamp(r)).map(r=>String(r.id)),
+    pendingProfileEdits,pendingLikedRecipes,
     likedRecipes:normalizeLikedRecipes(state.likedRecipes),
     myRecipes:withoutLegacyDuplicateRecipes(myRecipes),
     recipeOverrides:recipeOverrides&&typeof recipeOverrides==='object'?recipeOverrides:{},
@@ -481,6 +625,8 @@ function personalCacheSnapshot(){
     mealMonth:state.mealMonth||null,
     selectedMealDate:state.selectedMealDate||null,
     mealDirtyDays:Array.isArray(state.mealDirtyDays)?state.mealDirtyDays:[],
+    mealVersions:Object.fromEntries(mealVersions),
+    mealBases:Object.fromEntries(mealBases),
     savedAt:new Date().toISOString()
   };
 }
@@ -504,6 +650,11 @@ function queueBackupSave(delay=650){
 }
 function clearInMemoryPersonalData(){
   endRecipeDraft();
+  confirmedRecipeStamps.clear();resetRecipeSync();
+  pendingProfileEdits=null;
+  pendingLikedRecipes=false;
+  recipeOverrideCloudLoaded.clear();
+  recipeOverrideCloudLoads.clear();
   deletedRecipeTimes.clear();
   productsView=false;
   closeLabelForm();
@@ -518,6 +669,10 @@ function clearInMemoryPersonalData(){
   window.tableBookWheel?.reset();
   window.productCatalog?.reset();
   mealDayWrites.clear();
+  mealVersions.clear();
+  mealBases.clear();
+  mealConflicts.clear();
+  $('#mealConflict')?.remove();
   cloudMealSaveTimers.forEach(timer=>clearTimeout(timer));
   cloudMealSaveTimers.clear();
   mealMonthLoads.clear();
@@ -541,6 +696,14 @@ function hydratePersonalCacheForUser(user=cloudUser){
   clearInMemoryPersonalData();
   const cached=safeJson(localStorage.getItem(personalCacheKey(user)),{});
   myRecipes=withoutLegacyDuplicateRecipes(cached.myRecipes);
+  for(const [id,version] of Object.entries(cached.recipeVersions||{})) if(typeof version==='string')recipeVersions.set(id,version);
+  if(Array.isArray(cached.pendingRecipeIds)){
+    for(const id of cached.pendingRecipeIds)pendingFromDisk.add(String(id));
+    const pending=new Set(cached.pendingRecipeIds);
+    for(const recipe of myRecipes) if(!pending.has(String(recipe.id))) confirmedRecipeStamps.set(String(recipe.id),recipeStamp(recipe));
+  }
+  pendingProfileEdits=cached.pendingProfileEdits||null;
+  pendingLikedRecipes=!!cached.pendingLikedRecipes;
   recipeOverrides=cached.recipeOverrides&&typeof cached.recipeOverrides==='object'?cached.recipeOverrides:{};
   invalidateCatalogRecipeCache();
   state.likedRecipes=normalizeLikedRecipes(cached.likedRecipes);
@@ -548,12 +711,43 @@ function hydratePersonalCacheForUser(user=cloudUser){
   state.mealMonth=cached.mealMonth||monthKeyFromDate(new Date());
   state.selectedMealDate=cached.selectedMealDate||null;
   state.mealDirtyDays=Array.isArray(cached.mealDirtyDays)?cached.mealDirtyDays:[];
+  for(const [date,stamp] of Object.entries(cached.mealVersions||{})){
+    if(validDateKey(date)&&typeof stamp==='string'&&(state.mealPlan[date]||state.mealDirtyDays.includes(date)))
+      mealVersions.set(date,stamp);
+  }
+  for(const date of state.mealDirtyDays){
+    if(validDateKey(date)&&cached.mealBases?.[date]) mealBases.set(date,normalizeMealDay(cached.mealBases[date]));
+  }
   localPersonalHydratedForUser=user.id;
   return true;
 }
 function clearPersonalCacheForUser(userId){
   if(!userId) return;
-  try{localStorage.removeItem(STORAGE_PERSONAL_KEY_PREFIX+userId);}catch(e){}
+  const key=STORAGE_PERSONAL_KEY_PREFIX+userId;
+  try{
+    const saved=JSON.parse(localStorage.getItem(key));
+    if(saved){
+      const ids=Array.isArray(saved.pendingRecipeIds)?new Set(saved.pendingRecipeIds):null;
+      const recipes=(saved.myRecipes||[]).filter(r=>!ids||ids.has(String(r.id)));
+      const days=(saved.mealDirtyDays||[]).filter(validDateKey);
+      if(recipes.length||days.length||saved.pendingProfileEdits||saved.pendingLikedRecipes){
+        // Keep only this account's pending writes. Drafts and shopping marks
+        // already have their own account-bound keys and stay on this device.
+        localStorage.setItem(key,JSON.stringify({
+          recipeVersions:Object.fromEntries(recipes.map(r=>[String(r.id),saved.recipeVersions?.[String(r.id)]])),
+          myRecipes:recipes,pendingRecipeIds:recipes.map(r=>String(r.id)),
+          mealDirtyDays:days,mealPlan:Object.fromEntries(days.map(day=>[day,saved.mealPlan?.[day]])),
+          mealVersions:Object.fromEntries(days.map(day=>[day,saved.mealVersions?.[day]])),
+          mealBases:Object.fromEntries(days.map(day=>[day,saved.mealBases?.[day]])),
+          pendingProfileEdits:saved.pendingProfileEdits,pendingLikedRecipes:saved.pendingLikedRecipes,
+          likedRecipes:saved.pendingLikedRecipes?saved.likedRecipes:undefined
+        }));
+      }else localStorage.removeItem(key);
+    }
+  }catch{ /* Keep the previous snapshot on a read or write failure. */ }
+  for(const prefix of [CLOUD_PROFILE_KEY_PREFIX,CLOUD_LAST_SYNC_KEY_PREFIX,'tablebook:kitchen:','tablebook:kitchen:v2:','tablebook:kitchen:v3:','tablebook:kitchen:v4:']){
+    try{localStorage.removeItem(prefix+userId);}catch{}
+  }
 }
 function persistBackup(){
   try{
@@ -582,12 +776,22 @@ function saveState({sync=true,personal=false}={}){
     }
   }catch(e){console.warn("State save failed",e)}
 }
-function saveMyRecipes(){try{myRecipes=withoutLegacyDuplicateRecipes(myRecipes);if(cloudUser){queuePersonalCacheSave();queueBackupSave();}updateBackupStatus(cloudUser?"Автосохранение выполнено.":"Войдите, чтобы рецепты сохранялись после закрытия приложения.");}catch(e){updateBackupStatus("Не удалось сохранить данные.");console.warn("Recipe save failed",e)} updateHomeMeta();}
+function saveMyRecipes(){
+  try{
+    myRecipes=withoutLegacyDuplicateRecipes(myRecipes);
+    if(cloudUser){
+      const ok=persistPersonalCache();
+      queueBackupSave();
+      bookNotice(!ok?'Не удалось сохранить копию. Не закрывайте страницу.':
+        myRecipes.some(pendingRecipe)?'Сохранено на устройстве. Идёт синхронизация…':'Сохранено в облаке.');
+    }else updateBackupStatus('Войдите, чтобы рецепты сохранялись после закрытия приложения.');
+  }catch{bookNotice('Не удалось сохранить данные.');}
+  updateHomeMeta();
+}
 function defaultUserState(themeValue=state?.theme||"light"){
   return {theme:themeValue||"light",route:"home",country:null,filterCat:null,editingId:null,mealPlan:{},mealPlanUpdatedAt:null,mealMonth:monthKeyFromDate(new Date()),selectedMealDate:null,mealEditorOpen:false,myCat:null,likedRecipes:[],encyTab:"Все",mealStorageVersion:2,mealDirtyDays:[],pantryTags:[],shoppingWeekStart:null};
 }
 function resetLocalPersonalDataAfterLogout({silent=false}={}){
-  const previousUserId=cloudUser?.id||localPersonalHydratedForUser;
   const keepTheme=state?.theme||"light";
   clearTimeout(cloudSaveTimer);
   clearTimeout(personalCacheSaveTimer);
@@ -608,7 +812,6 @@ function resetLocalPersonalDataAfterLogout({silent=false}={}){
     localStorage.removeItem("maisonMyRecipes");
     localStorage.removeItem("maisonState");
     localStorage.removeItem(STORAGE_BACKUP_KEY);
-    clearPersonalCacheForUser(previousUserId);
     localPersonalHydratedForUser=null;
     localStorage.setItem(STORAGE_STATE_KEY,JSON.stringify(publicStateForStorage()));
     persistBackup();
@@ -621,7 +824,7 @@ function resetLocalPersonalDataAfterLogout({silent=false}={}){
   try{updateStats?.();}catch(e){}
   try{updateHomeMeta?.();}catch(e){}
   try{showView?.('home');}catch(e){}
-  if(!silent) cloudStatus('Вы вышли из аккаунта. Личные рецепты и календарь очищены на этом устройстве. При следующем входе данные загрузятся из облака.');
+  if(!silent) cloudStatus('Вы вышли из аккаунта. Черновики и несинхронизированные изменения доступны после повторного входа.');
 }
 function vibe(ms=12){try{if(navigator.vibrate) navigator.vibrate(ms)}catch(e){}}
 function theme(name){return cuisineThemes[name]||{emoji:"book",accent:"#b99a5d",bg:"linear-gradient(135deg,#8e714a,#b99a5d)",note:"Коллекция рецептов."}}
@@ -735,12 +938,7 @@ function sharedRecipePayload(recipe){
     nutrition100:recipe?.nutrition100||null
   };
 }
-function encodeSharedRecipe(recipe){
-  const bytes=new TextEncoder().encode(JSON.stringify(sharedRecipePayload(recipe)));
-  let binary='';
-  bytes.forEach(byte=>{binary+=String.fromCharCode(byte);});
-  return btoa(binary).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
-}
+// Legacy embedded links remain readable, but new links must be revocable.
 function decodeSharedRecipe(value){
   try{
     if(!value || value.length>120000) return null;
@@ -778,10 +976,10 @@ function recipeIdFromShareCode(value){
 }
 function recipeShareUrl(recipe,source='base'){
   const url=recipeShareBaseUrl();
-  if(source==='shared' && recipe?.shareCode){
+  if(source==='shared' && /^[A-Za-z0-9_-]{12}$/.test(recipe?.shareCode||'')){
     url.searchParams.set(SHARED_RECIPE_QUERY_KEY,recipe.shareCode);
-  }else if(source==='custom' || source==='shared'){
-    url.hash=`${SHARED_RECIPE_HASH_KEY}=${encodeURIComponent(encodeSharedRecipe(recipe))}`;
+  }else if(source!=='base'){
+    return '';
   }else{
     url.searchParams.set('r',recipeShareCode(recipe?.id));
   }
@@ -828,19 +1026,48 @@ async function copyText(value){
   field.remove();
   return copied;
 }
-async function copyRecipeLink(id,source='base'){
+function shareNotice(message){
+  if(window.productCatalog?.notice) window.productCatalog.notice(message);
+  else alert(message);
+}
+function setShareStatus(id,active){
+  for(const item of document.querySelectorAll('[data-revoke-share-id]')){
+    if(item.dataset.revokeShareId===String(id)){
+      shareChecks.delete(item);
+      item.hidden=!active;
+    }
+  }
+}
+async function copyRecipeLink(id,source='base',button=null){
   const normalized=source==='custom'?'custom':source==='shared'?'shared':'base';
   const recipe=normalized==='shared'?activeSharedRecipe:resolveRecipeRef({id,source:normalized});
-  if(!recipe) return false;
-  let shareUrl=recipeShareUrl(recipe,normalized);
+  if(!recipe){shareNotice('Рецепт недоступен.');return false;}
+  const owner=cloudUser?.id;
   if(normalized==='custom'){
-    try{shareUrl=await createShortSharedRecipeLink(id,recipe)||shareUrl;}
-    catch(error){console.warn('Short recipe link creation failed; using legacy link',error);}
+    if(!owner){shareNotice('Войдите в аккаунт, чтобы создать ссылку.');return false;}
+    if(!cloud?.rpc||!navigator.onLine){shareNotice('Для создания ссылки нужен доступ к серверу. Проверьте подключение.');return false;}
+    if(!confirm('Создать или обновить публичную ссылку? Любой, у кого она есть, увидит рецепт, включая ингредиенты, шаги, советы и КБЖУ. Ссылку можно отозвать.'))return false;
   }
-  const copied=await copyText(shareUrl);
-  if(copied && normalized==='custom') refreshShareLinkControls(document);
-  if(copied) vibe(10);
-  return copied;
+  if(button)button.disabled=true;
+  try{
+    const url=normalized==='custom'?await createShortSharedRecipeLink(id,recipe):recipeShareUrl(recipe,normalized);
+    if(normalized==='custom'&&cloudUser?.id!==owner)return false;
+    if(!url){shareNotice('Этой копией нельзя поделиться. Попросите автора создать новую ссылку.');return false;}
+    if(normalized==='custom')setShareStatus(id,true);
+    if(!await copyText(url)){
+      shareNotice(normalized==='custom'?'Ссылка создана, но не скопирована. Повторите копирование или отзовите ссылку.':'Не удалось скопировать ссылку.');
+      return false;
+    }
+    shareNotice('Ссылка скопирована.');
+    vibe(10);
+    return true;
+  }catch{
+    if(cloudUser?.id===owner){
+      shareNotice('Ссылка не скопирована. Проверьте подключение и статус ссылки в рецепте.');
+      if(normalized==='custom')refreshShareLinkControls(document);
+    }
+    return false;
+  }finally{if(button)button.disabled=false;}
 }
 
 function normalizeLikedRecipes(list){
@@ -880,6 +1107,7 @@ function refreshLikeButtons(root=document){
   });
 }
 function persistLikedRecipes({sync=true}={}){
+  if(sync&&cloudUser) pendingLikedRecipes=true;
   state.likedRecipes=normalizeLikedRecipes(state.likedRecipes);
   saveState({sync,personal:true});
   updateStats();
@@ -907,43 +1135,60 @@ function revokeShareButtonHtml(id,source='base'){
   if(source!=='custom') return '';
   return `<button class="share-btn revoke-share-btn" type="button" data-revoke-share-id="${esc(id)}" hidden aria-label="Отозвать публичную ссылку на рецепт">${iconSvg('unlink')}<span>Отозвать ссылку</span></button>`;
 }
+const shareChecks=new WeakMap();
 async function refreshShareLinkControls(root=document){
   const buttons=[...root.querySelectorAll('[data-revoke-share-id]')];
   if(!buttons.length) return;
   if(!cloud?.rpc || !cloudUser?.id){buttons.forEach(button=>button.hidden=true); return;}
   await Promise.all(buttons.map(async button=>{
+    const owner=cloudUser.id,check=Symbol();
+    shareChecks.set(button,check);
     try{
       const {data,error}=await cloud.rpc('get_my_shared_recipe_code',{p_recipe_id:String(button.dataset.revokeShareId)});
       if(error) throw error;
-      button.hidden=!/^[A-Za-z0-9_-]{12}$/.test(String(data||''));
-    }catch(error){button.hidden=true; console.warn('Share link status check failed',error);}
+      if(owner===cloudUser?.id&&shareChecks.get(button)===check)button.hidden=!/^[A-Za-z0-9_-]{12}$/.test(String(data||''));
+    }catch{
+      // Allow revocation even when the previous operation timed out after reaching the server.
+      if(owner===cloudUser?.id&&shareChecks.get(button)===check)button.hidden=false;
+    }
   }));
 }
 async function revokeShortRecipeLink(id,button=null){
-  if(!cloud?.rpc || !cloudUser?.id) return false;
-  if(!confirm('Отозвать публичную ссылку на этот рецепт? У получателей она перестанет открываться.')) return false;
+  if(!cloud?.rpc || !cloudUser?.id){shareNotice('Чтобы отозвать ссылку, войдите в аккаунт.');return false;}
+  if(!confirm('Отозвать публичную ссылку на этот рецепт? Сохранённые копии останутся у получателей.')) return false;
+  const owner=cloudUser.id;
   try{
     if(button) button.disabled=true;
     const {data,error}=await cloud.rpc('revoke_shared_recipe',{p_recipe_id:String(id)});
     if(error) throw error;
+    if(owner!==cloudUser?.id)return false;
     if(data){
-      document.querySelectorAll('[data-revoke-share-id]').forEach(item=>{if(item.dataset.revokeShareId===String(id)) item.hidden=true;});
+      setShareStatus(id,false);
+      shareNotice('Ссылка отозвана.');
       vibe([10,18,10]);
       return true;
     }
+    shareNotice('Сервер не подтвердил отзыв ссылки. Проверьте её статус.');
+    refreshShareLinkControls(document);
     return false;
-  }catch(error){console.warn('Share link revoke failed',error); return false;}
+  }catch{if(owner===cloudUser?.id)shareNotice('Не удалось отозвать ссылку. Проверьте подключение и повторите.');return false;}
   finally{if(button) button.disabled=false;}
 }
 function renderRecipeInteractions(root=document){
   root.querySelectorAll('[data-open]').forEach(btn=>btn.onclick=()=>openRecipe(btn.dataset.open,btn.dataset.source||'base'));
   root.querySelectorAll('[data-like-id]').forEach(btn=>btn.onclick=event=>{event.preventDefault();event.stopPropagation();toggleRecipeLike(btn.dataset.likeId,btn.dataset.likeSource||'base');});
-  root.querySelectorAll('[data-share-id]').forEach(btn=>btn.onclick=event=>{event.preventDefault();event.stopPropagation();copyRecipeLink(btn.dataset.shareId,btn.dataset.shareSource||'base');});
+  root.querySelectorAll('[data-share-id]').forEach(btn=>btn.addEventListener('click',handleRecipeShare));
   root.querySelectorAll('[data-revoke-share-id]').forEach(btn=>btn.onclick=event=>{event.preventDefault();event.stopPropagation();revokeShortRecipeLink(btn.dataset.revokeShareId,btn);});
   root.querySelectorAll('[data-edit-base]').forEach(btn=>btn.onclick=event=>{event.preventDefault();event.stopPropagation();openBaseRecipeEditor(btn.dataset.editBase);});
   root.querySelectorAll('[data-reset-base]').forEach(btn=>btn.onclick=event=>{event.preventDefault();event.stopPropagation();resetBaseRecipeToOriginal(btn.dataset.resetBase);});
   refreshLikeButtons(root);
   refreshShareLinkControls(root);
+}
+function handleRecipeShare(event){
+  event.preventDefault();
+  event.stopPropagation();
+  const button=event.currentTarget;
+  copyRecipeLink(button.dataset.shareId,button.dataset.shareSource||'base',button);
 }
 
 const encyclopediaItems=[
@@ -1151,6 +1396,9 @@ function restoreRoute(route){
   showView('home','page');
 }
 function goBackPage(){
+  if($('#signOutOptions')?.open){$('#signOutOptions').close();return;}
+  if(window.tableBookAccountDeletion?.back()) return;
+  if(window.tableBookPrivacy?.back())return;
   if(window.tableBookKitchen?.back()) return;
   if($('#quickScan')?.open){closeLabelForm();return;}
   if($('.plan-recipe[open]')){$('.plan-recipe').close();return;}
@@ -1486,6 +1734,9 @@ const mealMonthCache=new Map();
 const mealMonthLoads=new Map();
 const cloudMealSaveTimers=new Map();
 const mealDayWrites=new Map();
+// Keep PostgreSQL timestamps verbatim: converting to JS Date loses microseconds.
+// Only dirty dates need a second copy, the day as seen before local changes.
+const mealVersions=new Map(), mealBases=new Map(), mealConflicts=new Map();
 let mealAccountGeneration=0;
 let lastCloudQueuedStateSignature=cloudQueueStateSignature();
 function esc(value){return String(value??'').replace(/[&<>"]/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[ch]));}
@@ -1586,6 +1837,7 @@ function trimMealMonthCache(){
     const candidate=[...mealMonthCache.keys()].find(key=>!visible.has(key)&&!dirtyMonths.has(key));
     if(!candidate) break;
     mealMonthCache.delete(candidate);
+    for(const key of mealVersions.keys()) if(monthKeyFromDayKey(key)===candidate) mealVersions.delete(key);
     Object.keys(state.mealPlan||{}).forEach(dateKey=>{if(monthKeyFromDayKey(dateKey)===candidate) delete state.mealPlan[dateKey];});
   }
 }
@@ -1628,6 +1880,7 @@ async function loadMealMonth(monthKey,{force=false,silent=true}={}){
   const generation=mealAccountGeneration;
   const task=(async()=>{
     const initial=mealPlanForMonth(state.mealPlan,monthKey);
+    const initialVersions=new Map(mealVersions);
     const dirtyDays=new Set(state.mealDirtyDays||[]);
     const range=mealMonthRange(monthKey);
     try{
@@ -1638,11 +1891,13 @@ async function loadMealMonth(monthKey,{force=false,silent=true}={}){
         .lt('meal_date',range.end)
         .order('meal_date',{ascending:true});
       if(error) throw error;
-      const cloudMonth={};
+      const cloudMonth={}, versions=new Map();
       (Array.isArray(data)?data:[]).forEach(row=>{
         const dateKey=String(row?.meal_date||'').slice(0,10);
         const day=normalizeMealDay(row?.meal_day);
-        if(/^\d{4}-\d{2}-\d{2}$/.test(dateKey) && mealPlanHasItems(day)) cloudMonth[dateKey]=day;
+        if(monthKeyFromDayKey(dateKey)!==monthKey) return;
+        if(mealPlanHasItems(day)) cloudMonth[dateKey]=day;
+        if(typeof row.updated_at==='string') versions.set(dateKey,row.updated_at);
       });
       if(generation!==mealAccountGeneration) return false;
       // A newer local day replaces the whole remote day, including removals.
@@ -1652,7 +1907,16 @@ async function loadMealMonth(monthKey,{force=false,silent=true}={}){
       for(const key of new Set([...Object.keys(initial),...Object.keys(current)])){
         if(JSON.stringify(initial[key])!==JSON.stringify(current[key])) dirtyDays.add(key);
       }
-      Object.assign(cloudMonth,mealPlanForMonth(legacyMealPlanPending,monthKey));
+      for(const key of new Set([...initialVersions.keys(),...mealVersions.keys(),...versions.keys()])){
+        if(monthKeyFromDayKey(key)!==monthKey) continue;
+        if(initialVersions.get(key)!==mealVersions.get(key)) dirtyDays.add(key);
+        if(dirtyDays.has(key)) continue;
+        if(versions.has(key)) mealVersions.set(key,versions.get(key));
+        else mealVersions.delete(key);
+      }
+      for(const [key,day] of Object.entries(mealPlanForMonth(legacyMealPlanPending,monthKey))){
+        if(!cloudMonth[key]) cloudMonth[key]=day;
+      }
       for(const key of dirtyDays){
         if(monthKeyFromDayKey(key)!==monthKey) continue;
         if(current[key]) cloudMonth[key]=current[key]; else delete cloudMonth[key];
@@ -1677,21 +1941,92 @@ async function loadMealMonth(monthKey,{force=false,silent=true}={}){
   mealMonthLoads.set(monthKey,task);
   return task;
 }
-async function saveCloudMealDay(dateKey,day){
-  if(!cloud || !cloudUser || !/^\d{4}-\d{2}-\d{2}$/.test(String(dateKey||''))) return false;
-  const compact=normalizeMealDay(day),generation=mealAccountGeneration;
+async function writeMealVersion(owner,date,stamp,day){
+  const {data,error}=await cloud.rpc('save_meal_day',{
+    p_account:owner,p_date:date,p_expected_updated_at:stamp,p_day:mealPlanHasItems(day)?day:null
+  });
+  if(error) throw error;
+  // Never downgrade to a direct upsert/delete on a timeout or missing RPC.
+  if(!['saved','conflict'].includes(data?.status)||
+     !(data.meal_day===null&&data.updated_at===null||
+       data.meal_day&&typeof data.meal_day==='object'&&!Array.isArray(data.meal_day)&&typeof data.updated_at==='string'))
+    throw Error('Некорректный ответ при сохранении меню');
+  const returned=normalizeMealDay(data.meal_day);
+  if(data.status==='saved'&&JSON.stringify(returned)!==JSON.stringify(day)) throw Error('Облако не подтвердило меню');
+  return {status:data.status,day:returned,stamp:data.updated_at};
+}
+function setMealBase(date,remote){
+  if(remote.stamp) mealVersions.set(date,remote.stamp);
+  else mealVersions.delete(date);
+  mealBases.set(date,remote.day);
+}
+function mergeMealChanges(base,local,remote){
+  const mine={},theirs={},conflicts=[];
+  // Clear-day vs edit-day is an explicit choice, even if a new slot was added.
+  const clearVsEdit=base&&mealPlanHasItems(base)&&(
+    (!mealPlanHasItems(local)&&JSON.stringify(remote)!==JSON.stringify(base))||
+    (!mealPlanHasItems(remote)&&JSON.stringify(local)!==JSON.stringify(base)));
+  for(const [slot,label] of MEAL_SLOTS){
+    const a=JSON.stringify(local[slot]), b=JSON.stringify(remote[slot]), original=JSON.stringify(base?.[slot]);
+    if(a!==b&&(clearVsEdit||(a!==original&&b!==original))){
+      conflicts.push([slot,label]);
+      mine[slot]=local[slot];
+      theirs[slot]=remote[slot];
+    }else{
+      mine[slot]=theirs[slot]=a===original?remote[slot]:local[slot];
+    }
+  }
+  return {mine,theirs,conflicts};
+}
+function rebaseMealDay(date,day,remote){
+  setMealBase(date,remote);
+  mealConflicts.delete(date);
+  if(mealPlanHasItems(day)) state.mealPlan[date]=day;
+  else delete state.mealPlan[date];
+  saveState({sync:false,personal:true});
+  if(mealDraftDate===date&&!mealDraftDirty){
+    mealDraft=normalizeMealDay(day);
+    renderMealDayEditor();
+    showMealConflict(date);
+  }
+  if(state.route==='mealview'){renderMealCalendar();renderShoppingList();}
+}
+async function saveCloudMealDay(dateKey){
+  if(!cloud || !cloudUser || !validDateKey(dateKey)) return false;
+  const owner=cloudUser.id,generation=mealAccountGeneration;
+  const active=()=>generation===mealAccountGeneration&&owner===cloudUser?.id;
   const prior=mealDayWrites.get(dateKey);
   const write=async()=>{
-    if(generation!==mealAccountGeneration||!cloudUser) return false;
-    if(mealPlanHasItems(compact)){
-      const {error}=await cloud.from(CLOUD_MEAL_TABLE).upsert({user_id:cloudUser.id,meal_date:dateKey,meal_day:compact,updated_at:new Date().toISOString()},{onConflict:'user_id,meal_date'});
-      if(error) throw error;
-    }else{
-      const {error}=await cloud.from(CLOUD_MEAL_TABLE).delete().eq('user_id',cloudUser.id).eq('meal_date',dateKey);
-      if(error) throw error;
+    if(!active()||mealConflicts.has(dateKey)) return false;
+    if(!state.mealDirtyDays.includes(dateKey)) return true;
+    // Read the latest state inside the queue. An earlier save may have merged
+    // another device's changes while this write was waiting for its turn.
+    for(let attempt=0;attempt<2;attempt++){
+      const submitted=normalizeMealDay(state.mealPlan[dateKey]);
+      const remote=await writeMealVersion(owner,dateKey,mealVersions.get(dateKey)??null,submitted);
+      if(!active()) return false;
+      const latest=normalizeMealDay(state.mealPlan[dateKey]);
+      if(remote.status==='saved'){
+        setMealBase(dateKey,remote);
+        if(JSON.stringify(submitted)!==JSON.stringify(latest)){
+          queuePersonalCacheSave();
+          return true;
+        }
+        break;
+      }
+      const choices=mergeMealChanges(mealBases.get(dateKey),latest,remote.day);
+      if(choices.conflicts.length){
+        mealConflicts.set(dateKey,{...choices,remote});
+        persistPersonalCache();
+        if(mealDraftDate===dateKey) showMealConflict(dateKey);
+        cloudStatus('В меню на '+dateFromKey(dateKey).toLocaleDateString('ru-RU')+' есть разные версии. Выберите вариант в календаре.');
+        return false;
+      }
+      rebaseMealDay(dateKey,choices.mine,remote);
+      if(JSON.stringify(choices.mine)===JSON.stringify(remote.day)) break;
+      if(attempt===1) throw Error('День изменился повторно');
     }
-    if(generation!==mealAccountGeneration) return false;
-    if(JSON.stringify(compact)!==JSON.stringify(normalizeMealDay(state.mealPlan?.[dateKey]))) return true;
+    mealBases.delete(dateKey);
     if(mealDraftDate===dateKey&&!mealDraftDirty) mealDayStatus('Меню сохранено');
     state.mealDirtyDays=(Array.isArray(state.mealDirtyDays)?state.mealDirtyDays:[]).filter(key=>key!==dateKey);
     trimMealMonthCache();
@@ -1700,34 +2035,35 @@ async function saveCloudMealDay(dateKey,day){
   };
   const task=(prior||Promise.resolve()).then(write).catch(error=>{
     console.warn('Meal day sync failed',error);
-    if(generation===mealAccountGeneration&&mealDraftDate===dateKey&&!mealDraftDirty)
-      mealDayStatus(persistPersonalCache()?'Сохранено на устройстве. Облако пока недоступно.':'Не удалось сохранить меню. Повторите при подключении.');
+    if(active()){
+      const cached=persistPersonalCache();
+      if(mealDraftDate===dateKey&&!mealDraftDirty) showMealRetry(dateKey,cached);
+    }
     return false;
   }).finally(()=>{if(mealDayWrites.get(dateKey)===task) mealDayWrites.delete(dateKey);});
   mealDayWrites.set(dateKey,task);
   return task;
 }
-function queueCloudMealDaySave(dateKey,day){
+function queueCloudMealDaySave(dateKey){
   if(!cloud || !cloudUser) return;
-  const snapshot=normalizeMealDay(day);
   clearTimeout(cloudMealSaveTimers.get(dateKey));
   cloudMealSaveTimers.set(dateKey,setTimeout(()=>{
     cloudMealSaveTimers.delete(dateKey);
-    saveCloudMealDay(dateKey,snapshot);
+    saveCloudMealDay(dateKey);
   },650));
 }
 async function flushDirtyMealDays(){
   if(!cloud || !cloudUser) return false;
   const dates=[...new Set((Array.isArray(state.mealDirtyDays)?state.mealDirtyDays:[]).filter(key=>/^\d{4}-\d{2}-\d{2}$/.test(String(key))))];
   const generation=mealAccountGeneration;
+  let saved=true;
   for(const dateKey of dates){
     if(generation!==mealAccountGeneration) return false;
     clearTimeout(cloudMealSaveTimers.get(dateKey));
     cloudMealSaveTimers.delete(dateKey);
-    const day=state.mealPlan?.[dateKey]||normalizeMealDay(null);
-    await saveCloudMealDay(dateKey,day);
+    if(!await saveCloudMealDay(dateKey)) saved=false;
   }
-  return true;
+  return saved;
 }
 async function migrateLegacyMealPlan(){
   const legacy=normalizeMealPlan(legacyMealPlanPending);
@@ -1736,10 +2072,23 @@ async function migrateLegacyMealPlan(){
   try{localStorage.setItem(STORAGE_MEAL_LEGACY_KEY,JSON.stringify(legacy));}catch(e){}
   if(!cloud || !cloudUser) return false;
   try{
-    for(let index=0;index<dates.length;index+=100){
-      const rows=dates.slice(index,index+100).map(dateKey=>({user_id:cloudUser.id,meal_date:dateKey,meal_day:legacy[dateKey],updated_at:new Date().toISOString()}));
-      const {error}=await cloud.from(CLOUD_MEAL_TABLE).upsert(rows,{onConflict:'user_id,meal_date'});
-      if(error) throw error;
+    const owner=cloudUser.id,generation=mealAccountGeneration;
+    for(const date of dates){
+      // Old calendar snapshots have no version. Insert only into empty dates.
+      // Existing dated rows and pending edits take priority over old snapshots.
+      if(state.mealDirtyDays.includes(date)||mealVersions.has(date)) continue;
+      const remote=await writeMealVersion(owner,date,null,legacy[date]);
+      if(generation!==mealAccountGeneration||owner!==cloudUser?.id) return false;
+      if(!state.mealDirtyDays.includes(date)&&!mealVersions.has(date)&&mealMonthCache.has(monthKeyFromDayKey(date))){
+        if(remote.stamp) mealVersions.set(date,remote.stamp);
+        else mealVersions.delete(date);
+        if(mealPlanHasItems(remote.day)) state.mealPlan[date]=remote.day;
+        else delete state.mealPlan[date];
+        if(mealDraftDate===date&&!mealDraftDirty){
+          mealDraft=normalizeMealDay(remote.day);
+          renderMealDayEditor();
+        }
+      }
     }
     legacyMealPlanPending={};
     localStorage.removeItem(STORAGE_MEAL_LEGACY_KEY);
@@ -1890,6 +2239,7 @@ function openMealCalendar(dateKey=null,{shopping=false}={}){
       $('#mealDayEditor').replaceChildren();
       $('#clearMealDay').disabled=true;
       mealDraft=null;mealDraftDate=null;
+      $('#mealConflict')?.remove();
       mealDayStatus('Проверьте соединение и снова выберите день.');
       if(shopping){renderShoppingList();revealShopping();}
       return;
@@ -2258,6 +2608,57 @@ function updateMealDayModeUi(){
   const clearBtn=$('#clearMealDay'); if(clearBtn) clearBtn.disabled=!hasItems;
 }
 function mealDayStatus(text){const el=$('#mealDayStatus'); if(el) el.textContent=text||'';}
+function showMealRetry(date,cached){
+  mealDayStatus(cached===false?'Не удалось сохранить изменения. Оставьте страницу открытой и повторите отправку.':
+    cached?'Изменения пока только на устройстве.':'Облако пока не подтвердило изменения.');
+  const retry=document.createElement('button');
+  retry.type='button';
+  retry.className='btn ghost';
+  retry.textContent='Повторить отправку';
+  retry.onclick=()=>{
+    if(mealDraftDate!==date||!retry.isConnected) return;
+    mealDayStatus('Сохраняем изменения…');
+    saveCloudMealDay(date);
+  };
+  $('#mealDayStatus')?.append(' ',retry);
+}
+function showMealConflict(date){
+  $('#mealConflict')?.remove();
+  const choice=mealConflicts.get(date);
+  if(!choice||mealDraftDate!==date) return;
+  mealDayStatus('В меню есть два варианта. Выберите, какие изменения сохранить.');
+  const panel=document.createElement('div');
+  panel.id='mealConflict';
+  panel.className='meal-slot';
+  const describe=items=>items.map(item=>{
+    const name=getRecipeByRef(item)?.title||item.title||'Блюдо';
+    const amount=item.portionAmount?fmt(item.portionAmount)+(item.portionUnit==='ml'?' мл':' г'):item.servings+' порц.';
+    const eaten=item.eatenGrams!=null?fmt(item.eatenGrams)+' г':item.eatenServings!=null?fmt(item.eatenServings)+' порц.':'';
+    return name+' · '+amount+(eaten?' · съедено '+eaten:'');
+  }).join(', ')||'пусто';
+  for(const [key,label] of [['mine','На устройстве'],['theirs','В облаке']]){
+    const version=document.createElement('div');
+    version.textContent=label;
+    for(const [slot,title] of choice.conflicts){
+      const summary=document.createElement('p');
+      summary.textContent=title+' — '+describe(choice[key][slot]);
+      version.append(summary);
+    }
+    const button=document.createElement('button');
+    button.type='button';
+    button.className='btn ghost';
+    button.textContent=key==='mine'?'Оставить мой вариант':'Взять из облака';
+    button.onclick=()=>{
+      if(mealConflicts.get(date)!==choice||date!==mealDraftDate) return;
+      rebaseMealDay(date,choice[key],choice.remote);
+      mealDayStatus('Сохраняем изменения…');
+      saveCloudMealDay(date);
+    };
+    version.append(button);
+    panel.append(version);
+  }
+  $('#mealDayStatus').after(panel);
+}
 const mealServingOptions=Array.from({length:12},(_,i)=>'<option>'+(i+1)+'</option>').join('');
 function makeMealDishRow(slot,index){
   const row=document.createElement('div');
@@ -2364,6 +2765,9 @@ function openMealDay(dateKey,{scroll=true,fromCalendar=false}={}){
   mealDraftDate=dateKey;
   mealDraft=normalizeMealDay(state.mealPlan[dateKey]);
   mealDraftDirty=false;
+  if(cloudUser&&state.mealDirtyDays.includes(dateKey)&&!mealDayWrites.has(dateKey)&&!cloudMealSaveTimers.has(dateKey))
+    showMealRetry(dateKey);
+  showMealConflict(dateKey);
   mealDayEditMode=true;
   closeMealDishPicker();
   const panel=$('#mealDayPanel'), title=$('#mealDayTitle');
@@ -2387,6 +2791,10 @@ function openMealDay(dateKey,{scroll=true,fromCalendar=false}={}){
 function commitMealDay(dateKey,day,sync=true){
   const plan=ensureMealPlan(), compact=normalizeMealDay(day);
   if(JSON.stringify(normalizeMealDay(plan[dateKey]))===JSON.stringify(compact)) return false;
+  if(!state.mealDirtyDays.includes(dateKey)&&(!plan[dateKey]||mealVersions.has(dateKey))){
+    mealBases.set(dateKey,normalizeMealDay(plan[dateKey]));
+  }
+  if(mealConflicts.delete(dateKey)&&mealDraftDate===dateKey) showMealConflict(dateKey);
   if(mealPlanHasItems(compact)) plan[dateKey]=compact;
   else delete plan[dateKey];
   touchMealMonthCache(monthKeyFromDayKey(dateKey));
@@ -2394,7 +2802,7 @@ function commitMealDay(dateKey,day,sync=true){
   state.mealDirtyDays=[...new Set([...(state.mealDirtyDays||[]),dateKey])];
   trimMealMonthCache();
   saveState({sync:false,personal:true});
-  if(sync&&cloudUser) queueCloudMealDaySave(dateKey,compact);
+  if(sync&&cloudUser) queueCloudMealDaySave(dateKey);
   return true;
 }
 function persistMealDraft({sync=true,render=true,status=true}={}){
@@ -2846,11 +3254,10 @@ function importUserData(file){
       const ok=confirm(`Загрузить резервную копию? Текущие пользовательские рецепты будут заменены. В файле: ${count} ${plural(count,['рецепт','рецепта','рецептов'])}.`);
       if(!ok) return;
       myRecipes=withoutLegacyDuplicateRecipes(data.myRecipes);
-      if(data.state && typeof data.state==='object'){
-        Object.assign(state,data.state);
-        state.route='myview';
-        state.editingId=null;
-      }
+      // This dialog authorizes replacing recipes only. Never import another
+      // device's pending writes, calendar or authentication state from JSON.
+      state.route='myview';
+      state.editingId=null;
       saveState();
       saveMyRecipes();
       if(cloudUser) syncUserRecipeLibraryToCloud(myRecipes,{removeMissing:true}).catch(error=>console.warn('Imported recipe sync failed',error));
@@ -2881,7 +3288,7 @@ function syncCloudProfileFromUser(){
   const key=cloudProfileKey();
   const cached=safeJson(key?localStorage.getItem(key):null,{});
   const meta=cloudUser.user_metadata||{};
-  cloudProfile=Object.assign({},cached,{email:cloudUser.email||cached.email||''});
+  cloudProfile=Object.assign({},cached,pendingProfileEdits,{email:cloudUser.email||cached.email||''});
   if(!Object.prototype.hasOwnProperty.call(cloudProfile,'nickname')){
     const metaNick=(meta.nickname||meta.name||'').trim();
     if(metaNick) cloudProfile.nickname=metaNick;
@@ -2890,7 +3297,25 @@ function syncCloudProfileFromUser(){
 }
 function setCloudUser(user){
   const prevId=cloudUser?.id||null;
-  if(prevId!==(user?.id||null)) flushPendingLocalChanges();
+  if(prevId!==(user?.id||null)){
+    if($('#signOutOptions')?.open) $('#signOutOptions').close();
+    flushPendingLocalChanges();
+    window.tableBookAccountDeletion?.reset();
+    window.tableBookPrivacy?.reset();
+    if(prevId){
+      clearTimeout(cloudSaveTimer);
+      clearTimeout(backupSaveTimer);
+      clearPersonalCacheForUser(prevId);
+      try{localStorage.removeItem(STORAGE_BACKUP_KEY);}catch{}
+      try{localStorage.removeItem(CLOUD_PENDING_CONFIRM_KEY);}catch{}
+      clearAuthPasswordFields();
+      for(const field of ['topCloudEmail','cloudEmail','topCloudNickname','settingsNickname','settingsAge','settingsHeight','settingsWeight']){
+        const el=document.getElementById(field);
+        if(el) el.value='';
+      }
+      if($('#settingsStatus')) $('#settingsStatus').textContent='';
+    }
+  }
   cloudUser=user||null;
   if(prevId!==cloudUser?.id){
     window.tableBookKitchen?.reset();
@@ -2904,7 +3329,7 @@ function setCloudUser(user){
 }
 function rememberCloudProfile(next={}){
   if(!cloudUser) return;
-  cloudProfile=Object.assign({},cloudProfile,next,{email:cloudUser.email||next.email||cloudProfile.email||''});
+  cloudProfile=Object.assign({},cloudProfile,next,pendingProfileEdits,{email:cloudUser.email||next.email||cloudProfile.email||''});
   const key=cloudProfileKey();
   if(key){try{localStorage.setItem(key,JSON.stringify(cloudProfile));}catch(e){console.warn('Profile cache save failed',e)}}
 }
@@ -3022,7 +3447,11 @@ function openTopAuth(mode='login'){
   if(title) title.textContent=isRegister?'Регистрация':'Вход';
   if(nick){nick.hidden=!isRegister; if(!isRegister) nick.value='';}
   if(email) email.placeholder='Email';
-  if(pass){pass.placeholder='Пароль'; pass.setAttribute('autocomplete',isRegister?'new-password':'current-password');}
+  if(pass){
+    pass.placeholder=isRegister?'Пароль от 12 символов':'Пароль';
+    pass.setAttribute('autocomplete',isRegister?'new-password':'current-password');
+    pass.minLength=isRegister?12:6;
+  }
   if(signIn){signIn.hidden=isRegister; signIn.textContent='Войти';}
   if(signUp){signUp.hidden=!isRegister; signUp.textContent='Создать аккаунт';}
   clearAuthPlaque();
@@ -3033,27 +3462,32 @@ async function saveNickname(){
   const nickname=($('#settingsNickname')?.value||'').trim().slice(0,32);
   const health=healthProfileFromInputs();
   const st=$('#settingsStatus'); if(st) st.textContent='Сохраняю профиль...';
-  rememberCloudProfile({nickname,...health});
+  const owner=cloudUser.id;
+  pendingProfileEdits={nickname,...health};
+  rememberCloudProfile(pendingProfileEdits);
+  persistPersonalCache();
   renderCloudUi();
   updateCabinetInfo();
-  let authOk=false, cloudOk=false;
+  let cloudOk=false;
   try{
     const {data,error}=await cloud.auth.updateUser({data:{nickname}});
+    if(cloudUser?.id!==owner) return;
     if(error) throw error;
     if(data?.user) setCloudUser(data.user);
     rememberCloudProfile({nickname,...health});
-    authOk=true;
   }catch(error){console.warn('Auth nickname update failed',error);}
+  if(cloudUser?.id!==owner) return;
   try{
     cloudOk=await saveCloudData({silent:true});
   }catch(error){console.warn('Cloud nickname save failed',error);}
+  if(cloudUser?.id!==owner) return;
   renderCloudUi();
   updateCabinetInfo();
   if(st){
-    if(authOk || cloudOk) st.textContent='Профиль сохранён и будет синхронизирован между вашими устройствами.';
+    if(cloudOk) st.textContent='Профиль сохранён и будет синхронизирован между вашими устройствами.';
     else st.textContent='Профиль сохранён на устройстве. Облачная синхронизация повторится автоматически.';
   }
-  cloudStatus((authOk||cloudOk)?'Настройки аккаунта обновлены.':'Профиль сохранён локально, облачная синхронизация не подтвердилась.');
+  cloudStatus(cloudOk?'Настройки аккаунта обновлены.':'Профиль сохранён локально, облачная синхронизация не подтвердилась.');
   vibe(12);
 }
 
@@ -3093,7 +3527,7 @@ function authErrorForMode(error,mode){
   if(mode==='register'){
     if(msg.includes('already') || msg.includes('registered') || msg.includes('exists') || msg.includes('duplicate')) return 'Эта почта уже зарегистрирована. Откройте «Вход» и войдите в аккаунт.';
     if(msg.includes('signup disabled')) return 'Регистрация отключена в Supabase. Включите Email Signups в Authentication → Providers.';
-    if(msg.includes('password')) return 'Пароль должен быть не короче 6 символов.';
+    if(msg.includes('password')) return 'Выберите более надёжный пароль длиной от 12 символов.';
     if(msg.includes('invalid') && msg.includes('email')) return 'Supabase отклонил email. Поле уже очищает пробелы и невидимые символы; если email обычный, проверьте Authentication → Providers → Email и Auth Logs в Supabase.';
     if(msg.includes('email')) return 'Supabase вернул ошибку email: '+cloudErrorMessage(error);
     return 'Не удалось создать аккаунт: '+cloudErrorMessage(error);
@@ -3152,7 +3586,7 @@ function isEmailLikelyValid(email){
   if(email.includes(' ') || email.includes('\n') || email.includes('\t')) return false;
   return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/i.test(email);
 }
-function cloudCredentials(){
+function cloudCredentials(register=false){
   const topPanel=$('#topAuthPanel');
   const topForm=$('#topAuthForm');
   const useTop=topPanel && !topPanel.hidden && topForm && !topForm.hidden;
@@ -3166,7 +3600,8 @@ function cloudCredentials(){
   const nickname=(nickEl?.value||'').trim().slice(0,32);
   if(!email || !password){setAuthPlaque('Введите email и пароль.'); return null;}
   if(!isEmailLikelyValid(email)){setAuthPlaque('Email выглядит некорректно. Проверьте, что нет пробелов или лишних символов.'); return null;}
-  if(password.length<6){setAuthPlaque('Пароль должен быть не короче 6 символов.'); return null;}
+  if(register && Array.from(password).length<12){setAuthPlaque('Придумайте пароль длиной от 12 символов.');return null;}
+  if(!register && password.length<6){setAuthPlaque('Пароль должен быть не короче 6 символов.'); return null;}
   const otherEmail=useTop?$('#cloudEmail'):$('#topCloudEmail');
   const otherPass=useTop?$('#cloudPassword'):$('#topCloudPassword');
   if(otherEmail && !otherEmail.value) otherEmail.value=email;
@@ -3187,7 +3622,7 @@ function cloudErrorMessage(error){
   return raw||'Неизвестная ошибка Supabase.';
 }
 function cloudSnapshot(){
-  const base=tableBookSnapshot();
+  const base={};
   base.state={
     theme:state.theme||'light',
     route:'home',
@@ -3236,26 +3671,170 @@ function userRecipesFromCloudRows(rows){
     return Object.assign({},row.recipe_data,{id:String(row.recipe_id||row.recipe_data.id||''),updatedAt:row.recipe_data.updatedAt||row.updated_at||null});
   }).filter(recipe=>recipe?.id));
 }
-async function loadUserRecipesFromCloud(){
-  if(!cloud||!cloudUser) return [];
+// The revision comes from Postgres, independently of the clock on the phone.
+const recipeVersions=new Map(),recipeWrites=new Map(),pendingFromDisk=new Set();
+let hasConflictCopy=false;
+
+let libraryRetryTimer=null,libraryRetryDelay=5000,settingsWrite=Promise.resolve();
+function stopLibraryRetry(){
+  clearTimeout(libraryRetryTimer);libraryRetryTimer=null;libraryRetryDelay=5000;
+}
+function bookNotice(text,action=null){
+  const host=document.getElementById('myLibrary');
+  if(!host) return;
+  let box=document.getElementById('bookSyncStatus');
+  if(!box){
+    box=document.createElement('div');box.id='bookSyncStatus';box.className='backup-note';
+    box.setAttribute('role','status');host.prepend(box);
+  }
+  box.hidden=!text;box.textContent=text;
+  if(action){
+    const button=document.createElement('button');button.type='button';button.className='btn ghost';
+    button.textContent='Повторить';button.onclick=action;box.append(' ',button);
+  }
+}
+function retryBookSync(problem){
+  if(!cloudUser) return;
   const owner=cloudUser.id;
-  const {data,error}=await cloud.from(CLOUD_USER_RECIPE_TABLE)
-    .select('recipe_id,recipe_data,updated_at')
-    .eq('user_id',cloudUser.id)
-    .order('updated_at',{ascending:false});
-  if(error) throw error;
-  if(cloudUser?.id!==owner) throw Error('Аккаунт изменился');
-  return userRecipesFromCloudRows(data);
+  const retry=()=>{
+    if(owner!==cloudUser?.id) return;
+    clearTimeout(libraryRetryTimer);libraryRetryTimer=null;
+    syncCloudDataAfterLogin({silent:true});
+    if(pendingProfileEdits||pendingLikedRecipes) queueCloudSave();
+  };
+  const limited=problem?.status===429||problem?.code==='PT429';
+  const stored=persistPersonalCache();
+  bookNotice(!stored?'Не удалось сохранить копию. Не закрывайте страницу.':
+    limited?'Слишком много сохранений. Повторим через минуту.':
+    'Нет подтверждения от сервера. Изменения остались на устройстве.',retry);
+  cloudLibraryLoadedForUser=null;
+  if(!libraryRetryTimer&&navigator.onLine!==false){
+    const wait=limited?65000:libraryRetryDelay;
+    libraryRetryTimer=setTimeout(retry,wait);
+    libraryRetryDelay=Math.min(300000,wait*2);
+  }
+}
+function pendingRecipe(r){return confirmedRecipeStamps.get(String(r.id))!==recipeStamp(r);}
+function resetRecipeSync(){
+  stopLibraryRetry();recipeVersions.clear();recipeWrites.clear();pendingFromDisk.clear();hasConflictCopy=false;settingsWrite=Promise.resolve();
+  bookNotice('');
+}
+async function loadUserRecipesFromCloud(){
+  return fetchBookChanges(false);
+}
+async function fetchBookChanges(full){
+  if(!cloud||!cloudUser) return [];
+  const owner=cloudUser.id,generation=mealAccountGeneration;
+  const loadedVersions=new Map(recipeVersions);
+  const known=Object.fromEntries(full?[]:myRecipes.filter(r=>!pendingRecipe(r)&&recipeVersions.has(String(r.id)))
+    .map(r=>[String(r.id),recipeVersions.get(String(r.id))]));
+  const rows=[];
+  let after=null;
+  do{
+    const {data,error}=await cloud.rpc('book_recipe_changes',{p_account:owner,p_known:known,p_after:after});
+    if(error) throw error;
+    if(cloudUser?.id!==owner||generation!==mealAccountGeneration) throw Error('Аккаунт изменился');
+    if(!Array.isArray(data)) throw Error('Не удалось получить библиотеку');
+    rows.push(...data);
+    if(data.length<80) break;
+    const next=data[data.length-1]?.recipe_id;
+    if(!next||next===after) throw Error('Неверная страница библиотеки');
+    after=next;
+  }while(true);
+  if(full) return rows;
+  // Never let an older read acknowledge a local edit. A queued write will check
+  // its original version on the server, even if it was created while offline.
+  const local=new Map(myRecipes.map(r=>[String(r.id),r]));
+  const accepted=rows.filter(row=>{
+    const id=String(row.recipe_id), cached=local.get(id);
+    if(recipeWrites.has(id)||recipeVersions.get(id)!==loadedVersions.get(id)) return false;
+    if(cached&&(String(state.editingId||'')===id||$('#labelForm')?.dataset.editId===id))return false;
+    if(cached&&pendingRecipe(cached)){
+      // An upgraded cache without version markers may contain unsent edits.
+      const cloudTime=recipeStamp(row.recipe_data);
+      if(recipeVersions.has(id)||pendingFromDisk.has(id)||recipeStamp(cached)>cloudTime) return false;
+    }
+    recipeVersions.set(id,row.updated_at);
+    if(row.recipe_data?.deletedAt) local.delete(id);
+    return true;
+  });
+  const changed=userRecipesFromCloudRows(accepted);
+  const titles=new Map(changed.map(r=>[normalizedRecipeTitle(r.title),String(r.id)]));
+  for(const [id,r] of local){
+    const competing=titles.get(normalizedRecipeTitle(r.title));
+    if(competing&&competing!==id&&pendingRecipe(r)){
+      local.set(id,{...r,title:r.title+' · Моя правка '+crypto.randomUUID().slice(0,6),updatedAt:new Date().toISOString()});
+      hasConflictCopy=true;
+      bookNotice('В облаке уже есть другое блюдо с таким названием. Ваша версия отмечена как «Моя правка».');
+    }
+  }
+  for(const rec of changed){
+    local.set(String(rec.id),rec);
+    confirmedRecipeStamps.set(String(rec.id),recipeStamp(rec));
+  }
+  myRecipes=withoutLegacyDuplicateRecipes([...local.values()]).sort((a,b)=>recipeStamp(b)-recipeStamp(a));
+  queuePersonalCacheSave();
+  return myRecipes.slice();
+}
+function preserveBookConflict(id,remote,rev){
+  const local=myRecipes.find(r=>String(r.id)===id);
+  if(!local) return;
+  hasConflictCopy=true;
+  const copyId='local-'+crypto.randomUUID();
+  const copy={...local,id:copyId,title:local.title+' · Моя правка '+copyId.slice(6,12),updatedAt:new Date().toISOString()};
+  const records=userRecipesFromCloudRows(remote?[{recipe_id:id,recipe_data:remote,updated_at:rev}]:[]);
+  if(records.length){
+    recipeVersions.set(id,rev);
+    confirmedRecipeStamps.set(id,recipeStamp(records[0]));
+  }else{recipeVersions.delete(id);confirmedRecipeStamps.delete(id);}
+  myRecipes=[copy,...records,...myRecipes.filter(r=>String(r.id)!==id)];
+  persistPersonalCache();
+  renderMyRecipes();
+  bookNotice('На другом устройстве рецепт изменился. Ваша версия сохранена отдельно с пометкой «Моя правка».');
+  return copy;
 }
 async function saveUserRecipeToCloud(recipe,{silent=false}={}){
   if(!cloud||!cloudUser||!recipe?.id) return false;
-  try{
-    const row={user_id:cloudUser.id,recipe_id:String(recipe.id),recipe_data:recipe,updated_at:recipe.updatedAt||new Date().toISOString()};
-    const {error}=await cloud.from(CLOUD_USER_RECIPE_TABLE).upsert(row,{onConflict:'user_id,recipe_id'});
-    if(error) throw error;
+  const owner=cloudUser.id,generation=mealAccountGeneration,id=String(recipe.id),isDelete=!!recipe.deletedAt;
+  const current=()=>owner===cloudUser?.id&&generation===mealAccountGeneration;
+  const prior=recipeWrites.get(id);
+  const write=async()=>{
+    if(!current())return false;
+    // Send the same normalized object that is in the offline queue. Otherwise
+    // a lost ACK followed by nutrition recalculation looks like a second edit.
+    const snapshot=isDelete?recipe:myRecipes.find(r=>String(r.id)===id&&recipeStamp(r)===recipeStamp(recipe));
+    if(!snapshot)return false;
+    const {data,error}=await cloud.rpc('save_book_recipe',{
+      p_account:owner,p_id:id,p_expected:recipeVersions.get(id)||null,p_recipe:snapshot
+    });
+    if(!current())return false;
+    if(error)throw error;
+    if(data?.status==='conflict'){
+      if(isDelete){
+        cloudLibraryLoadedForUser=null;
+        bookNotice('Рецепт уже изменён на другом устройстве. Обновите коллекцию перед удалением.',()=>ensureCloudLibraryLoaded());
+        return false;
+      }
+      const copy=preserveBookConflict(id,data.recipe_data,data.updated_at);
+      return copy?saveUserRecipeToCloud(copy,{silent:true}):false;
+    }
+    if(data?.status!=='saved'||!data.updated_at)throw Error('Нет подтверждения записи');
+    pendingFromDisk.delete(id);
+    recipeVersions.set(id,data.updated_at);
+    confirmedRecipeStamps.set(id,recipeStamp(recipe));
+    persistPersonalCache();
     if(!silent) cloudStatus('Рецепт сохранён в облаке.');
+    if(!isDelete&&!myRecipes.some(pendingRecipe)&&!libraryRetryTimer&&!hasConflictCopy){
+      bookNotice('Сохранено в облаке.');
+    }
     return true;
-  }catch(error){console.warn('User recipe save failed',error);if(!silent) cloudStatus('Не удалось сохранить рецепт: '+cloudErrorMessage(error));return false;}
+  };
+  const task=(prior||Promise.resolve()).then(write).catch(error=>{
+    if(current()&&!isDelete)retryBookSync(error);
+    return false;
+  }).finally(()=>{if(recipeWrites.get(id)===task)recipeWrites.delete(id)});
+  recipeWrites.set(id,task);
+  return task;
 }
 async function deleteUserRecipeFromCloud(recipeId,{silent=false}={}){
   if(!cloud||!cloudUser||!recipeId) return false;
@@ -3269,19 +3848,27 @@ async function deleteUserRecipeFromCloud(recipeId,{silent=false}={}){
 }
 async function syncUserRecipeLibraryToCloud(recipes,{removeMissing=false}={}){
   if(!cloud||!cloudUser) return false;
-  const owner=cloudUser.id;
+  const owner=cloudUser.id,generation=mealAccountGeneration;
+  const current=()=>owner===cloudUser?.id&&generation===mealAccountGeneration;
   const list=withoutLegacyDuplicateRecipes(recipes);
-  const rows=list.map(recipe=>({user_id:cloudUser.id,recipe_id:String(recipe.id),recipe_data:recipe,updated_at:recipe.updatedAt||new Date().toISOString()}));
-  for(let offset=0;offset<rows.length;offset+=40){
-    if(cloudUser?.id!==owner) return false;
-    const {error}=await cloud.from(CLOUD_USER_RECIPE_TABLE).upsert(rows.slice(offset,offset+40),{onConflict:'user_id,recipe_id'});
-    if(error) throw error;
+  // Import may replace only records observed before the confirmation. It may
+  // never remove an unseen recipe that was added on another device.
+  const baseline=removeMissing?[...recipeVersions].filter(([k])=>!deletedRecipeTimes.has(k)):[];
+  for(const item of list){
+    if(!current())return false;
+    const inFlight=recipeWrites.get(String(item.id));
+    if(inFlight&&!(await inFlight)) return false;
+    if(!current())return false;
+    if(!removeMissing&&!pendingRecipe(item))continue;
+    if(!await saveUserRecipeToCloud(item,{silent:true}))return false;
   }
   if(removeMissing){
-    if(cloudUser?.id!==owner) return false;
-    const current=await loadUserRecipesFromCloud();
     const keep=new Set(list.map(recipe=>String(recipe.id)));
-    await Promise.all(current.filter(recipe=>!keep.has(String(recipe.id))).map(recipe=>deleteUserRecipeFromCloud(recipe.id,{silent:true})));
+    for(const [id,version] of baseline){
+      if(!current())return false;
+      if(recipeVersions.get(id)!==version||recipeWrites.has(id))continue;
+      if(!keep.has(id)&&!await deleteUserRecipeFromCloud(id,{silent:true}))return false;
+    }
   }
   return true;
 }
@@ -3303,6 +3890,7 @@ async function loadRecipeOverrideFromCloud(recipeId,{silent=true}={}){
         .eq('recipe_id',id)
         .maybeSingle();
       if(error) throw error;
+      if(key!==recipeOverrideCloudKey(id)) return false;
       recipeOverrideCloudLoaded.add(key);
       if(!data?.recipe_data||typeof data.recipe_data!=='object') return false;
       const next=Object.assign({},data.recipe_data,{updatedAt:data.recipe_data.updatedAt||data.updated_at||null});
@@ -3328,6 +3916,7 @@ async function saveRecipeOverrideToCloud(recipeId,recipeData){
     const row={user_id:cloudUser.id,recipe_id:id,recipe_data:recipeData,updated_at:new Date().toISOString()};
     const {error}=await cloud.from(CLOUD_RECIPE_OVERRIDE_TABLE).upsert(row,{onConflict:'user_id,recipe_id'});
     if(error) throw error;
+    if(cloudUser?.id!==row.user_id) return false;
     recipeOverrides[id]=recipeData;
     recipeOverrideCloudLoaded.add(recipeOverrideCloudKey(id));
     invalidateCatalogRecipeCache();
@@ -3338,10 +3927,12 @@ async function saveRecipeOverrideToCloud(recipeId,recipeData){
 }
 async function deleteRecipeOverrideFromCloud(recipeId){
   if(!cloud||!cloudUser) return false;
+  const owner=cloudUser.id;
   const id=canonicalRecipeId(recipeId,'base');
   try{
     const {error}=await cloud.from(CLOUD_RECIPE_OVERRIDE_TABLE).delete().eq('user_id',cloudUser.id).eq('recipe_id',id);
     if(error) throw error;
+    if(cloudUser?.id!==owner) return false;
     delete recipeOverrides[id];
     recipeOverrideCloudLoaded.add(recipeOverrideCloudKey(id));
     invalidateCatalogRecipeCache();
@@ -3360,7 +3951,7 @@ function applyCloudPayload(data,{replace=false,silent=true}={}){
     if(data.app_state && typeof data.app_state==='object'){
       if(data.app_state.profile && typeof data.app_state.profile==='object') rememberCloudProfile(data.app_state.profile);
       if(data.app_state.theme && data.app_state.theme!==state.theme){state.theme=data.app_state.theme; setTheme();}
-      if(Array.isArray(data.app_state.likedRecipes)) state.likedRecipes=normalizeLikedRecipes(data.app_state.likedRecipes);
+      if(!pendingLikedRecipes&&Array.isArray(data.app_state.likedRecipes)) state.likedRecipes=normalizeLikedRecipes(data.app_state.likedRecipes);
       if(data.app_state.encyTab) state.encyTab=data.app_state.encyTab;
       if(data.app_state.mealPlan && typeof data.app_state.mealPlan==='object'){
         legacyMealPlanPending=mergeMealPlans(legacyMealPlanPending,data.app_state.mealPlan);
@@ -3404,7 +3995,7 @@ async function ensureCloudLibraryLoaded({silent=true}={}){
   if(cloudLibraryLoad?.userId===cloudUser.id) return cloudLibraryLoad.promise;
   const userId=cloudUser.id;
   const promise=syncCloudDataAfterLogin({silent,reason:'personal-view'}).then(result=>{
-    if(cloudUser?.id===userId) cloudLibraryLoadedForUser=userId;
+    if(result&&cloudUser?.id===userId) cloudLibraryLoadedForUser=userId;
     return result;
   }).finally(()=>{if(cloudLibraryLoad?.promise===promise) cloudLibraryLoad=null;});
   cloudLibraryLoad={userId,promise};
@@ -3425,11 +4016,12 @@ async function syncCloudShellAfterLogin({silent=true}={}){
       try{
         if(shell.profile&&typeof shell.profile==='object') rememberCloudProfile(shell.profile);
         if(shell.theme&&shell.theme!==state.theme){state.theme=shell.theme;setTheme();}
-        if(Array.isArray(shell.likedRecipes)) state.likedRecipes=normalizeLikedRecipes(shell.likedRecipes);
+        if(!pendingLikedRecipes&&Array.isArray(shell.likedRecipes)) state.likedRecipes=normalizeLikedRecipes(shell.likedRecipes);
         if(shell.encyTab) state.encyTab=shell.encyTab;
         localStorage.setItem(STORAGE_STATE_KEY,JSON.stringify(publicStateForStorage()));
       }finally{cloudSyncApplying=false;}
       if(data.updated_at) rememberCloudSyncedAt(data.updated_at);
+      if(pendingProfileEdits||pendingLikedRecipes) queueCloudSave();
       updateStats();
       updateHomeMeta();
       updateCabinetInfo();
@@ -3446,52 +4038,42 @@ async function syncCloudShellAfterLogin({silent=true}={}){
   cloudShellSync={userId,promise};
   return promise;
 }
-async function runCloudDataAfterLogin({silent=true,reason='login'}={}){
+async function runCloudDataAfterLogin({silent=true}={}){
   if(!cloud || !cloudUser) return false;
-  const owner=cloudUser.id;
+  const owner=cloudUser.id,generation=mealAccountGeneration;
+  const current=()=>owner===cloudUser?.id&&generation===mealAccountGeneration;
+  const retrying=libraryRetryDelay>5000||!!libraryRetryTimer;
   try{
+    // All legacy IDs were reconciled before rollout. Keep the old column in
+    // place for rollback, but don't download it on every visit.
     const [{data,error},rowRecipes]=await Promise.all([
-      cloud.from(CLOUD_TABLE).select('app_state,my_recipes,updated_at').eq('user_id',cloudUser.id).maybeSingle(),
+      cloud.from(CLOUD_TABLE).select('app_state,updated_at').eq('user_id',owner).maybeSingle(),
       loadUserRecipesFromCloud()
     ]);
     if(error) throw error;
-    if(cloudUser?.id!==owner) return false;
-    if(!data&&rowRecipes.length){
-      await saveCloudData({silent:true});
-      const result=applyCloudPayload({app_state:{},my_recipes:rowRecipes,updated_at:null},{replace:false,silent});
-      await migrateLegacyMealPlan();
-      await flushDirtyMealDays();
-      invalidateMealMonths();
-      if(!silent) cloudStatus(`Загружено из облака: ${result.localCount} ${plural(result.localCount,['рецепт','рецепта','рецептов'])}.`);
-      return true;
-    }
-    if(!data){
-      await saveCloudData({silent:true});
-      await syncUserRecipeLibraryToCloud(myRecipes);
-      await migrateLegacyMealPlan();
-      await flushDirtyMealDays();
-      invalidateMealMonths();
-      if(!silent) cloudStatus(myRecipes.length?'Локальные рецепты сохранены в облако для этого аккаунта.':'Облачных рецептов для этого аккаунта пока нет.');
-      return false;
-    }
-    const legacyRecipes=withoutLegacyDuplicateRecipes(data.my_recipes);
-    const cloudRecipes=mergeRecipeLists(rowRecipes,legacyRecipes);
-    const result=applyCloudPayload(Object.assign({},data,{my_recipes:cloudRecipes}),{replace:false,silent});
-    const remoteTimes=new Map(rowRecipes.map(r=>[String(r.id),recipeStamp(r)]));
-    const pending=myRecipes.filter(r=>!remoteTimes.has(String(r.id))||recipeStamp(r)>remoteTimes.get(String(r.id)));
-    if(pending.length) await syncUserRecipeLibraryToCloud(pending);
-    if(cloudUser?.id!==owner) return false;
+    if(!current())return false;
+    if(!data&&!await saveCloudData({silent:true}))throw Error("Настройки не сохранены");
+    if(!current())return false;
+    applyCloudPayload({...(data||{}),my_recipes:rowRecipes},{replace:false,silent});
+    const pending=myRecipes.filter(pendingRecipe);
+    if(pending.length&&!await syncUserRecipeLibraryToCloud(pending))return false;
+    if(!current()) return false;
     await migrateLegacyMealPlan();
+    if(!current())return false;
     await flushDirtyMealDays();
+    if(!current()) return false;
     invalidateMealMonths();
-    if(result.changed){
-      if(!silent) cloudStatus(`Синхронизация выполнена: на устройстве ${result.localCount} ${plural(result.localCount,['рецепт','рецепта','рецептов'])}.`);
-      saveCloudData({silent:true}).catch(e=>console.warn('Merged settings save failed',e));
-    }else if(!silent){
-      cloudStatus(result.cloudCount?`Синхронизация проверена: ${result.cloudCount} ${plural(result.cloudCount,['рецепт','рецепта','рецептов'])} уже на устройстве.`:'В облаке пока нет сохранённых рецептов.');
-    }
+    if(!pendingProfileEdits&&!pendingLikedRecipes)stopLibraryRetry();
+    if(retrying&&!hasConflictCopy&&!myRecipes.some(pendingRecipe)&&!pendingProfileEdits&&!pendingLikedRecipes)bookNotice('Рецепты синхронизированы.');
+    if(!silent) cloudStatus('Библиотека синхронизирована.');
     return true;
-  }catch(error){console.warn('Cloud sync failed',error); if(!silent) cloudStatus('Не удалось синхронизировать рецепты: '+cloudErrorMessage(error)); return false;}
+  }catch(error){
+    if(current()){
+      retryBookSync(error);
+      if(!silent) cloudStatus('Не удалось синхронизировать рецепты. Повторим автоматически.');
+    }
+    return false;
+  }
 }
 async function fetchCloudProfile({silent=true}={}){
   if(!cloud || !cloudUser) return false;
@@ -3509,14 +4091,6 @@ async function fetchCloudProfile({silent=true}={}){
     if(!silent) cloudStatus('Соединение есть. Облачный профиль пока пуст. Новые данные будут синхронизироваться автоматически.');
     return false;
   }catch(error){console.warn(error); if(!silent) cloudStatus('Не удалось загрузить профиль: '+cloudErrorMessage(error)); return false;}
-}
-async function ensureCloudRow(){
-  if(!cloud || !cloudUser) return false;
-  const snap=cloudSnapshot();
-  const row={user_id:cloudUser.id,app_state:snap.state,updated_at:new Date().toISOString()};
-  const {error}=await cloud.from(CLOUD_TABLE).upsert(row,{onConflict:'user_id'});
-  if(error) throw error;
-  return true;
 }
 async function checkCloudConnection(){
   if(!cloud){cloudStatus('Supabase SDK или REST-клиент не инициализирован. Проверьте интернет-соединение.'); return false;}
@@ -3542,28 +4116,46 @@ async function checkCloudConnection(){
   finally{setCloudBusy(false);}
 }
 async function saveCloudData({silent=false}={}){
-  if(!cloud || !cloudUser){if(!silent) cloudStatus('Сначала войдите в аккаунт.'); return false;}
-  try{
-    if(!silent) setCloudBusy(true,'Сохраняю данные в облако...');
-    const snap=cloudSnapshot();
-    const {error}=await cloud.from(CLOUD_TABLE).upsert({user_id:cloudUser.id,app_state:snap.state,updated_at:new Date().toISOString()},{onConflict:'user_id'});
-    if(error) throw error;
-    if(!silent) cloudStatus(`Сохранено в облако: ${new Date().toLocaleString('ru-RU')}.`);
+  if(!cloud||!cloudUser)return false;
+  const owner=cloudUser.id,generation=mealAccountGeneration;
+  const current=()=>owner===cloudUser?.id&&generation===mealAccountGeneration;
+  const edits=pendingProfileEdits,snap=cloudSnapshot().state;
+  const changes={theme:snap.theme,encyTab:snap.encyTab,mealStorageVersion:2};
+  if(edits)changes.profile=snap.profile;
+  if(pendingLikedRecipes)changes.likedRecipes=snap.likedRecipes;
+  const send=async()=>{
+    if(!current())return false;
+    const {data,error}=await cloud.rpc('patch_book_settings',{p_account:owner,p_changes:changes});
+    if(!current())return false;
+    if(error||data?.status!=='saved')throw error||Error('Не удалось сохранить настройки');
+    if(edits===pendingProfileEdits) pendingProfileEdits=null;
+    if(changes.likedRecipes&&JSON.stringify(changes.likedRecipes)===JSON.stringify(normalizeLikedRecipes(state.likedRecipes))) pendingLikedRecipes=false;
+    queuePersonalCacheSave();
+    if(!silent)cloudStatus('Настройки сохранены в облаке.');
     return true;
-  }catch(error){console.warn(error); cloudStatus('Не удалось сохранить в облако: '+cloudErrorMessage(error)); return false;}
-  finally{if(!silent) setCloudBusy(false); else renderCloudUi();}
+  };
+  settingsWrite=settingsWrite.then(send).catch(error=>{
+    if(current()){
+      if(edits||changes.likedRecipes)retryBookSync(error);
+      if(!silent)cloudStatus('Не удалось сохранить настройки. Проверьте подключение.');
+    }
+    return false;
+  });
+  return settingsWrite;
 }
 async function loadCloudData({silent=false}={}){
   if(!cloud || !cloudUser){if(!silent) cloudStatus('Сначала войдите в аккаунт.'); return false;}
   try{
     if(!silent) setCloudBusy(true,'Загружаю данные из облака...');
+    const owner=cloudUser.id;
     const [{data,error},rowRecipes]=await Promise.all([
-      cloud.from(CLOUD_TABLE).select('app_state,my_recipes,updated_at').eq('user_id',cloudUser.id).maybeSingle(),
-      loadUserRecipesFromCloud()
+      cloud.from(CLOUD_TABLE).select('app_state,updated_at').eq('user_id',owner).maybeSingle(),
+      fetchBookChanges(true)
     ]);
     if(error) throw error;
     if(!data&&!rowRecipes.length){cloudStatus('В облаке пока нет сохранённых данных. Новые данные будут синхронизироваться автоматически.'); return false;}
-    const cloudRecipes=mergeRecipeLists(rowRecipes,data?.my_recipes);
+    if(owner!==cloudUser?.id)return false;
+    const cloudRecipes=rowRecipes.filter(r=>!r.recipe_data?.deletedAt);
     const count=cloudRecipes.length;
     if(!silent){
       const when=data?.updated_at?new Date(data.updated_at).toLocaleString('ru-RU'):'без даты';
@@ -3572,7 +4164,10 @@ async function loadCloudData({silent=false}={}){
     }
     cloudSyncApplying=true;
     try{
-      myRecipes=withoutLegacyDuplicateRecipes(cloudRecipes);
+      resetRecipeSync();confirmedRecipeStamps.clear();
+      myRecipes=userRecipesFromCloudRows(rowRecipes);
+      for(const row of rowRecipes)recipeVersions.set(String(row.recipe_id),row.updated_at);
+      for(const recipe of myRecipes)confirmedRecipeStamps.set(String(recipe.id),recipeStamp(recipe));
       if(data?.app_state && typeof data.app_state==='object'){
         const incomingState=Object.assign({},data.app_state);
         if(incomingState.mealPlan && typeof incomingState.mealPlan==='object') legacyMealPlanPending=mergeMealPlans(legacyMealPlanPending,incomingState.mealPlan);
@@ -3610,7 +4205,7 @@ function queueCloudSave(){
 }
 async function cloudSignUp(){
   if(!cloud){cloudStatus('Supabase не инициализирован. Проверьте интернет и доступ к проекту.'); return;}
-  const cred=cloudCredentials(); if(!cred) return;
+  const cred=cloudCredentials(true); if(!cred) return;
   try{
     setCloudBusy(true,'Создаю аккаунт...');
     const redirectUrl=getAuthRedirectUrl();
@@ -3636,7 +4231,10 @@ async function cloudSignUp(){
       syncCloudShellAfterLogin({silent:true}).catch(e=>console.warn('Initial settings sync failed',e));
     }else{
       localStorage.setItem(CLOUD_PENDING_CONFIRM_KEY,cred.email);
-      setAuthPlaque('Аккаунт создан. Подтвердите email в письме — после подтверждения вас вернёт в приложение.', 'success', {showResend:true});
+      clearAuthPasswordFields();
+      setAuthPlaque(secureAndroidSession
+        ?'Подтвердите почту по ссылке из письма. Затем вернитесь в приложение и войдите с паролем.'
+        :'Подтвердите почту по ссылке из письма. Для автоматического входа откройте ссылку в этом браузере.', 'success', {showResend:true});
       cloudStatus('Аккаунт создан. Если включено подтверждение email, откройте письмо от Supabase и затем войдите. Если письма нет, нажмите «Отправить письмо ещё раз».');
     }
   }
@@ -3653,6 +4251,7 @@ async function cloudSignIn(){
     const nextUser=data.user||data.session?.user||null;
     if(!nextUser) throw new Error('Supabase не вернул данные пользователя. Проверьте настройки Email Auth.');
     setCloudUser(nextUser);
+    try{localStorage.removeItem(CLOUD_PENDING_CONFIRM_KEY);}catch{}
     rememberCloudProfile({email:nextUser.email||cred.email});
     renderCloudUi();
     setAuthPlaque('', 'success');
@@ -3665,10 +4264,33 @@ async function cloudSignIn(){
   catch(error){console.warn(error); const msg=authErrorForMode(error,'login'); const raw=(error?.message||String(error||'')).toLowerCase(); setAuthPlaque(msg,'error',{showResend:raw.includes('email not confirmed')||raw.includes('confirm')}); cloudStatus('Не удалось войти: '+cloudErrorMessage(error));}
   finally{setCloudBusy(false);}
 }
-async function cloudSignOut(){
+function requestSignOut(){
+  if(!cloudUser?.id||cloudBusy) return;
+  const dialog=$('#signOutOptions');
+  $('#clearSignOutExtras').checked=false;
+  $('#signOutWarning').hidden=true;
+  $('#confirmSignOut').textContent='Выйти';
+  dialog.showModal();
+}
+function removeLocalExtras(owner){
+  if(!owner) return;
+  // Only these two local-only categories. Never discard queued cloud writes,
+  // guest drafts, another account's data or the shared barcode catalogue.
+  const prefixes=['tablebook:draft:'+owner+':','tablebook:bought:'+owner+':'];
+  try{
+    for(let i=localStorage.length-1;i>=0;i--){
+      const key=localStorage.key(i);
+      if(prefixes.some(prefix=>key?.startsWith(prefix))) localStorage.removeItem(key);
+    }
+  }catch{alert('Не удалось полностью очистить черновики и отметки покупок на этом устройстве.');}
+}
+async function cloudSignOut(clearExtras=false){
+  const owner=cloudUser?.id;
+  flushPendingLocalChanges();
   if(!cloud){
     setCloudUser(null);
     resetLocalPersonalDataAfterLogout();
+    if(clearExtras===true) removeLocalExtras(owner);
     renderCloudUi();
     closeTopAuth();
     return;
@@ -3677,8 +4299,10 @@ async function cloudSignOut(){
     setCloudBusy(true,'Выхожу из аккаунта...');
     const {error}=await cloud.auth.signOut({scope:'local'});
     if(error) throw error;
+    if(cloudUser?.id && cloudUser.id!==owner) return;
     setCloudUser(null);
     resetLocalPersonalDataAfterLogout();
+    if(clearExtras===true) removeLocalExtras(owner);
     renderCloudUi();
     closeTopAuth();
     cloudStatus('Вы вышли только на этом устройстве. Сессии на других устройствах сохранены.');
@@ -3686,10 +4310,15 @@ async function cloudSignOut(){
   catch(error){console.warn(error); cloudStatus('Не удалось выйти: '+cloudErrorMessage(error));}
   finally{setCloudBusy(false);}
 }
+function showRedirectNotice(message){
+  if(!message||cloudUser) return;
+  openTopAuth('login');
+  setAuthPlaque(message,'error',{showResend:true});
+}
 async function initCloudAuth(){
   if(!cloud){renderCloudUi(); return;}
   try{
-    await processAuthRedirect();
+    const redirectNotice=await processAuthRedirect();
     const {data,error}=await cloud.auth.getSession(); if(error) throw error;
     setCloudUser(data.session?.user||null);
     renderCloudUi();
@@ -3699,9 +4328,8 @@ async function initCloudAuth(){
       syncCloudShellAfterLogin({silent:true}).catch(e=>console.warn('Initial settings sync failed',e));
     }else{
       resetLocalPersonalDataAfterLogout({silent:true});
-      if(hasAuthRedirectParams()){
-        cloudStatus('Подтверждение обработано, но сессия не сохранилась. Нажмите «Войти» и войдите с email и паролем.');
-      }else{
+      if(redirectNotice) showRedirectNotice(redirectNotice);
+      else{
         cloudStatus('Войдите в аккаунт, чтобы загрузить свои рецепты и календарь.');
       }
     }
@@ -3715,6 +4343,9 @@ async function initCloudAuth(){
         resetLocalPersonalDataAfterLogout({silent:true});
       }
     });
+    // Pasting an old email link into an already open tab may only change the
+    // fragment. It must receive exactly the same validation and URL cleanup.
+    window.addEventListener('hashchange',()=>processAuthRedirect().then(showRedirectNotice));
   }
   catch(error){console.warn(error); cloudStatus('Не удалось проверить вход Supabase: '+cloudErrorMessage(error)); renderCloudUi();}
 }
@@ -3784,7 +4415,12 @@ function flushPendingLocalChanges(){
 }
 window.addEventListener('pagehide',flushPendingLocalChanges);
 document.addEventListener('visibilitychange',()=>{if(document.hidden) flushPendingLocalChanges();});
-window.addEventListener('online',()=>{if(cloudUser&&state.mealDirtyDays?.length) flushDirtyMealDays();});
+window.addEventListener('online',()=>{
+  if(!cloudUser)return;
+  if(pendingProfileEdits||pendingLikedRecipes)queueCloudSave();
+  if(myRecipes.some(pendingRecipe)||libraryRetryTimer||libraryRetryDelay>5000)syncCloudDataAfterLogin({silent:true});
+  else if(state.mealDirtyDays?.length)flushDirtyMealDays();
+});
 function myCategoryCounts(){const map={}; categoryOrder.forEach(c=>map[c]=0); personalDishes().forEach(r=>{const cat=r.category||'Горячие блюда'; map[cat]=(map[cat]||0)+1;}); return map;}
 function fillMyCategory(){const sel=$('#myCategory'); if(sel) sel.innerHTML=categoryOrder.map(c=>`<option value="${c}">${c}</option>`).join('')}
 function showMyLibrary(render=true){endRecipeDraft();const lib=$('#myLibrary'), editor=$('#myRecipeEditor'); if(lib) lib.hidden=false; if(editor) editor.hidden=true; state.editingId=null; const title=$('#formTitle'); if(title) title.textContent='Создание рецепта'; saveState(); if(render) renderMyRecipes();}
@@ -4691,7 +5327,7 @@ function saveCustomRecipe(){
   const nowIso=new Date().toISOString();
   const editingId=state.editingId||null;
   const oldRecipe=editingId?myRecipes.find(x=>x.id===editingId):null;
-  if(myRecipes.some(r=>r.id!==editingId&&(isPersonalProduct(r)||isPersonalProduct(oldRecipe))&&normalizedRecipeTitle(r.title)===normalizedRecipeTitle(title))) return alert('В коллекции уже есть запись с таким названием.');
+  if(myRecipes.some(r=>r.id!==editingId&&normalizedRecipeTitle(r.title)===normalizedRecipeTitle(title))) return alert('В коллекции уже есть запись с таким названием. Уточните название, чтобы сохранить обе версии.');
   const rec={
     ...oldRecipe,
     labelProduct:false,
@@ -5582,7 +6218,7 @@ window.addEventListener?.('unhandledrejection',event=>{
 
 bindClick('topLoginBtn',()=>openTopAuth('login'));
 bindClick('topRegisterBtn',()=>openTopAuth($('#topAuthPanel').dataset.mode==='register'?'login':'register'));
-bindClick('topLogoutBtn',cloudSignOut);
+bindClick('topLogoutBtn',requestSignOut);
 bindClick('topAuthClose',closeTopAuth);
 bindClick('topPanelSignIn',topCloudSignIn);
 bindClick('topPanelSignUp',topCloudSignUp);
@@ -5590,7 +6226,20 @@ bindClick('topResendConfirm',resendConfirmationEmail);
 const topStatusEl=bindClick('topAuthStatus',()=>openTopAuth('cabinet'));
 if(topStatusEl) topStatusEl.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();openTopAuth('cabinet');}};
 ['topCloudNickname','topCloudEmail','topCloudPassword'].forEach(id=>{const el=$('#'+id); if(el) el.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault(); const mode=$('#topAuthPanel')?.dataset.mode; if(mode==='register') topCloudSignUp(); else topCloudSignIn();}});});
-bindClick('cabinetSignOut',cloudSignOut);
+bindClick('cabinetSignOut',requestSignOut);
+bindClick('cancelSignOut',()=>$('#signOutOptions').close());
+bindInput('clearSignOutExtras',event=>{
+  $('#signOutWarning').hidden=!event.target.checked;
+  $('#confirmSignOut').textContent=event.target.checked?'Выйти и очистить':'Выйти';
+});
+bindClick('confirmSignOut',()=>{
+  const dialog=$('#signOutOptions');
+  if(!dialog.open||!cloudUser?.id||cloudBusy) return;
+  dialog.close();
+  cloudSignOut($('#clearSignOutExtras').checked);
+});
+$('#signOutOptions')?.addEventListener('click',e=>e.stopPropagation());
+$('#signOutOptions')?.addEventListener('keydown',e=>{if(e.key==='Escape') e.stopPropagation();});
 bindClick('cabinetSettingsBtn',openAccountSettings);
 bindClick('cabinetUserEmail',openAccountSettings);
 bindClick('accountBackBtn',openCabinetHome);
@@ -5599,7 +6248,7 @@ bindClick('accountSaveNickname',saveNickname);
 document.querySelectorAll('input[name="settingsSex"]').forEach(input=>input.addEventListener('change',()=>renderProfileEnergyEstimate()));
 bindClick('cloudSignIn',cloudSignIn);
 bindClick('cloudSignUp',cloudSignUp);
-bindClick('cloudSignOut',cloudSignOut);
+bindClick('cloudSignOut',requestSignOut);
 bindClick('themeBtn',()=>{const b=$('#themeBtn'); if(!b) return; b.classList.remove('tapped','theme-morph'); void b.offsetWidth; b.classList.add('tapped','theme-morph'); state.theme=state.theme==='dark'?'light':'dark'; saveState(); setTheme(); vibe([12,24,12]); setTimeout(()=>b.classList.remove('tapped'),180); setTimeout(()=>b.classList.remove('theme-morph'),460);});
 function updateBookNav(page){
   $('#navMore').setAttribute('aria-expanded','false');

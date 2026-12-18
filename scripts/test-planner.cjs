@@ -108,8 +108,8 @@ const {chromium}=require('playwright'),fs=require('node:fs'),assert=require('nod
       addListener:(event,fn)=>window.notifyVersion=fn,available:async()=>({version:'1.2.3'}),check:async()=>{window.updateClicked=true}
     }}}
   })
-  await p.addStyleTag({path:'css/android-updates.css'})
-  await p.addScriptTag({path:'scripts/android-updates.js'})
+  await p.addStyleTag({url:'/css/android-updates.css'})
+  await p.addScriptTag({url:'/scripts/android-updates.js'})
   await p.waitForSelector('#updateNotice')
   assert.match(await p.innerText('#updateNotice'),/1\.2\.3/)
   await click('#updateNow')

@@ -1,0 +1,35 @@
+body:has(.privacy-dialog[open]){overflow:hidden}
+body dialog.privacy-dialog{
+  box-sizing:border-box;width:min(36rem,calc(100% - 24px));max-width:none;
+  max-height:calc(100vh - 40px);max-height:calc(100dvh - 40px);margin:auto;
+  padding:clamp(16px,4vw,24px);overflow:auto;overscroll-behavior:contain;
+  color:var(--tb-ink);background:var(--tb-paper);border:1px solid var(--tb-rule);
+  border-radius:20px;text-align:left;font:1rem/1.5 var(--ui);overflow-wrap:anywhere
+}
+.privacy-dialog::backdrop{background:rgb(8 25 36 / .6)}
+.privacy-dialog header{
+  position:sticky;top:calc(-1 * clamp(16px,4vw,24px));z-index:1;
+  display:flex;gap:12px;align-items:center;justify-content:space-between;
+  background:var(--tb-paper);padding:12px 0;margin-top:-12px;border-bottom:1px solid var(--tb-rule)
+}
+.privacy-dialog header button.btn{flex:0 0 44px;min-height:44px;padding:0;font-size:1.35rem}
+.privacy-dialog h2,.privacy-dialog h3{font:600 1.3rem/1.3 var(--tb-serif);margin:0;color:inherit}
+#privacyTitle{font-size:clamp(16px,5vw,1.3rem)!important;line-height:1.3!important}
+.privacy-dialog h3{margin-top:20px;font-size:1.1rem}
+.privacy-dialog p{margin:10px 0;font:inherit;color:inherit;text-align:left}
+.privacy-dialog p:empty{margin:0}
+.privacy-dialog [hidden],#labelForm .scan-privacy[hidden]{display:none!important}
+body button.privacy-link{
+  font:inherit;line-height:1.4;background:none;color:var(--tb-ink);text-decoration:underline;
+  text-underline-offset:3px;cursor:pointer;min-height:36px;border:0;padding:4px 0;
+  overflow-wrap:anywhere;white-space:normal;max-width:100%;text-align:inherit
+}
+body #topAuthPanel button.privacy-link{font:14px/1.4 var(--ui);grid-column:1/-1}
+body #labelForm .scan-privacy{display:block;text-align:center;grid-column:1/-1}
+.privacy-actions{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(122px,100%),1fr));gap:8px;margin-top:12px}
+.privacy-actions .btn{min-width:0;min-height:46px;padding:10px 6px;white-space:normal;font-size:1rem}
+.privacy-actions #allowScan{background:var(--pine);color:var(--on-pine)}
+@media(max-height:700px),(max-width:349px){
+  #scanDisclosure{font-size:15px;line-height:1.42}
+  #scanDisclosure p{margin:8px 0}
+}

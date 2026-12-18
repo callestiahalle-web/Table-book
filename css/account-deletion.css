@@ -1,0 +1,54 @@
+@layer winter {
+  #topAuthPanel #accountDeleteBtn {
+    display: block;
+    margin: 12px auto 0;
+    padding: 10px 16px;
+    min-height: 44px;
+    border: 0;
+    background: transparent;
+    color: var(--berry);
+    font: 500 15px/1.35 var(--ui);
+    text-decoration: underline;
+    text-underline-offset: .2em;
+  }
+  #accountDeletion {
+    box-sizing: border-box;
+    max-height: 88vh;
+    max-height: calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 36px);
+    width: min(440px, calc(100% - 24px));
+    padding: clamp(16px, 5vw, 24px);
+    border-radius: 20px;
+    border: 1px solid var(--tb-rule);
+    background: var(--tb-field);
+    color: var(--tb-ink);
+    font: 400 16px/1.45 var(--ui);
+    overflow: auto;
+    overscroll-behavior: contain;
+    overflow-wrap: anywhere;
+    margin: auto;
+  }
+  #accountDeletion::backdrop { background: rgb(8 24 33 / .62); }
+  #accountDeletion header { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+  #accountDeletion h2 { margin: 0; flex: 1; font: 500 clamp(20px, 5.5vw, 25px)/1.2 var(--tb-serif); }
+  #accountDeletion .account-owner { display: block; color: var(--pine); margin-bottom: 12px; }
+  #accountDeletion section[hidden] { display: none; }
+  #accountDeletion p { margin: 12px 0; }
+  #accountDeletion :is(input, button) {
+    display: block;
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 46px;
+    margin-top: 12px;
+    padding: 10px 14px;
+    background: var(--tb-wash);
+    border: 1px solid var(--tb-rule);
+    border-radius: 12px;
+    color: var(--tb-ink);
+    font: 500 16px/1.35 var(--ui);
+    white-space: normal;
+  }
+  #accountDeletion header button { margin: 0; flex: 0 0 46px; padding: 2px; font-size: 24px; }
+  #accountDeletion button:is([data-choice="continue"],[data-choice="cancel"]) { background: var(--pine); color: var(--on-pine); }
+  #accountDeletion button[data-choice="request"] { background: var(--berry); color: var(--tb-paper); }
+  #accountDeletion button:disabled { opacity: .6; }
+}

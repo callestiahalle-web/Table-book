@@ -62,7 +62,7 @@
     const frame = document.createElement('iframe');
     frame.id = 'kitchenFrame';
     frame.title = 'Моя кухня';
-    frame.src = './mobile/kitchen/index.html?v=hearth';
+    frame.src = './mobile/kitchen/index.html?v=hearth-privacy1';
     room = {uid: cloudUser.id, frame};
     frame.addEventListener('load', () => {
       frame.contentDocument?.addEventListener('keydown', e => {

@@ -12,7 +12,7 @@ return route.fulfill({path:file})
 })
 await page.goto('http://test.local/')
 await page.waitForSelector('#countryGrid [data-country]')
-await page.addScriptTag({path:'scripts/fixtures/weekly-menu-2026-08.js'})
+await page.addScriptTag({url:'/scripts/fixtures/weekly-menu-2026-08.js'})
 const result=await page.evaluate(async()=>{
   const check=(test,msg)=>{if(!test) throw new Error(msg)}
   const fixture=window.TABLE_BOOK_WEEKLY_MENU_20260819
@@ -92,24 +92,32 @@ await page.evaluate(async()=>{
   cloudUser={id:'offline-test'}
   cloud.from=()=>({
     select(){return this},eq(){return this},gte(){return this},lt(){return this},
-    order:wait,upsert:row=>{writes.push(row.meal_day.lunch[0].servings);return wait()}
+    order:wait
   })
+  const firstVersion='2026-12-28T15:00:00.000123+00:00',lastVersion='2026-12-28T15:00:00.000124+00:00'
+  cloud.rpc=(name,row)=>{
+    check(name==='save_meal_day'&&row.p_date===date&&row.p_account===cloudUser.id,'wrong meal RPC')
+    check(row.p_expected_updated_at===(writes.length?firstVersion:null),'wrong base version')
+    writes.push(row.p_day.lunch[0].servings)
+    return wait()
+  }
   state.mealPlan={[date]:day(2)}
   state.mealDirtyDays=[date,next]
   mealMonthCache.clear()
   const load=loadMealMonth(month)
-  const old=saveCloudMealDay(date,day(2));await Promise.resolve()
+  const old=saveCloudMealDay(date);await Promise.resolve()
   state.mealPlan[date]=day(3)
-  const latest=saveCloudMealDay(date,day(3))
+  const latest=saveCloudMealDay(date)
   check(writes.join()==='2','concurrent writes for one day')
-  pending[1]({error:null});await old
+  pending[1]({data:{status:'saved',meal_day:day(2),updated_at:firstVersion}});await old
   check(state.mealDirtyDays.includes(date),'early acknowledgement')
   await Promise.resolve()
   check(writes.join()==='2,3','write order')
-  pending[2]({error:null});await latest
+  pending[2]({data:{status:'saved',meal_day:day(3),updated_at:lastVersion}});await latest
   check(!state.mealDirtyDays.includes(date),'missing acknowledgement')
   pending[0]({data:[{meal_date:date,meal_day:day(1)},{meal_date:next,meal_day:day(2)}]})
   await load
+  check(mealVersions.get(date)===lastVersion,'stale read overwrote version')
   check(state.mealPlan[date].lunch[0].servings===3&&!state.mealPlan[next],'stale read overwrote menu')
   const failed=loadMealMonth(month,{force:true})
   pending[3]({error:new Error('offline')});check(!await failed,'failure not reported')

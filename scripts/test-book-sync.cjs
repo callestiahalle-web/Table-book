@@ -1,0 +1,61 @@
+// Run with PGlite 0.3.14 outside the site. No credentials. No network.
+const {PGlite}=require('@electric-sql/pglite')
+const {readFileSync}=require('node:fs')
+const {join}=require('node:path')
+const {test}=require('node:test')
+const {randomUUID}=require('node:crypto')
+const assert=require('node:assert/strict')
+const file=n=>readFileSync(join(__dirname,'..',n),'utf8')
+test('Book sync, roles, changes, write limits and two owners',async t=>{
+ const db=new PGlite()
+ t.after(()=>db.close())
+ const one=async(s,params=[])=> (await db.query(s,params)).rows[0]
+ await db.exec(`create role authenticated; create role anon; create schema auth;
+ create table auth.users(id uuid primary key);
+ create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('app.uid',true),'')::uuid $$;
+ create function auth.jwt() returns jsonb language sql stable as $$ select '{}'::jsonb $$;
+ grant usage on schema auth to authenticated,anon;
+ create schema extensions;
+ create function extensions.gen_random_uuid() returns uuid language sql as $$select pg_catalog.gen_random_uuid()$$;`)
+ await db.exec(file('supabase_setup.sql').split('create schema if not exists private;')[0])
+ await db.exec(file('supabase_barcodes.sql'))
+ await db.exec(file('supabase_kitchen.sql'))
+ await db.exec('grant all on public.user_app_state to anon,authenticated;')
+ await db.exec(file('supabase_book_sync.sql'))
+ await db.exec(file('supabase_meal_sync.sql'))
+ const a=randomUUID(),b=randomUUID()
+ await db.query('insert into auth.users values ($1),($2)',[a,b])
+ await db.exec('set role anon')
+ await assert.rejects(db.query('select * from public.user_app_state'),{code:'42501'})
+ await assert.rejects(db.query("select public.book_recipe_changes($1,'{}',null)",[a]),{code:'42501'})
+ await db.exec('reset role; set role authenticated')
+ const set=async id=>one("select set_config('app.uid',$1,false)",[id])
+ await set(a)
+ assert.equal((await one("select has_table_privilege('public.user_app_state','truncate') as x")).x,false)
+ const save=async(id,v,title)=> (await one("select public.save_book_recipe($1,'test',$2,$3) as r",[id,v,{id:'test',title}])).r
+ const load=async(id,m={})=> (await one('select public.book_recipe_changes($1,$2,null) as r',[id,m])).r
+ const first=await save(a,null,'Initial')
+ assert.equal(first.status,'saved')
+ assert.deepEqual(await save(a,null,'Initial'),first)
+ assert.deepEqual(await load(a,{test:first.updated_at}),[])
+ const next=await save(a,first.updated_at,'New')
+ assert.equal(next.status,'saved')
+ const old=await save(a,first.updated_at,'Stale')
+ assert.equal(old.status,'conflict')
+ assert.equal(old.recipe_data.title,'New')
+ assert.equal((await load(a,{test:first.updated_at})).length,1)
+ const patch=async (id,value)=>one('select public.patch_book_settings($1,$2)',[id,value])
+ await patch(a,{profile:{nickname:'test'}})
+ await patch(a,{theme:'dark'})
+ assert.equal((await one('select app_state from public.user_app_state')).app_state.profile.nickname,'test')
+ await set(b)
+ assert.deepEqual(await load(b),[])
+ for(const call of [()=>load(a),()=>save(a,next.updated_at,'Denied'),()=>patch(a,{theme:'light'})])
+   await assert.rejects(call(),{code:'42501'})
+ assert.equal((await one('select count(*)::int as n from public.user_app_state')).n,0)
+ await assert.rejects(db.query('select * from tb_guard.write_window'),{code:'42501'})
+ await set(a)
+ for(let i=0;i<88;i++)await patch(a,{theme:'dark'})
+ await assert.rejects(patch(a,{theme:'light'}),{code:'PT429'})
+ assert.equal((await one('select app_state from public.user_app_state')).app_state.theme,'dark')
+})

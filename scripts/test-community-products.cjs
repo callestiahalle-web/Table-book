@@ -16,7 +16,10 @@ const {chromium}=require('playwright'),fs=require('node:fs'),assert=require('nod
   })
   await p.goto('https://test.local/')
   await p.waitForSelector('#countryGrid button')
-  const click=s=>p.locator(s).first().click()
+  const click=async s=>{
+    await p.locator(s).first().click()
+    if(await p.isVisible('#scanDisclosure[open]'))await p.click('#allowScan')
+  }
   const shot=async(name,sel)=>{if(shots)await p.locator(sel).first().screenshot({path:shots+'/'+name+'.png'})}
 
   const approved={barcode:'4006381333931',title:'Тестовая вода',pack:500,unit:'ml',kcal:0,protein:0,fat:0,carbs:0}
