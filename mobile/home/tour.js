@@ -263,6 +263,7 @@ const Tour=(()=>{
    const interactive=!pending&&!before&&!active()&&!drag&&!Garden.locked();
    const detail=frameMode==='manual'&&focusName===view;
    id('cookbook').hidden=!(Economy.enabled&&interactive&&view==='Kitchen'&&!detail&&!Garden.closeUp());
+   id('playTable').hidden=!(Economy.enabled&&interactive&&!FinishRoom.open()&&['Living','Sofa','TV'].includes(view));
    const parent=detail?view:trail.at(-1)||parents[view];
    const other=pair[view],exit=id('stepOut'),side=id('stepSide');
    exit.hidden=!interactive||!parent||!rooms[parent];
@@ -286,6 +287,7 @@ const Tour=(()=>{
    else if(parents[view])enter(parents[view])
  };
  id('stepSide').onclick=()=>enter(pair[view],true);
+ id('playTable').onclick=()=>HomeGames.open();
  function tap(p){
    if(visible()||before||active()||pending||drag||Garden.locked()||!bg.complete||!bg.naturalWidth)return false;
    if(p.x<0||p.y<0||p.x>1||p.y>1)return false;

@@ -82,6 +82,14 @@ body.starting #house{visibility:hidden}
 #ledgerBody{overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:6px 1px}
 #ledgerBody h3{margin:18px 0 3px;font:600 18px/1.3 var(--serif);color:var(--green)}
 .ledgerRow{justify-content:space-between;gap:9px;padding:11px 0;border-bottom:1px solid var(--line)}
+.gameLink{position:relative}
+.gameLink .openGame:after{content:'';position:absolute;inset:0;border-radius:12px}
+.gameLink .openGame:active:after{background:#66865614}
+.gameLink .openGame:focus-visible:after{outline:2px solid #d29748;outline-offset:-2px}
+.gameLink [data-award]{position:relative;z-index:1}
+.award.gameLink{gap:7px}
+.award .openGame{color:var(--green);min-width:20px}
+.award .openGame svg{width:17px;transform:rotate(180deg)}
 .ledgerRow img{width:32%;max-height:104px;object-fit:contain;border-radius:12px}
 .ledgerText{flex:1;min-width:0}
 .ledgerRow strong{font-size:14px;line-height:1.2;font-weight:600}

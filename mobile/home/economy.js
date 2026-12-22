@@ -73,6 +73,12 @@ const Economy=(()=>{
        }
        say('Баланс обновился. Проверь действие ещё раз.');return null
      }
+     // The game can sit above a cookbook opened directly from the cover.
+     // Refresh its progress in place without closing the host iframe.
+     if(action==='game'&&dialog.open&&tab==='awards'&&!confirming){
+       const top=body.scrollTop;
+       busy=false;show(tab);body.scrollTop=top
+     }
      return d
    }catch(e){
      const msg=({kitchen_funds:'Не хватает монет.',kitchen_early:'Растение ещё растёт.',
@@ -160,6 +166,19 @@ const Economy=(()=>{
    },picture,/^(floor|wall)-/.test(key)?'Одна покупка для всех комнат и стилей.':'')
  }
  function go(v){cancel();Tour.enter(v)}
+ const gameNames=['Крестики-нолики','Три в ряд','Сканворд'];
+ function gameLink(row,i,inBook=false){
+   row.classList.add('gameLink');
+   const play=button('Играть',()=>{
+     if(busy)return;
+     if(!inBook)cancel();
+     HomeGames.open(i)
+   },row,inBook?'openGame':'openGame soft');
+   if(inBook)play.innerHTML=svg('left');
+   play.dataset.homeGame=i;
+   play.setAttribute('aria-haspopup','dialog');
+   play.setAttribute('aria-label','Играть · '+gameNames[i])
+ }
  function tasks(){
    const s=state(),issue=api.issue();
    const ready=s.pots.filter(p=>p&&!p.kept&&remaining(p)<=0).length;
@@ -175,9 +194,9 @@ const Economy=(()=>{
      button('Открыть',()=>show('world'),world,'soft').id='seeWorld'
    }
    el('h3','Игры в гостиной');
-   for(const [i,name] of ['Крестики-нолики','Три в ряд','Сканворд'].entries()){
+   for(const [i,name] of gameNames.entries()){
      const row=card(name,s.gameDays[i]>=api.today()?'Сегодня получено · +2 мон.':'Первая победа дня · +2 мон.');
-     button('Играть',()=>{cancel();HomeGames.open(i)},row,'soft').dataset.homeGame=i
+     gameLink(row,i)
    }
  }
  let dayTimer;
@@ -288,6 +307,7 @@ const Economy=(()=>{
        const bar=el('progress',undefined,'',m);bar.max=a.total;bar.value=a.n;bar.setAttribute('aria-label',a.name);
        el('span',a.n+' / '+a.total,'',m);el('b','+'+a.coins+' мон.','',m)
      }
+     if(a.id>=6&&a.id<=8)gameLink(row,a.id-6,true)
    }
    if(ready.length&&filter!=='locked'){el('h3','Можно забрать');ready.forEach(award)}
    if(filter==='earned'&&!earned)el('p','Первые достижения появятся здесь. Начни с посадки на подоконнике.','ledgerLead');

@@ -3982,6 +3982,7 @@ const Tour=(()=>{
    const interactive=!pending&&!before&&!active()&&!drag&&!Garden.locked();
    const detail=frameMode==='manual'&&focusName===view;
    id('cookbook').hidden=!(Economy.enabled&&interactive&&view==='Kitchen'&&!detail&&!Garden.closeUp());
+   id('playTable').hidden=!(Economy.enabled&&interactive&&!FinishRoom.open()&&['Living','Sofa','TV'].includes(view));
    const parent=detail?view:trail.at(-1)||parents[view];
    const other=pair[view],exit=id('stepOut'),side=id('stepSide');
    exit.hidden=!interactive||!parent||!rooms[parent];
@@ -4005,6 +4006,7 @@ const Tour=(()=>{
    else if(parents[view])enter(parents[view])
  };
  id('stepSide').onclick=()=>enter(pair[view],true);
+ id('playTable').onclick=()=>HomeGames.open();
  function tap(p){
    if(visible()||before||active()||pending||drag||Garden.locked()||!bg.complete||!bg.naturalWidth)return false;
    if(p.x<0||p.y<0||p.x>1||p.y>1)return false;
@@ -4123,6 +4125,12 @@ const Economy=(()=>{
        }
        say('Баланс обновился. Проверь действие ещё раз.');return null
      }
+     // The game can sit above a cookbook opened directly from the cover.
+     // Refresh its progress in place without closing the host iframe.
+     if(action==='game'&&dialog.open&&tab==='awards'&&!confirming){
+       const top=body.scrollTop;
+       busy=false;show(tab);body.scrollTop=top
+     }
      return d
    }catch(e){
      const msg=({kitchen_funds:'Не хватает монет.',kitchen_early:'Растение ещё растёт.',
@@ -4210,6 +4218,19 @@ const Economy=(()=>{
    },picture,/^(floor|wall)-/.test(key)?'Одна покупка для всех комнат и стилей.':'')
  }
  function go(v){cancel();Tour.enter(v)}
+ const gameNames=['Крестики-нолики','Три в ряд','Сканворд'];
+ function gameLink(row,i,inBook=false){
+   row.classList.add('gameLink');
+   const play=button('Играть',()=>{
+     if(busy)return;
+     if(!inBook)cancel();
+     HomeGames.open(i)
+   },row,inBook?'openGame':'openGame soft');
+   if(inBook)play.innerHTML=svg('left');
+   play.dataset.homeGame=i;
+   play.setAttribute('aria-haspopup','dialog');
+   play.setAttribute('aria-label','Играть · '+gameNames[i])
+ }
  function tasks(){
    const s=state(),issue=api.issue();
    const ready=s.pots.filter(p=>p&&!p.kept&&remaining(p)<=0).length;
@@ -4225,9 +4246,9 @@ const Economy=(()=>{
      button('Открыть',()=>show('world'),world,'soft').id='seeWorld'
    }
    el('h3','Игры в гостиной');
-   for(const [i,name] of ['Крестики-нолики','Три в ряд','Сканворд'].entries()){
+   for(const [i,name] of gameNames.entries()){
      const row=card(name,s.gameDays[i]>=api.today()?'Сегодня получено · +2 мон.':'Первая победа дня · +2 мон.');
-     button('Играть',()=>{cancel();HomeGames.open(i)},row,'soft').dataset.homeGame=i
+     gameLink(row,i)
    }
  }
  let dayTimer;
@@ -4338,6 +4359,7 @@ const Economy=(()=>{
        const bar=el('progress',undefined,'',m);bar.max=a.total;bar.value=a.n;bar.setAttribute('aria-label',a.name);
        el('span',a.n+' / '+a.total,'',m);el('b','+'+a.coins+' мон.','',m)
      }
+     if(a.id>=6&&a.id<=8)gameLink(row,a.id-6,true)
    }
    if(ready.length&&filter!=='locked'){el('h3','Можно забрать');ready.forEach(award)}
    if(filter==='earned'&&!earned)el('p','Первые достижения появятся здесь. Начни с посадки на подоконнике.','ledgerLead');
@@ -4714,7 +4736,7 @@ const HomeGames=(()=>{
  }
  function asset(name){
    if(loaded.has(name))return loaded.get(name);
-   const url='games/'+name;
+   const url='games/'+name+(name==='parlor.js'?'?v=home5':'');
    const pending=new Promise((resolve,reject)=>{
      const style=name.endsWith('.css');
      const tag=document.createElement(style?'link':'script');
@@ -4761,9 +4783,7 @@ const HomeGames=(()=>{
        },
        leave:()=>close(session)
      });
-     // Select via the same entry point as the original lounge. Its Back,
-     // replay, daily timer and disposal all remain owned by makeParlor.
-     panel.querySelector('[data-gt-game="'+index+'"]').click()
+     if(index!==null)session.games.start(index)
    }catch{
      if(active!==session)return;
      session.games?.destroy();session.games=null;
@@ -4773,8 +4793,9 @@ const HomeGames=(()=>{
      panel.querySelector('button:last-child').onclick=()=>mount(session,index)
    }
  }
- function open(index){
-   if(active||!Number.isInteger(index)||index<0||index>2||!enabled()||!Economy.state())return false;
+ function open(index=null){
+   if(active||!enabled()||!Economy.state())return false;
+   if(index!==null&&(!Number.isInteger(index)||index<0||index>2))return false;
    const dialog=document.createElement('dialog'),panel=document.createElement('div');
    dialog.id='homeGames';dialog.setAttribute('aria-label','Игры в доме');
    panel.className='cottage';
@@ -4791,7 +4812,30 @@ const HomeGames=(()=>{
    mount(session,index);
    return true
  }
- return {open,back}
+ // Centres on the common Sofa render, in image coordinates. At a distance
+ // the whole table is one target. Keep the centre board as the game list.
+ const pieces=[
+   [.319,.675,null],[.417,.683,0],[.274,.631,1],[.222,.670,2],[.373,.729,'paper']
+ ];
+ function table(p){
+   if((view!=='Living'&&view!=='Sofa')||!enabled()||!Economy.state()||
+      !bg.complete||!bg.naturalWidth)return false;
+   // The placement polygon covers only the free rim beside the games.
+   // Hit-test the printed board itself, just like the other room landmarks.
+   const w=frameW*zoom,h=frameH*zoom;
+   const [cx,cy,rx,ry]=view==='Living'?[.558,.739,.075,.052]:[.322,.684,.169,.103];
+   if(Math.abs(p.x-cx)>Math.max(rx,22/w)||Math.abs(p.y-cy)>Math.max(ry,22/h))return false;
+   if(FinishRoom.open())return true;
+   if(view==='Living'||w<440)return open();
+   let target=null,best=1;
+   for(const [x,y,game] of pieces){
+     const d=Math.hypot((p.x-x)/.051,(p.y-y)/.046);
+     if(d<best){best=d;target=game}
+   }
+   if(target==='paper'){Economy.show('paper');return true}
+   return open(target)
+ }
+ return {open,back,table}
 })();
 ;
 /* scene-ready.js */
@@ -5239,6 +5283,10 @@ function stopGesture(e,cancel=false){
    const point=local(e);
    if(pending)put(e);
    else if(before||active())exitEdit();
+   else if(HomeGames.table(point)){
+     // Opening a modal can put a game cell under the native follow-up click.
+     if(e.pointerType==='touch')lastTap={x:e.clientX,y:e.clientY}
+   }
    else if(!Garden.tap(point)&&!Tour.tap(point))exitEdit()
  }else{Tour.controls();remember()}
 }

@@ -57,7 +57,7 @@ function noughts(root,{win,finish}){
 window.makeParlor=(panel,{read, reward, leave})=>{
  let current=-1,dispose=null,round=0,pending=false,ended=false,displayDay=-1,timeout;
  const on=()=>panel.isConnected;
- const goTop=()=>{window.scrollTo(0,0);panel.querySelector('h1')?.focus({preventScroll:true});};
+ const goTop=()=>{panel.closest('dialog')?.scrollTo(0,0);panel.querySelector('h1')?.focus({preventScroll:true});};
  const check=i=>(read().gameDays?.[i]??-1)>=day();
  function header(title){
    return '<div class="gt-head"><button type="button" data-gt-back aria-label="'+(current<0?'В гостиную':'К списку игр')+'">'+ico(arrow)+'</button><h1 class="c-title" tabindex="-1">'+title+'</h1><span class="gt-money">'+coin+'<b data-gt-coins>'+read().coins+'</b></span></div>';
@@ -125,13 +125,13 @@ window.makeParlor=(panel,{read, reward, leave})=>{
    retry.addEventListener('click',e=>{if(ended&&e.target.closest('[data-gt-retry]'))payout()});
    goTop();
  }
- function back(){if(pending)return;if(current<0)leave();else hub();}
+ function back(){if(pending||current<0)leave();else hub();}
  function handle(e){
-   if(pending)return;
    const el=e.target.closest('button');
    if(!el||!panel.contains(el))return;
    const d=el.dataset;
    if('gtBack' in d)return back();
+   if(pending)return;
    if('gtGame' in d)return start(Number(d.gtGame));
    if('gtList' in d)return hub();
    if('gtReplay' in d)return start(current);
@@ -147,6 +147,6 @@ window.makeParlor=(panel,{read, reward, leave})=>{
  document.addEventListener('visibilitychange',resume);
  window.addEventListener('storage',resume);
  hub();watch();
- return {destroy,back,refresh};
+ return {destroy,back,refresh,start};
 };
 })();

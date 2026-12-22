@@ -4,7 +4,7 @@
   'use strict';
   const script=document.currentScript;
   if(script?.dataset.enabled!=='true'||window.tableBookHomeHost)return;
-  const entry=new URL('home/index.html?v=home4',script.src).href;
+  const entry=new URL('home/index.html?v=home5',script.src).href;
   const file=new URL('home/catalog.json?v=home3',script.src);
   const methods=new Set(['read','buy','expand','plant','water','pick','stow','return','keep',
     'green_clear','green_repair','green_plant','green_water','green_pick','shop','souvenir','achievement','game']);

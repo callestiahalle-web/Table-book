@@ -342,6 +342,10 @@ function stopGesture(e,cancel=false){
    const point=local(e);
    if(pending)put(e);
    else if(before||active())exitEdit();
+   else if(HomeGames.table(point)){
+     // Opening a modal can put a game cell under the native follow-up click.
+     if(e.pointerType==='touch')lastTap={x:e.clientX,y:e.clientY}
+   }
    else if(!Garden.tap(point)&&!Tour.tap(point))exitEdit()
  }else{Tour.controls();remember()}
 }
