@@ -1,0 +1,207 @@
+/* Phosphor icons. See assets/nav-icons-LICENSE.txt. */
+@layer winter {
+  body {
+    --nav-background:#174638;
+    --nav-label:#fcf2d9;
+    --nav-highlight:#ffda89;
+    --week-accent:#215849;
+    --week-on:#fffbf3;
+  }
+  body.dark {
+    --nav-background:#0c192c;
+    --nav-label:#c7d6e8;
+    --week-accent:#ffda89;
+    --week-on:#102438;
+  }
+  .book-nav .nav-icon {
+    display:none;
+    align-items:center;
+    justify-content:center;
+    flex-shrink:0;
+  }
+  .book-header .book-nav #navWheel .nav-icon {display:flex !important}
+  .book-nav button .nav-icon svg {
+    display:block;
+    pointer-events:none;
+    fill:currentColor !important;
+    stroke:none !important;
+    color:inherit !important;
+  }
+  body #shoppingPanel {scroll-margin-top:calc(var(--tb-bar,66px) + 10px)}
+  body #shoppingPanel:focus:not(:focus-visible) {outline:0}
+  body #mealview #mealCalendarPanel .week-actions {
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    gap:2px;
+    width:100% !important;
+    max-width:none !important;
+    margin:6px 0 -7px !important;
+    border-top:1px solid var(--tb-rule);
+    border-color:color-mix(in srgb,var(--tb-ink) 14%,transparent);
+  }
+  body #mealview #mealCalendarPanel .week-actions button {
+    display:flex !important;
+    align-items:center;
+    justify-content:center;
+    gap:clamp(3px,1.55cqi,8px);
+    min-height:44px !important;
+    min-width:0 !important;
+    width:auto !important;
+    margin:0 !important;
+    padding:0 clamp(2px,1.7cqi,9px) !important;
+    color:var(--week-accent) !important;
+    font:650 clamp(12px,4cqi,15px)/1.2 var(--ui) !important;
+    letter-spacing:-.015em !important;
+    border-radius:12px !important;
+    border:0 !important;
+    background:transparent !important;
+    box-shadow:none !important;
+    text-transform:none !important;
+    touch-action:manipulation;
+  }
+  body #mealview #mealCalendarPanel .week-actions button:active {
+    background:var(--tb-field) !important;
+  }
+  #mealCalendarPanel .week-actions svg {
+    width:clamp(16px,5.4cqi,21px);height:auto;flex-shrink:0;
+    fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;
+  }
+  body #mealview #navShopping #shoppingCount[hidden] {display:none !important}
+  body #mealview #navShopping #shoppingCount:not([hidden]) {
+    background:var(--week-accent) !important;
+    color:var(--week-on) !important;
+    font:760 11px/1 var(--ui) !important;
+    font-variant-numeric:tabular-nums;
+    min-width:19px;
+    flex-shrink:0;
+    height:19px;
+    padding:0 5px;
+    border-radius:100px;
+    display:inline-flex;align-items:center;justify-content:center;
+  }
+  @container meal-calendar (max-width:255px) {
+    body #mealview #mealCalendarPanel #weekCalendarMode svg {display:none}
+  }
+  @media(max-width:960px) {
+    #kitchenDialog[open]:has(> .book-nav) {padding-bottom:var(--nav-bottom) !important}
+    #kitchenDialog #kitchenFrame {min-height:0}
+    body .book-header nav.book-nav, body #kitchenDialog nav.book-nav {
+      position:fixed !important;
+      inset:auto 0 0 !important;
+      z-index:12;
+      display:grid !important;
+      height:var(--nav-bottom) !important;
+      box-sizing:border-box;
+      grid-template-columns:repeat(6,minmax(0,1fr)) !important;
+      align-items:center !important;
+      gap:0 !important;
+      margin:0 !important;
+      padding:0 max(env(safe-area-inset-right,0px),2px) env(safe-area-inset-bottom,0px) max(env(safe-area-inset-left,0px),2px) !important;
+      border:0 !important;
+      background:var(--nav-background) !important;
+      color:var(--nav-label) !important;
+      box-shadow:inset 0 1px 0 #f6db9d3b,0 -2px 14px #17372b09 !important;
+    }
+    body :is(.book-header,#kitchenDialog) nav.book-nav > button:not(.auth-popover *){
+      display:flex !important;align-items:center !important;justify-content:center !important;
+      flex-direction:column !important;
+      box-sizing:border-box;
+      height:100% !important;
+      min-height:44px !important;
+      max-height:none !important;
+      min-width:0 !important;
+      width:100% !important;
+      margin:0 !important;
+      padding:0 !important;
+      gap:2px !important;
+      font:600 clamp(10px,2.96vw,13.5px)/1.28 var(--ui) !important;
+      white-space:nowrap !important;
+      letter-spacing:-.015em !important;
+      color:var(--nav-label) !important;
+      background:transparent !important;
+      border:none !important;
+      border-radius:0 !important;
+      box-shadow:none !important;
+      touch-action:manipulation;
+      -webkit-tap-highlight-color:transparent;
+    }
+    body :is(.book-header,#kitchenDialog) nav.book-nav .wide-only {display:none !important}
+    body :is(.book-header,#kitchenDialog) nav.book-nav > button .phone-only {display:inline !important}
+    body :is(.book-header,#kitchenDialog) nav.book-nav .nav-icon {
+      display:flex !important;
+      width:min(44px,95%);
+      height:32px;
+      box-sizing:border-box;
+      border:1px solid transparent;
+      border-radius:17px;
+      transition:background-color .15s, border-color .15s;
+    }
+    body :is(.book-header,#kitchenDialog) nav.book-nav > button .nav-icon svg {
+      width:26px !important;
+      height:26px !important;
+      fill:currentColor !important;
+      stroke:none !important;
+      color:inherit !important;
+    }
+    body :is(.book-header,#kitchenDialog) nav.book-nav > button:is([aria-current],[aria-expanded=true]),
+    body :is(.book-header,#kitchenDialog) nav.book-nav:has(#extraLinks [aria-current]) > #navMore,
+    body :is(.book-header,#kitchenDialog) nav.book-nav > button:active {
+      color:var(--nav-highlight) !important;font-weight:800 !important;
+    }
+    body :is(.book-header,#kitchenDialog) nav.book-nav > button:is([aria-current],[aria-expanded=true],:active) .nav-icon,
+    body :is(.book-header,#kitchenDialog) nav.book-nav:has(#extraLinks [aria-current]) > #navMore .nav-icon {
+      background:#ffdf932f;
+      background:color-mix(in srgb,var(--nav-highlight) 20%,transparent);
+      border-color:var(--nav-highlight);
+      border-color:color-mix(in srgb,var(--nav-highlight) 76%,transparent);
+    }
+    body :is(.book-header,#kitchenDialog) nav.book-nav > button:focus-visible {
+      outline:2px solid var(--nav-highlight) !important;
+      outline-offset:-4px;
+    }
+    body :is(.book-header,#kitchenDialog) nav.book-nav #extraLinks{
+      background:var(--tb-field) !important;
+      color:var(--tb-ink) !important;
+      max-width:calc(100vw - 20px);
+    }
+    body :is(.book-header,#kitchenDialog) nav.book-nav #extraLinks > button {
+      display:flex !important;
+      justify-content:center;align-items:center;
+      padding:12px 18px !important;
+      border:0 !important; border-radius:12px !important;box-shadow:none !important;
+      min-height:44px !important;
+      background:none !important;
+      font:600 clamp(14px,4vw,16px)/1.3 var(--ui) !important;
+      color:var(--tb-ink) !important;
+    }
+    body :is(.book-header,#kitchenDialog) nav.book-nav #extraLinks > button[aria-current] {
+      background:var(--sage) !important;
+    }
+  }
+  @media(max-height:460px) and (min-width:560px) and (max-width:960px) {
+    body {--nav-bottom:calc(48px + env(safe-area-inset-bottom,0px))}
+    body :is(.book-header,#kitchenDialog) nav.book-nav > button:not(.auth-popover *) {
+      flex-direction:row !important;
+      font-size:11px !important;
+      gap:3px !important;
+    }
+    body :is(.book-header,#kitchenDialog) nav.book-nav > button .nav-icon {
+      width:30px;
+      height:28px;
+    }
+    body :is(.book-header,#kitchenDialog) nav.book-nav > button .nav-icon svg {
+      width:20px !important;
+      height:20px !important;
+    }
+  }
+  @media(max-width:350px){
+    #mealDayTitle {text-wrap:balance}
+    body :is(.book-header,#kitchenDialog) nav.book-nav > button:not(.auth-popover *) {
+      font-size:clamp(9px,3vw,10.5px) !important;
+    }
+  }
+  @media(min-width:961px) and (max-width:1080px){
+    body .book-header .book-nav:has(#kitchenMenu) {--gap:10px !important}
+  }
+}

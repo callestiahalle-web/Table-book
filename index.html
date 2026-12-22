@@ -26,7 +26,7 @@
 <script src="./js/chef-food-reference.js?v=20261212-kbju1" defer></script>
 <script src="./js/nutrition-additions.js?v=20261212-kbju1" defer></script>
 <script src="./js/nutrition-measures.js?v=20261213-30" defer></script>
-<script src="./js/app.js?v=home1" fetchpriority="high" defer></script>
+<script src="./js/app.js?v=home2" fetchpriority="high" defer></script>
 <script src="./js/barcode-digits.js?v=39" defer></script>
 <script src="./js/privacy.js?v=20261218-privacy1" defer></script>
 <script src="./js/product-scan.js?v=20261218-privacy1" defer></script>
@@ -35,7 +35,7 @@
 <script src="./js/account-deletion.js?v=20261218-privacy1" defer></script>
 <script src="./js/food-wheel.js?v=50" defer></script>
 <script src="./mobile/home-host.js?v=home1" data-enabled="true" defer></script>
-<script src="./mobile/kitchen-host.js?v=home1" defer></script>
+<script src="./mobile/kitchen-host.js?v=home2" defer></script>
 <script>
   // Both themes share the same watercolor files.
   const startsDark=(()=>{
@@ -72,6 +72,7 @@
 <link rel="stylesheet" href="./css/privacy.css?v=20261218-privacy1">
 <link rel="stylesheet" href="./css/food-wheel.css?v=49">
 <link rel="stylesheet" href="./mobile/kitchen-host.css?v=home1">
+<link rel="stylesheet" href="./css/book-navigation.css?v=home2">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
@@ -88,12 +89,12 @@
       <img class="brand-watercolor" width="180" height="180" src="./assets/winter/brand-book.webp" alt="" draggable="false">Table book
     </button>
     <nav class="book-nav" aria-label="Разделы сайта">
-      <button id="navHome" type="button" class="phone-only" data-page="home"><svg viewBox="0 0 24 24"><path d="m3 10 9-8 9 8v11h-6v-8H9v8H3Z"/></svg>Главная</button>
-      <button id="myRecipesCard" type="button" data-page="myview"><svg viewBox="0 0 24 24"><path d="M12 6Q8 2 2 4v15q6-2 10 2 4-4 10-2V4Q16 2 12 6v15"/></svg><span class="wide-only">Мои рецепты</span><span class="phone-only">Рецепты</span></button>
-      <button id="navWheel" type="button" aria-haspopup="dialog" aria-controls="foodWheel" aria-label="Колесо вкусов"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="9"/><circle cx="12" cy="13" r="1.8"/><path d="M12 6v5m0 4v7M4.2 8.5l6.2 3.6m3.2 1.8 6.2 3.6m-15.6 0 6.2-3.6m3.2-1.8 6.2-3.6"/><path d="M9 1h6l-3 5z" fill="currentColor"/></svg><span>Колесо</span></button>
-      <button id="homeMealCalendarCard" type="button" data-page="mealview"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4m8-4v4M8 14h1m3 0h1m3 0h1m-9 4h1m3 0h1"/></svg><span>Меню<span class="wide-only"> на неделю</span></span></button>
-      <button id="navShopping" type="button" class="phone-only" data-page="shopping"><svg viewBox="0 0 24 24"><path d="M2 9h20l-3 12H5L2 9Zm4 0 4-6m8 6-4-6M8 13l1 5m3-5v5m4-5-1 5"/></svg>Покупки</button>
-      <button id="navMore" type="button" class="phone-only" aria-expanded="false" aria-controls="extraLinks"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="4" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="20" cy="12" r="1.2"/></svg>Ещё</button>
+      <button id="navHome" type="button" class="phone-only" data-page="home"><span class="nav-icon"><svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M12.707 2.293l9 9c.63 .63 .184 1.707 -.707 1.707h-1v6a3 3 0 0 1 -3 3h-1v-7a3 3 0 0 0 -2.824 -2.995l-.176 -.005h-2a3 3 0 0 0 -3 3v7h-1a3 3 0 0 1 -3 -3v-6h-1c-.89 0 -1.337 -1.077 -.707 -1.707l9 -9a1 1 0 0 1 1.414 0m.293 11.707a1 1 0 0 1 1 1v7h-4v-7a1 1 0 0 1 .883 -.993l.117 -.007z" /></svg></span>Главная</button>
+      <button id="myRecipesCard" type="button" data-page="myview"><span class="nav-icon"><svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M21.5 5.134a1 1 0 0 1 .493 .748l.007 .118v13a1 1 0 0 1 -1.5 .866a8 8 0 0 0 -7.5 -.266v-15.174a10 10 0 0 1 8.5 .708m-10.5 -.707l.001 15.174a8 8 0 0 0 -7.234 .117l-.327 .18l-.103 .044l-.049 .016l-.11 .026l-.061 .01l-.117 .006h-.042l-.11 -.012l-.077 -.014l-.108 -.032l-.126 -.056l-.095 -.056l-.089 -.067l-.06 -.056l-.073 -.082l-.064 -.089l-.022 -.036l-.032 -.06l-.044 -.103l-.016 -.049l-.026 -.11l-.01 -.061l-.004 -.049l-.002 -13.068a1 1 0 0 1 .5 -.866a10 10 0 0 1 8.5 -.707" /></svg></span><span class="wide-only">Мои рецепты</span><span class="phone-only">Рецепты</span></button>
+      <button id="navWheel" type="button" aria-haspopup="dialog" aria-controls="foodWheel" aria-label="Колесо вкусов"><span class="nav-icon"><svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><g transform="translate(0 1.5) scale(1 0.96)"><path d="M16.763 20.795a9.983 9.983 0 0 1 -9.526 0l3.533 -4.988a4.003 4.003 0 0 0 2.46 0l3.533 4.988zm-1.843 -6.061a3.993 3.993 0 0 0 .954 -1.734h6.077a9.992 9.992 0 0 1 -3.534 6.67l-3.497 -4.936zm-9.337 4.936a9.992 9.992 0 0 1 -3.534 -6.67h6.077a3.993 3.993 0 0 0 .954 1.734l-3.497 4.936zm10.291 -8.67a3.993 3.993 0 0 0 -.954 -1.734l3.497 -4.936a9.992 9.992 0 0 1 3.534 6.67h-6.077zm-2.644 -2.807a4.003 4.003 0 0 0 -2.46 0l-3.533 -4.988a9.983 9.983 0 0 1 9.526 0l-3.533 4.988zm-4.15 1.073a3.993 3.993 0 0 0 -.954 1.734h-6.077a9.992 9.992 0 0 1 3.534 -6.67l3.497 4.936z" /></g><path stroke="var(--nav-highlight,#f0ab60)" stroke-linejoin="round" stroke-width=".8" d="M9 1h6l-3 5z" fill="var(--nav-highlight,#f0ab60)"/></svg></span><span>Колесо</span></button>
+      <button id="homeMealCalendarCard" type="button" data-page="mealview"><span class="nav-icon"><svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M16 2c.183 0 .355 .05 .502 .135l.033 .02c.28 .177 .465 .49 .465 .845v1h1a3 3 0 0 1 2.995 2.824l.005 .176v12a3 3 0 0 1 -2.824 2.995l-.176 .005h-12a3 3 0 0 1 -2.995 -2.824l-.005 -.176v-12a3 3 0 0 1 2.824 -2.995l.176 -.005h1v-1a1 1 0 0 1 .514 -.874l.093 -.046l.066 -.025l.1 -.029l.107 -.019l.12 -.007q .083 0 .161 .013l.122 .029l.04 .012l.06 .023c.328 .135 .568 .44 .61 .806l.007 .117v1h6v-1a1 1 0 0 1 1 -1m3 7h-14v9.625c0 .705 .386 1.286 .883 1.366l.117 .009h12c.513 0 .936 -.53 .993 -1.215l.007 -.16z" /><path d="M9.015 13a1 1 0 0 1 -1 1a1.001 1.001 0 1 1 -.005 -2c.557 0 1.005 .448 1.005 1" /><path d="M13.015 13a1 1 0 0 1 -1 1a1.001 1.001 0 1 1 -.005 -2c.557 0 1.005 .448 1.005 1" /><path d="M17.02 13a1 1 0 0 1 -1 1a1.001 1.001 0 1 1 -.005 -2c.557 0 1.005 .448 1.005 1" /><path d="M12.02 15a1 1 0 0 1 0 2a1.001 1.001 0 1 1 -.005 -2z" /><path d="M9.015 16a1 1 0 0 1 -1 1a1.001 1.001 0 1 1 -.005 -2c.557 0 1.005 .448 1.005 1" /></svg></span><span>Меню<span class="wide-only"> на неделю</span></span></button>
+      <button id="kitchenMenu" type="button" aria-haspopup="dialog" aria-controls="kitchenDialog"><span class="nav-icon"><svg aria-hidden="true" viewBox="0 0 256 256" fill="currentColor"><path d="M184,152l-14.61,65.74a8,8,0,0,1-7.81,6.26H94.42a8,8,0,0,1-7.81-6.26L72,152Z" opacity="1"/><path d="M200,144h-76.7l2.35-2.35h0l20.06-20.06a59.55,59.55,0,0,0,26.1,6.36,49.56,49.56,0,0,0,25.89-7.22c23.72-14.36,36.43-47.6,34-88.92a8,8,0,0,0-7.52-7.52c-41.32-2.42-74.56,10.28-88.93,34-9.35,15.45-9.59,34.11-.86,52L120,124.68l-12.21-12.21c6-13.25,5.57-27-1.39-38.48C95.53,56,70.6,46.4,39.73,48.22a8,8,0,0,0-7.51,7.51C30.4,86.6,40,111.52,58,122.4A38.22,38.22,0,0,0,78,128a45,45,0,0,0,18.52-4.19L108.69,136l-8,8H56a8,8,0,0,0,0,16h9.59L78.8,219.47A15.89,15.89,0,0,0,94.42,232h67.17a15.91,15.91,0,0,0,15.62-12.53L190.42,160H200a8,8,0,0,0,0-16ZM149,66.58c10.46-17.26,35.23-27,67-26.57.41,31.81-9.31,56.58-26.57,67-11.51,7-25.4,6.54-39.28-1.18C142.42,92,142,78.09,149,66.58ZM92.11,108.11c-9.2,4.92-18.31,5.15-25.83.6C54.78,101.74,48.15,85.31,48,64c21.31.15,37.75,6.78,44.71,18.28C97.27,89.8,97,98.91,92.11,108.11ZM161.59,216H94.42L82,160H174Z"/></svg></span><span class="nav-label">Мой дом</span></button>
+      <button id="navMore" type="button" class="phone-only" aria-expanded="false" aria-controls="extraLinks"><span class="nav-icon"><svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M7 12a2 2 0 1 1 -4 0q 0 -.053 .005 -.102a1.996 1.996 0 0 1 1.995 -1.898a2 2 0 0 1 2 2" /><path d="M14 12a2 2 0 1 1 -4 0q 0 -.053 .005 -.102a1.996 1.996 0 0 1 1.995 -1.898a2 2 0 0 1 2 2" /><path d="M21 12a2 2 0 1 1 -4 0q 0 -.053 .005 -.102a1.996 1.996 0 0 1 1.995 -1.898a2 2 0 0 1 2 2" /></svg></span>Ещё</button>
       <div id="extraLinks">
         <button id="likedRecipesCard" type="button" data-page="likedview">Избранное</button>
         <button id="encyclopediaCard" type="button" data-page="encyclopediaview">Энциклопедия</button>
@@ -364,8 +365,19 @@
     </button>
     <button type="button" id="calendarToday">Сегодня</button>
   </div>
-  <div class="meal-weekdays"><span>Пн</span><span>Вт</span><span>Ср</span><span>Чт</span><span>Пт</span><span>Сб</span><span>Вс</span></div><div class="meal-calendar-grid" id="mealCalendarGrid"></div></section><section class="panel meal-day-panel" id="mealDayPanel" hidden><h3 id="mealDayTitle">Выберите дату</h3><p class="meal-day-sub" id="mealDaySub">Нажмите на день в календаре, измените набор блюд и сохраните изменения.</p><div class="meal-status" id="mealDayStatus" aria-live="polite"></div><div id="mealDayEditor"></div><div class="meal-day-actions meal-day-actions-active"><button class="btn ghost" id="clearMealDay" type="button">Удалить блюда дня</button></div></section></div>
-<section class="panel shopping-panel" id="shoppingPanel"><div class="shopping-head"><div><h3>Покупки на неделю</h3><p id="shoppingWeekTitle">Текущая неделя</p></div><div class="shopping-nav"><button class="btn ghost compact-btn" id="shoppingPrevWeek" type="button" aria-label="Предыдущая неделя">←</button><button class="btn ghost compact-btn" id="shoppingCurrentWeek" type="button">Сегодня</button><button class="btn ghost compact-btn" id="shoppingNextWeek" type="button" aria-label="Следующая неделя">→</button></div></div><div class="shopping-summary" id="shoppingSummary"></div><button class="btn ghost" id="shoppingFilter" hidden>Скрыть купленное</button><div class="shopping-list" id="shoppingList"></div><div class="shopping-actions"><button class="btn ghost compact-btn" id="copyShoppingList" type="button">Копировать список</button></div><p class="shopping-disclaimer">Граммовки рассчитаны по рецептам. Срок хранения — ориентир USDA FoodKeeper; упаковка, свежесть и температура хранения всегда имеют приоритет.</p></section></section>
+  <div class="meal-weekdays"><span>Пн</span><span>Вт</span><span>Ср</span><span>Чт</span><span>Пт</span><span>Сб</span><span>Вс</span></div><div class="meal-calendar-grid" id="mealCalendarGrid"></div>
+  <div class="week-actions">
+    <button type="button" id="weekCalendarMode" aria-controls="mealCalendarGrid">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4m8-4v4M8 14h1m3 0h1m3 0h1"/></svg>
+      <span>Месяц</span>
+    </button>
+    <button type="button" id="navShopping" aria-controls="shoppingPanel">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 9h20l-3 12H5L2 9Zm4 0 4-6m8 6-4-6M8 13l1 5m3-5v5m4-5-1 5"/></svg>
+      <span>Список покупок</span><span id="shoppingCount" hidden></span>
+    </button>
+  </div>
+</section><section class="panel meal-day-panel" id="mealDayPanel" hidden><h3 id="mealDayTitle">Выберите дату</h3><p class="meal-day-sub" id="mealDaySub">Нажмите на день в календаре, измените набор блюд и сохраните изменения.</p><div class="meal-status" id="mealDayStatus" aria-live="polite"></div><div id="mealDayEditor"></div><div class="meal-day-actions meal-day-actions-active"><button class="btn ghost" id="clearMealDay" type="button">Удалить блюда дня</button></div></section></div>
+<section class="panel shopping-panel" id="shoppingPanel" tabindex="-1" aria-label="Покупки на неделю"><div class="shopping-head"><div><h3>Покупки на неделю</h3><p id="shoppingWeekTitle">Текущая неделя</p></div><div class="shopping-nav"><button class="btn ghost compact-btn" id="shoppingPrevWeek" type="button" aria-label="Предыдущая неделя">←</button><button class="btn ghost compact-btn" id="shoppingCurrentWeek" type="button">Сегодня</button><button class="btn ghost compact-btn" id="shoppingNextWeek" type="button" aria-label="Следующая неделя">→</button></div></div><div class="shopping-summary" id="shoppingSummary"></div><button class="btn ghost" id="shoppingFilter" hidden>Скрыть купленное</button><div class="shopping-list" id="shoppingList"></div><div class="shopping-actions"><button class="btn ghost compact-btn" id="copyShoppingList" type="button">Копировать список</button></div><p class="shopping-disclaimer">Граммовки рассчитаны по рецептам. Срок хранения — ориентир USDA FoodKeeper; упаковка, свежесть и температура хранения всегда имеют приоритет.</p></section></section>
 </main></div>
 <div class="swipe-cue" id="swipeCue"><span>‹</span><b>Назад</b></div>
 <div class="modal" id="modal" role="dialog" aria-modal="true"><article class="dialog" id="dialog"><header class="dialog-head" id="dialogHead"><div class="dialog-title"><div><div class="tags" id="modalTags"></div><h2 id="modalTitle"></h2></div><button class="close" id="closeModal">×</button></div></header><div class="dialog-body" id="modalBody"></div><div id="recipeActions" hidden></div></article></div>

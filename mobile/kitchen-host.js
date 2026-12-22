@@ -24,6 +24,7 @@
     const leaveEntry = room && !native && history.state?.tableBookKitchen;
     home?.reset();
     room = null;
+    dockNav();
     dialog.replaceChildren();
     if (dialog.open) dialog.close();
     if (leaveEntry) history.back();
@@ -31,6 +32,11 @@
 
   function back() {
     if (!dialog.open) return false;
+    if (more.getAttribute('aria-expanded') === 'true') {
+      collapseMore();
+      more.focus({preventScroll:true});
+      return true;
+    }
     const view = room?.frame.contentWindow;
     const consumed = room?.kind === 'home' ? view?.TableBookHome?.handleBack?.() : view?.kitchenBack?.();
     if (!consumed) close();
@@ -54,9 +60,8 @@
   async function open(event) {
     // The global outside-click handler would otherwise dismiss the sign-in form.
     event.stopPropagation();
-    const more = document.getElementById('navMore');
-    if (more.offsetWidth) more.focus({preventScroll: true});
-    more.setAttribute('aria-expanded', 'false');
+    menu.focus({preventScroll: true});
+    collapseMore();
     if (!cloudUser?.id) {
       openTopAuth('login');
       setAuthPlaque('Войдите, чтобы открыть «' + (home?.available ? 'Мой дом' : 'Мою кухню') + '» и сохранять растения и декор.', 'success');
@@ -66,6 +71,9 @@
     closeTopAuth();
     const frame = document.createElement('iframe');
     frame.id = 'kitchenFrame';
+    frame.addEventListener('load', () => {
+      frame.contentDocument?.addEventListener('pointerdown',collapseMore,{passive:true});
+    });
     const active = room = {uid: cloudUser.id, frame, kind: 'loading'};
     dialog.setAttribute('aria-label', title());
     dialog.showModal();
@@ -80,7 +88,7 @@
       leave.className = 'btn';
       leave.textContent = 'К книге';
       leave.onclick = close;
-      dialog.replaceChildren(notice, leave);
+      showContent(notice, leave);
       try {
         const supported = await home.begin(active.uid, valid);
         if (!valid()) return;
@@ -91,12 +99,12 @@
           frame.addEventListener('load', () => {
             if (!valid() || frame.contentWindow?.TableBookHome?.handleBack) return;
             notice.textContent = 'Не удалось загрузить дом. Вернитесь в книгу и попробуйте ещё раз.';
-            dialog.replaceChildren(notice,leave);
+            showContent(notice,leave);
           });
-          dialog.replaceChildren(frame);
+          showContent(frame);
           return;
         }
-        menu.textContent = title();
+        menu.querySelector('.nav-label').textContent = title();
         dialog.setAttribute('aria-label',title());
       } catch (error) {
         if (!valid()) return;
@@ -119,18 +127,42 @@
         }
       });
     });
-    dialog.replaceChildren(frame);
+    showContent(frame);
   }
 
-  // The same link lives in More on phones and in the header on wide screens.
-  const menu = document.createElement('button');
-  menu.id = 'kitchenMenu';
-  menu.type = 'button';
-  menu.textContent = title();
-  menu.setAttribute('aria-haspopup', 'dialog');
-  menu.setAttribute('aria-controls', dialog.id);
+  // An open dialog makes the header inert. Keep one working navigation bar.
+  const menu = document.getElementById('kitchenMenu');
+  menu.querySelector('.nav-label').textContent = title();
+  const nav = menu.closest('.book-nav');
+  const more = document.getElementById('navMore');
+  const anchor = document.createComment('Table Book navigation');
+  nav.before(anchor);
+  const mobile = matchMedia('(max-width:960px)');
+  const collapseMore = () => more.setAttribute('aria-expanded','false');
+  function dockNav() {
+    collapseMore();
+    const dock = mobile.matches && room && dialog.open;
+    if (dock && !dialog.contains(nav)) dialog.append(nav);
+    if (!dock && nav.parentNode !== anchor.parentNode) anchor.after(nav);
+    if (dock) menu.setAttribute('aria-current','page');
+    else menu.removeAttribute('aria-current');
+    for (const button of nav.querySelectorAll('[data-page]')) {
+      if (!dock && button.dataset.page === state.route) button.setAttribute('aria-current','page');
+      else button.removeAttribute('aria-current');
+    }
+  }
+  function showContent(...elements) {
+    dialog.replaceChildren(...elements);
+    dockNav();
+  }
+  mobile.addEventListener('change',dockNav);
+  nav.addEventListener('click', event => {
+    if (!dialog.open || !dialog.contains(nav)) return;
+    const target = event.target.closest('button');
+    if (!target || target === menu || target === more) return;
+    close();
+  },true);
   menu.addEventListener('click', open);
-  document.getElementById('extraLinks').prepend(menu);
 
   function currentRoom(active) {
     return !!active && active.kind === 'kitchen' && room === active && dialog.open && active.frame.isConnected &&

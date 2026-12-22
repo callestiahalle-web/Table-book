@@ -2453,6 +2453,10 @@ function renderMealCalendar(){
     mode.title=calendarWeek?'Показать весь месяц':'Показать неделю';
     mode.setAttribute('aria-label',heading+' · '+mode.title);
     mode.setAttribute('aria-expanded',String(!calendarWeek));
+    const weekMode=$('#weekCalendarMode');
+    weekMode.querySelector('span').textContent=calendarWeek?'Месяц':'Неделя';
+    weekMode.setAttribute('aria-label',mode.title);
+    weekMode.setAttribute('aria-expanded',String(!calendarWeek));
     updateMealMonthGrid(fullGrid,month,3,start);
     bindMealCalendarGrid(fullGrid,'full');
     bindMealCalendarSwipe($('#mealCalendarPanel')||fullGrid);
@@ -3109,6 +3113,7 @@ function resetShoppingList(){
   const box=$('#shoppingList');
   if(box){box.replaceChildren();box.onchange=null;box.dataset.copyText='';delete box.dataset.week;}
   if($('#shoppingSummary')) $('#shoppingSummary').textContent='';
+  $('#shoppingCount').hidden=true;
   if($('#copyShoppingList')) $('#copyShoppingList').disabled=true;
 }
 function shoppingItemHtml(item){
@@ -3137,6 +3142,7 @@ async function refreshShoppingList(){
     box.dataset.week=week;
     box.onchange=null;
     if(summary) summary.textContent='Собираем список…';
+    $('#shoppingCount').hidden=true;
   }
   box.setAttribute('aria-busy','true');
   box.dataset.copyText='';
@@ -3207,6 +3213,10 @@ async function refreshShoppingList(){
   const updateSummary=()=>{
     const count=items.length+' '+plural(items.length,['позиция','позиции','позиций']);
     const remaining=box.querySelectorAll('input:not(:checked)').length;
+    const badge=$('#shoppingCount');
+    badge.hidden=!items.length||!!warning;
+    badge.textContent=String(remaining);
+    badge.setAttribute('aria-label','Осталось купить '+remaining);
     summary.textContent=[items.length?count+' · осталось '+remaining+' · '+later.length+' лучше купить позже':warning?'':'Список пока пуст',warning].filter(Boolean).join('. ');
     const hide=box.classList.contains('only-needed');
     filter.textContent=hide?'Показать всё':'Скрыть купленное';
@@ -3455,7 +3465,8 @@ function openTopAuth(mode='login'){
   if(signIn){signIn.hidden=isRegister; signIn.textContent='Войти';}
   if(signUp){signUp.hidden=!isRegister; signUp.textContent='Создать аккаунт';}
   clearAuthPlaque();
-  setTimeout(()=>isRegister?$('#topCloudNickname')?.focus():$('#topCloudEmail')?.focus(),30);
+  // Focus while opening the form. A delayed focus can interrupt password entry.
+  (isRegister?nick:email)?.focus({preventScroll:true});
 }
 async function saveNickname(){
   if(!cloud || !cloudUser){const st=$('#settingsStatus'); if(st) st.textContent='Сначала войдите в аккаунт.'; return;}
@@ -6258,7 +6269,8 @@ function updateBookNav(page){
   }
 }
 function revealShopping(){
-  updateBookNav('shopping');
+  updateBookNav('mealview');
+  $('#shoppingPanel').focus({preventScroll:true});
   $('#shoppingPanel').scrollIntoView({block:'start',behavior:'instant'});
 }
 bindClick('homeBrand',returnToBookHome);
@@ -6308,6 +6320,7 @@ bindClick('calendarPrev',()=>moveCalendar(-1));
 bindClick('calendarNext',()=>moveCalendar(1));
 bindClick('calendarToday',()=>selectCalendarDate(localDateKey()));
 bindClick('calendarMode',toggleCalendar);
+bindClick('weekCalendarMode',toggleCalendar);
 bindClick('editMealDay',editMealDay);
 bindClick('clearMealDay',()=>{if(confirm('Удалить все блюда выбранного дня?')) clearMealDay();});
 bindClick('shoppingPrevWeek',()=>setShoppingWeek(-1));
