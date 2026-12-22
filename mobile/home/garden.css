@@ -1,0 +1,98 @@
+#sill{pointer-events:none}
+#plane.atWindow>:not(#sill,#windowFrame){visibility:hidden}
+#plane.atWindow:has(#windowFrame[hidden]) #sill{visibility:hidden}
+#windowFrame>*{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#windowTrim{-webkit-mask-size:100% 100%;mask-size:100% 100%;mask-repeat:no-repeat}
+.plot,.plot img,.plot::before{display:block;position:absolute;pointer-events:none}
+.plot img{width:100%;height:100%;inset:0}
+.plot:before{content:'';top:89%;left:21%;width:58%;height:10%;background:radial-gradient(ellipse,#32160ad4 5%,#381709a3 34%,transparent 71%)}
+.gardenStatus{position:absolute;top:0;left:0;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;pointer-events:none}
+.waterDrops,.pickedCrop{position:absolute;left:50%;pointer-events:none;transform:translate(-50%,-50%);filter:drop-shadow(0 1px 1px #16475666)}
+.waterDrops{display:flex;align-items:center;justify-content:center;gap:.24em;height:1.75em}
+.waterDrops i{width:.68em;height:.68em;transform:rotate(45deg);border-radius:8% 60% 60% 60%;background:radial-gradient(circle at 65% 42%,#edffff 0 11%,#79daed 18%,#4297cb 82%);border:.08em solid #e8ffff}
+.waterDrops i:nth-child(2){width:.8em;height:.8em;align-self:flex-start;animation-delay:.09s}
+.waterDrops i:last-child{animation-delay:.18s}
+.pickedCrop{top:47%;width:3.5em;height:3.5em}
+@media(prefers-reduced-motion:no-preference){
+ .waterDrops i{animation:sillWater .73s ease-in both}
+ .pickedCrop{animation:sillPick .9s ease-out both}
+}
+@keyframes sillWater{
+ 0%{opacity:0;transform:translateY(-1.5em) rotate(45deg) scale(.6)}
+ 24%,70%{opacity:1}
+ 100%{opacity:0;transform:translateY(1.3em) rotate(45deg) scale(.68)}
+}
+@keyframes sillPick{
+ 0%{opacity:0;transform:translate(-50%,-10%) scale(.75)}
+ 20%,70%{opacity:1}
+ 100%{opacity:0;transform:translate(-50%,-80%)}
+}
+#windowView{font:500 17px var(--serif);color:var(--green);padding:0 10px;gap:6px}
+.kitchen nav{gap:2px;padding:0 5px}
+.kitchen nav button{font-size:14px;gap:3px}
+.kitchen nav button:not([aria-pressed=true],#fold) i{display:none}
+.kitchen nav button[aria-pressed=true]{flex:1.28}
+.kitchen nav svg{width:18px}
+#gardenPanel{min-height:calc(var(--card) + 47px);display:flex;flex-direction:column;justify-content:center;padding-bottom:8px;background:var(--surface)}
+.plantsHead,.plotList,.growth{display:flex;align-items:center;padding:0 var(--pad)}
+.plantsHead{height:44px;gap:4px}
+.plantsHead strong{font-size:19px}
+.plantsHead small,#addPot{margin-left:auto}
+.plantsHead button:first-child{margin-left:-11px}
+#addPot{color:var(--green);font-size:14px;font-weight:600;gap:3px;padding:0 3px}
+#addPot svg{width:16px}
+.plotList{gap:7px;flex:1}
+.plotList button{padding:3px 4px;flex:1;min-width:0;background:var(--paper);border:1px solid var(--line);align-self:stretch;border-radius:16px;justify-content:flex-start;gap:0}
+.plotList img{height:clamp(46px,16vw,72px);max-width:39%;object-fit:contain}
+.plotList span{flex:auto;text-align:left;font-weight:600;font-size:14px;overflow-wrap:anywhere}
+.plotList small{margin-top:3px;font-size:12px;font-weight:400}
+.ready small{color:var(--rust)}
+.plotList button.ready{background:color-mix(in srgb,var(--paper),#c68043 7%);border-color:color-mix(in srgb,var(--line),#c68043 40%)}
+.plotList:has(button:nth-child(3)) button{flex-direction:column;align-items:center;justify-content:center;padding:3px 0}
+.plotList:has(button:nth-child(3)) img{height:calc(var(--card) - 42px);max-width:100%}
+.plotList:has(button:nth-child(3)) span{font-size:12px;text-align:center;flex:none}
+.plotList:has(button:nth-child(3)) small{font-size:11px;margin:0}
+.plotList:has(button:nth-child(4)) small{display:none}
+.growth{flex:1;justify-content:space-between;gap:12px;padding:0 7%}
+.growth img{object-fit:contain;height:calc(var(--card) - 8px);width:38%}
+.growth .primary{padding:0 22px}
+.phase i{display:inline-block;width:25px;height:5px;border-radius:6px;margin:8px 4px 0 0;background:var(--pale)}
+.phase i.done{background:var(--green)}
+.phase small{font-size:14px}
+.seeds .item{height:calc(var(--card) - 7px)}
+.seeds .item>span{font-size:12px}
+.seeds .item img{height:calc(var(--card) - 32px)}
+.item .coin{position:absolute;top:5px;left:5px;width:18px;height:18px;border-radius:50%;background:linear-gradient(140deg,#ffe5a0,#f6ba4d 70%);border:1px solid #ac6e1d;box-shadow:0 0 0 1px #fff9eb,0 1px 3px #643c193b,inset 0 0 0 1.5px #ffe394;display:grid;place-items:center}
+.coin:after{content:'';width:10px;height:11px;background:#a96420;clip-path:polygon(50% 0,65% 35%,100% 50%,65% 65%,50% 100%,35% 65%,0 50%,35% 35%)}
+.greenhouse #style{display:none}
+.greenhouse #stage{cursor:pointer}
+.greenhouse #mat{background:var(--paper)}
+.greenhouse #plane{border-radius:16px;overflow:hidden}
+#closed{display:grid;justify-items:center;gap:10px;padding:18px;background:var(--paper);text-align:center}
+#closed strong{font-size:22px}
+#closed small{font-size:14px;max-width:280px}
+#closed .primary{min-width:140px;margin-top:8px}
+#closed>i svg{color:var(--green);width:26px;height:26px}
+@media(max-width:350px),(orientation:landscape) and (max-height:540px){
+ #windowView{font-size:15px}
+ .kitchen nav button{font-size:13px}
+ .kitchen nav button:not(#fold) i{display:none}
+ .kitchen nav button[aria-pressed=true]{flex:1}
+ .plotList{gap:4px}.plotList span{font-size:13px}.plotList small{font-size:11px}
+ .growth .primary{font-size:14px;padding:0 12px}
+ .plotList:has(button:nth-child(4)) span{font-size:11px}
+ .plantsHead strong{font-size:17px}
+}
+@media(orientation:landscape){
+ .greenhouse #dock{align-self:center;background:var(--paper)}
+}
+/* The book keeps a 66px navigation bar under the 320px landscape view. */
+@media(orientation:landscape) and (max-height:270px){
+ #gardenPanel{--card:66px;padding-bottom:4px}
+ .plotList img{height:54px}
+ .plotList:has(button:nth-child(3)) small{display:none}
+ .plotList:has(button:nth-child(3)) img{height:38px}
+}
+@media(orientation:portrait) and (max-height:620px){
+ #closed{gap:6px;padding:10px}#closed>i{display:none}
+}

@@ -2,11 +2,13 @@
 (() => {
   if (window.tableBookKitchen) return;
   const native = !!window.Capacitor?.isNativePlatform?.();
+  const home = window.tableBookHomeHost;
+  const title = () => home?.available ? 'Мой дом' : 'Моя кухня';
 
   const dishIds = ['it-bruschetta', 'cn-tomato-egg', 'med-fish'];
   const dialog = document.createElement('dialog');
   dialog.id = 'kitchenDialog';
-  dialog.setAttribute('aria-label', 'Моя кухня');
+  dialog.setAttribute('aria-label', title());
   document.body.append(dialog);
   let room = null;
 
@@ -20,6 +22,7 @@
 
   function close() {
     const leaveEntry = room && !native && history.state?.tableBookKitchen;
+    home?.reset();
     room = null;
     dialog.replaceChildren();
     if (dialog.open) dialog.close();
@@ -28,7 +31,9 @@
 
   function back() {
     if (!dialog.open) return false;
-    if (!room?.frame.contentWindow?.kitchenBack?.()) close();
+    const view = room?.frame.contentWindow;
+    const consumed = room?.kind === 'home' ? view?.TableBookHome?.handleBack?.() : view?.kitchenBack?.();
+    if (!consumed) close();
     return true;
   }
 
@@ -46,7 +51,7 @@
     if (!dialog.open && room) close();
   });
 
-  function open(event) {
+  async function open(event) {
     // The global outside-click handler would otherwise dismiss the sign-in form.
     event.stopPropagation();
     const more = document.getElementById('navMore');
@@ -54,16 +59,58 @@
     more.setAttribute('aria-expanded', 'false');
     if (!cloudUser?.id) {
       openTopAuth('login');
-      setAuthPlaque('Войдите, чтобы открыть «Мою кухню» и сохранять растения и декор.', 'success');
+      setAuthPlaque('Войдите, чтобы открыть «' + (home?.available ? 'Мой дом' : 'Мою кухню') + '» и сохранять растения и декор.', 'success');
       return;
     }
     if (dialog.open) return;
     closeTopAuth();
     const frame = document.createElement('iframe');
     frame.id = 'kitchenFrame';
+    const active = room = {uid: cloudUser.id, frame, kind: 'loading'};
+    dialog.setAttribute('aria-label', title());
+    dialog.showModal();
+    rememberRoom();
+    const valid = () => room === active && dialog.open && cloudUser?.id === active.uid;
+    if (home?.available) {
+      const notice = document.createElement('p');
+      notice.setAttribute('role','status');
+      notice.textContent = 'Открываем дом…';
+      const leave = document.createElement('button');
+      leave.type = 'button';
+      leave.className = 'btn';
+      leave.textContent = 'К книге';
+      leave.onclick = close;
+      dialog.replaceChildren(notice, leave);
+      try {
+        const supported = await home.begin(active.uid, valid);
+        if (!valid()) return;
+        if (supported) {
+          active.kind = 'home';
+          frame.title = 'Мой дом';
+          frame.src = home.entry;
+          frame.addEventListener('load', () => {
+            if (!valid() || frame.contentWindow?.TableBookHome?.handleBack) return;
+            notice.textContent = 'Не удалось загрузить дом. Вернитесь в книгу и попробуйте ещё раз.';
+            dialog.replaceChildren(notice,leave);
+          });
+          dialog.replaceChildren(frame);
+          return;
+        }
+        menu.textContent = title();
+        dialog.setAttribute('aria-label',title());
+      } catch (error) {
+        if (!valid()) return;
+        if (error.message !== 'kitchen_offline') {
+          notice.textContent = 'Не удалось получить данные дома. Сохранение не изменено.';
+          return;
+        }
+        // Let v4 display an existing read-only offline snapshot.
+        home.reset();
+      }
+    }
+    active.kind = 'kitchen';
     frame.title = 'Моя кухня';
     frame.src = './mobile/kitchen/index.html?v=hearth-privacy1';
-    room = {uid: cloudUser.id, frame};
     frame.addEventListener('load', () => {
       frame.contentDocument?.addEventListener('keydown', e => {
         if (e.key === 'Escape' && !e.defaultPrevented && room?.frame === frame) {
@@ -72,23 +119,21 @@
         }
       });
     });
-    dialog.append(frame);
-    dialog.showModal();
-    rememberRoom();
+    dialog.replaceChildren(frame);
   }
 
   // The same link lives in More on phones and in the header on wide screens.
   const menu = document.createElement('button');
   menu.id = 'kitchenMenu';
   menu.type = 'button';
-  menu.textContent = 'Моя кухня';
+  menu.textContent = title();
   menu.setAttribute('aria-haspopup', 'dialog');
   menu.setAttribute('aria-controls', dialog.id);
   menu.addEventListener('click', open);
   document.getElementById('extraLinks').prepend(menu);
 
   function currentRoom(active) {
-    return !!active && room === active && dialog.open && active.frame.isConnected &&
+    return !!active && active.kind === 'kitchen' && room === active && dialog.open && active.frame.isConnected &&
       active.uid === cloudUser?.id;
   }
 
@@ -187,7 +232,7 @@
     const uid = cloudUser?.id;
     const index = dishIds.indexOf(id);
     const steps = document.getElementById('recipeSteps');
-    if (!uid || index < 0 || !steps) return;
+    if (!uid || (index < 0 && !home?.eligible(id)) || !steps) return;
     if (!steps.querySelector('[data-check]')) return;
     const claim = document.createElement('div');
     claim.id = 'kitchenClaim';
@@ -203,11 +248,19 @@
       button.disabled = true;
       status.textContent = 'Проверяем награду…';
       try {
-        const result = await rpc(uid, 'recipe', index, -1, -1);
+        let result = home?.available ? await home.cook(uid, id, () => current() && ready()) : null;
+        if (!current()) return;
+        if (!result) {
+          if (index < 0) {
+            status.textContent = 'Сервер пока поддерживает только награды «Моей кухни».';
+            return;
+          }
+          result = await rpc(uid, 'recipe', index, -1, -1);
+        }
         if (!current()) return;
         if (result.status !== 'ok' && result.status !== 'claimed') throw new Error();
         button.textContent = result.status === 'ok' ? 'Награда получена' : 'Награда уже получена';
-        status.textContent = 'Загляните в раздел «Моя кухня».';
+        status.textContent = result.notice || 'Загляните в раздел «Моя кухня».';
       } catch {
         if (!current()) return;
         status.textContent = 'Не удалось проверить награду. Попробуйте ещё раз.';

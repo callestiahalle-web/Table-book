@@ -745,7 +745,7 @@ function clearPersonalCacheForUser(userId){
       }else localStorage.removeItem(key);
     }
   }catch{ /* Keep the previous snapshot on a read or write failure. */ }
-  for(const prefix of [CLOUD_PROFILE_KEY_PREFIX,CLOUD_LAST_SYNC_KEY_PREFIX,'tablebook:kitchen:','tablebook:kitchen:v2:','tablebook:kitchen:v3:','tablebook:kitchen:v4:']){
+  for(const prefix of [CLOUD_PROFILE_KEY_PREFIX,CLOUD_LAST_SYNC_KEY_PREFIX,'tablebook:kitchen:','tablebook:kitchen:v2:','tablebook:kitchen:v3:','tablebook:kitchen:v4:','tablebook:home:v1:']){
     try{localStorage.removeItem(prefix+userId);}catch{}
   }
 }

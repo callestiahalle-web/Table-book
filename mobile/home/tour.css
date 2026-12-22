@@ -1,0 +1,99 @@
+/* The same warm paper frames the floor plan and the room photographs. */
+.onMap #house{grid-template-rows:auto minmax(0,1fr)}
+#overview{display:grid;grid-template-rows:auto minmax(0,1fr) auto;min-height:0;min-width:0;padding:4px 0 14px;gap:7px}
+#mapModes{display:flex;justify-self:center;gap:3px;padding:3px;border-radius:26px;background:var(--line)}
+#mapModes button{border-radius:24px;padding:0 16px;font-weight:600;font-size:14px;color:var(--muted)}
+#mapModes svg{width:18px;height:18px}
+#mapModes [aria-pressed=true]{color:var(--solid);background:var(--green);box-shadow:0 1px 5px #28462d20}
+#labels{color:var(--green)}
+#labels[aria-pressed=false]{opacity:.64}
+#mapSpace{min-width:0;min-height:0;display:grid;place-items:center;overflow:hidden;touch-action:pinch-zoom}
+#model{position:relative;width:var(--extent,0);height:var(--extent,0);isolation:isolate;cursor:pointer;touch-action:manipulation;container-type:inline-size}
+#planArt,#mapGround,#floorMap{position:absolute;inset:0;width:100%;height:100%}
+#planArt,#mapGround{border-radius:5%;mask-image:linear-gradient(to bottom,transparent,#000 6%,#000 92%,transparent);pointer-events:none}
+/* Keep the house and its deck. Only the ground outside the walls changes. */
+[data-projection=plan] .separate #planArt{clip-path:polygon(4.4% 6.8%,59% 6.8%,59% 8.3%,63% 8.3%,63% 24.7%,96.2% 24.7%,96.2% 91.4%,58% 91.4%,58% 97%,39% 97%,39% 91.4%,4.3% 91.4%,4.3% 25%,4.4% 25%)}
+[data-projection=iso] .separate #planArt{clip-path:polygon(22.2% 9.6%,44% 15.1%,44% 12.5%,44.9% 12.7%,44.9% 15.3%,65% 20.3%,65% 17.5%,66% 17.9%,66% 23.3%,70% 25%,69.1% 29.8%,93.4% 35.8%,93.4% 43.8%,79% 94%,46% 86%,46% 91%,30.5% 87.6%,32.7% 82%,2.2% 75.6%,3.7% 65%,16.6% 20%,19.1% 20.7%)}
+#floorMap button{position:absolute;transform:translate(-50%,-50%);white-space:nowrap;min-width:42px}
+#floorMap button:active{background:none}
+#floorMap button span{display:inline-flex;align-items:center;justify-content:center;gap:3px;padding:5px 8px;line-height:1.08;border-radius:30px;font-weight:600;font-size:clamp(11px,3.55cqw,15px);letter-spacing:-.15px;color:#213e34;background:#fffcf2ef;border:1px solid #fffdf6de;box-shadow:0 2px 6px #49372133,0 0 0 1px #67421d21}
+#floorMap button:active span,#floorMap button:focus-visible span{background:#235b48;color:#fff}
+#floorMap button[data-room=Glass] span{font-size:clamp(10px,3.25cqw,14px);background:#375549ed;color:#fffaf0;border-color:#fff8df55}
+#floorMap button svg{width:13px;height:13px}
+#floorMap.unlabelled button:not(:focus-visible){opacity:0;pointer-events:none}
+#floorMap :is([data-room=WC],[data-room=Laundry],[data-room=Hall]) span{padding:4px 6px}
+@container(max-width:310px){
+ #floorMap button span{font-size:10px;padding:4px}
+ #floorMap button[data-room=Glass] span{font-size:9px}
+}
+#mapFooter{padding:0 var(--pad)}
+#mapTip{display:flex;align-items:center;justify-content:center;gap:7px;text-align:center;margin:0 0 17px;color:var(--green);font-size:14px}
+#mapTip i{flex:none}
+#mapChoices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;container-type:inline-size}
+#mapChoices button{position:relative;width:100%;text-align:left;background:var(--surface);border:1px solid var(--line);border-radius:15px;padding:6px;gap:7px;color:var(--green)}
+#mapChoices img{height:53px;width:clamp(36px,14cqw,68px);object-fit:cover;border-radius:10px}
+#mapChoices span{flex:1;min-width:0}
+#mapChoices small{font-size:12px;margin-bottom:3px}
+#mapChoices strong{display:block;font-size:clamp(13px,4.2cqw,16px);line-height:1.13}
+#mapStyle.premium:after{content:'✦';display:inline-grid;place-items:center;border-radius:50%;width:16px;height:16px;background:#ffcf74;color:#965812;box-shadow:inset 0 0 0 1px #c08531;font:12px Arial;flex:none;vertical-align:middle}
+#mapStyle.premium:after{position:absolute;top:3px;left:3px}
+@container(max-width:300px){
+ #mapChoices button{gap:5px;padding:4px}
+ #mapChoices img{width:34px;height:45px}
+ #mapChoices strong{font-size:12px}
+}
+#themeTabs{display:flex;gap:5px;margin:0 0 9px;border-radius:14px;background:var(--paper);padding:3px}
+#themeTabs button{flex:1;color:var(--green);font-size:14px}
+#themeTabs [aria-pressed=true]{font-weight:600}
+#themeTabs svg{width:18px}
+#whole{color:var(--green);flex:none}
+#themes p{margin:0 0 12px;text-align:center;font-size:13px}
+#themeChoices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+#themeChoices button{position:relative;display:grid;text-align:left;justify-content:stretch;gap:2px;padding:0 0 9px;border:1px solid var(--line);overflow:hidden;background:var(--paper)}
+#themeChoices button[aria-pressed=true]{border-color:var(--green)}
+#themeChoices img{width:100%;height:clamp(58px,11dvh,106px);object-fit:cover}
+#themeChoices button i{position:absolute;top:6px;right:6px;background:#235b48;border-radius:50%;color:white;padding:3px}
+#themeChoices button svg{width:16px;height:16px}
+#themeChoices button span{font-weight:600;font-size:14px;line-height:1.15;padding:6px 9px 0}
+#themeChoices button small{display:flex;gap:5px;align-items:center;font-size:12px;min-height:17px;padding:0 9px}
+#themeChoices .coin{display:grid;place-items:center;width:15px;height:15px;border-radius:100%;background:#ffcf74;border:1px solid #bc812e}
+#stepOut,#stepSide{position:absolute;top:6px;isolation:isolate;color:#234b3d;gap:1px;padding:0 11px;font-size:13px;font-weight:600}
+#stepOut{left:6px}
+#stepSide{right:6px}
+#stepOut:before,#stepSide:before{position:absolute;content:'';inset:5px 0;border-radius:19px;background:#fffdf5ed;box-shadow:0 2px 7px #3428172e;z-index:-1}
+#stepOut svg,#stepSide svg{width:16px}
+#stepSide svg{transform:rotate(180deg)}
+#pullHint{position:absolute;top:10px;left:50%;transform:translateX(-50%);pointer-events:none;display:flex;align-items:center;gap:6px;padding:8px 14px;max-width:90%;white-space:nowrap;border-radius:22px;background:#fffdf5f2;color:#234b3d;box-shadow:0 2px 9px #102f2633;font-size:14px;font-weight:600}
+#pullHint.ready{background:#215844;color:#fffaf0}
+#pullHint svg{width:17px;height:17px}
+#walkMarks i{position:absolute;transform:translate(-50%,-50%) scale(var(--counter));color:white;width:13px;height:13px;background:#235b48ce;border-radius:50%;border:2px solid currentColor;box-shadow:0 1px 4px #18342a99;opacity:0;animation:mark 3.8s both}
+#walkMarks i:after{content:'';position:absolute;inset:-1px;border-radius:50%;border:1.5px solid currentColor;animation:ring 1.1s 3 ease-out both}
+@keyframes mark{0%,100%{opacity:0}12%,77%{opacity:1}}
+@keyframes ring{0%{opacity:1;transform:scale(1.2)}100%{opacity:0;transform:scale(3.2)}}
+@media(prefers-reduced-motion:reduce){#walkMarks i:after{animation:none;display:none}}
+@media(max-width:350px){
+ #themeChoices button span{font-size:13px;padding-inline:6px}
+}
+@media(max-height:600px){
+ #overview{padding:0 0 7px;gap:3px}
+ #mapTip{margin:0 auto 6px;font-size:13px}
+ #mapChoices img{height:42px}
+}
+@media(orientation:landscape) and (max-height:540px),(orientation:landscape) and (min-width:800px){
+ .onMap #house{grid-template-rows:auto minmax(0,1fr) auto;grid-template-columns:minmax(0,1fr) clamp(254px,37vw,370px)}
+ .onMap header{grid-area:1/2}
+ #overview{display:contents}
+ #mapSpace{grid-area:1/1/4/2}
+ #mapModes{grid-area:2/2;align-self:center;gap:2px}
+ #mapModes button{padding:0 10px;font-size:13px}
+ #mapFooter{grid-area:3/2;padding:0 9px 16px}
+ #mapTip{font-size:13px;gap:4px;margin-bottom:12px}
+ #mapTip svg{width:16px}
+ #mapChoices{gap:4px}
+ #mapChoices img{width:31px;height:46px}
+ #mapChoices strong{font-size:12px}
+}
+@media(max-height:300px){
+ #mapChoices img{display:none}
+ #mapTip{display:none}
+}

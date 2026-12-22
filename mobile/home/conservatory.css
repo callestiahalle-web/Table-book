@@ -1,0 +1,35 @@
+#closed.hasGarden{display:block;width:100%;min-width:0;justify-items:stretch;padding:0;background:var(--surface)}
+#closed.hasGarden>:not(#glassGarden){display:none}
+#glassGarden{display:flex;flex-direction:column;align-items:center;gap:7px;width:100%;min-width:0;padding:0 10px 12px}
+#glassGarden[aria-busy=true]{pointer-events:none;opacity:.76}
+#glassGarden .glassHead{display:flex;align-items:center;width:100%;gap:3px;min-height:44px}
+#closed .glassHead strong{font:500 17px/1.1 var(--serif);text-align:left;overflow-wrap:anywhere;letter-spacing:-.3px}
+#glassGarden .glassLink{flex:none;margin-left:auto;color:var(--green);font-size:13px;font-weight:600;padding:0 4px}
+#glassGarden .glassNote{font-size:14px;max-width:34ch}
+#glassGarden .primary{margin:0;min-width:115px}
+#glassGarden .glassPair{display:flex;justify-content:center;gap:12px}
+#glassGarden .glassPair button:first-child{min-width:86px;background:var(--pale);border-radius:24px}
+#glassGarden .glassStrip{align-self:stretch;scroll-padding:3px;padding:1px 2px 3px;gap:6px}
+#glassGarden .glassCard{display:flex;flex-direction:column;align-items:center;flex:0 0 max(30%,91px);scroll-snap-align:start;
+ background:var(--paper);border:1px solid var(--line);border-radius:14px;gap:1px;padding:1px 3px 6px;touch-action:pan-x}
+#glassGarden .glassCard img{width:53px;height:53px;object-fit:contain;pointer-events:none}
+#glassGarden .glassCard span{font-size:12px;font-weight:600;white-space:nowrap;letter-spacing:-.24px}
+#glassGarden small{font-size:12px;max-width:100%}
+#glassGarden .glassResult{color:var(--green);font-weight:600}
+#glassPlants{pointer-events:none}
+.glassPlant{position:absolute;aspect-ratio:1}
+.glassPlant img{position:absolute;inset:0;width:100%;height:100%}
+.glassPlant::before{content:'';position:absolute;top:88%;left:23%;width:54%;height:13%;border-radius:50%;
+ background:radial-gradient(ellipse,#431b0ee5 5%,#431b0ea3 37%,transparent 72%)}
+.glassPlant.picked::before{box-shadow:0 0 0 1.6px #ffecad,0 0 0 3px #255843}
+.glassPlant b{position:absolute;top:10%;right:2%;display:grid;place-items:center;line-height:1;width:15px;height:15px;
+ font-size:11px;background:#1e6046;color:white;border:1px solid #fff9dc;border-radius:20px;box-shadow:0 1px 3px #29170f4d}
+@media (max-width:350px),(orientation:landscape) and (max-height:540px){
+ #glassGarden{padding:0 6px 6px;gap:4px}
+ #glassGarden .glassCard img{width:43px;height:43px}
+ #closed .glassHead strong{font-size:15px}
+ #glassGarden .glassLink{font-size:12px}
+}
+@media(orientation:landscape) and (max-height:540px){
+ .greenhouse #dock:has(#glassGarden:not([hidden])){align-self:stretch;justify-content:safe center}
+}

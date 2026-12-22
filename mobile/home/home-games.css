@@ -1,0 +1,66 @@
+/* Only the game panel consumes these sprite sheets. The room remains mounted. */
+#homeGames{
+  --title:var(--serif);--active:var(--green);--btntext:var(--solid);--cash:var(--rust);
+  width:min(100%,500px);max-width:100%;margin:auto;border:0;border-radius:22px;
+  padding:0;background:var(--paper);color:var(--ink);
+  max-height:100%;max-height:100dvh;overflow:auto;overscroll-behavior:contain;
+  box-shadow:0 12px 58px #130d0954;
+}
+#homeGames::backdrop{background:#161b1ac2}
+#homeGames .cottage{
+  padding:max(4px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right))
+    max(14px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left))
+}
+#homeGames .gameWait{min-height:180px;display:grid;place-content:center;gap:12px;text-align:center}
+#homeGames .gt-head{position:sticky;top:0;background:var(--paper);z-index:2}
+#homeGames .gt-head h1{margin:0}
+#homeGames .gt-money{gap:4px;font-size:13px}
+#homeGames .gt-head .c-title{font-size:clamp(16px,5.25vw,23px)}
+#homeGames .gt-after strong{letter-spacing:normal}
+#homeGames .gt-picks button{text-wrap:pretty}
+#homeGames .cw-grid button,#homeGames .gt-grid button{min-width:0}
+#homeGames .gt-grid button{min-height:0}
+#homeGames .mt-track i{min-width:0}
+@media(max-width:500px){
+  #homeGames{height:100%;height:100dvh;border-radius:0}
+}
+@media(max-height:710px) and (orientation:portrait){
+  #homeGames .gt-head{height:46px}
+  #homeGames .gt-flag{margin-bottom:5px;padding:4px 10px}
+  #homeGames .cw-caption{min-height:45px;padding:0 0 4px;font-size:14px}
+  #homeGames .tb-cross .cw-grid{width:min(100%,max(248px,calc(100dvh - 321px)));margin:auto}
+  #homeGames .tb-cross .cw-line{min-height:28px}
+  #homeGames .cw-controls{margin-top:7px}
+}
+/* In landscape the board has its own column and stays under the player's
+   finger while the controls can scroll. The game logic sees the same grid. */
+@media(min-width:510px) and (max-height:520px){
+  #homeGames{width:100%;height:100%;height:100dvh;border-radius:0}
+  #homeGames .gt:has(.gt-play){
+    --board:min(46vw,calc(100dvh - 22px));
+    display:grid;max-width:900px;column-gap:14px;grid-template-columns:var(--board) minmax(0,1fr);
+    align-items:start;grid-auto-flow:row
+  }
+  #homeGames .gt:has(.gt-play)>*,#homeGames .gt-play>*,#homeGames .gt-play section>*{grid-column:2}
+  #homeGames .gt-play,#homeGames .tb-match,#homeGames .tb-cross{display:contents}
+  #homeGames .gt .gt-play :is(.cw-grid,.mt-board,.gt-grid){
+    grid-column:1;grid-row:1 / span 10;position:sticky;top:5px;align-self:start;
+    width:var(--board);max-width:none
+  }
+  #homeGames .gt-head{position:static;height:44px}
+  #homeGames .gt-head .c-title{font-size:clamp(14px,2.7vw,20px)}
+  #homeGames .gt-head .gt-money{font-size:12px}
+  #homeGames .gt-flag{font-size:12px;padding:4px 7px;margin-bottom:4px}
+  #homeGames .tb-cross .cw-caption{min-height:38px;padding:2px 0;font-size:14px}
+  #homeGames .tb-cross .cw-line{font-size:12px;min-height:25px}
+  #homeGames .tb-cross .cw-controls{margin-top:5px}
+  #homeGames .tb-cross .cw-keys{gap:4px}
+  #homeGames .tb-cross .cw-keys button{min-height:36px}
+  #homeGames .tb-cross .cw-grid [data-cw-clue]{font-size:clamp(8px,1.56vw,12px)}
+  #homeGames .tb-cross .cw-grid [data-cw-cell]{font-size:clamp(16px,2.92vw,24px)}
+  #homeGames .gt-after{margin-top:5px}
+  #homeGames .gt-cover{display:none}
+  #homeGames .gt-picks button{padding:5px 10px}
+  #homeGames .gt-progress{margin:2px 0 7px}
+  #homeGames .gt-note{margin-top:7px}
+}

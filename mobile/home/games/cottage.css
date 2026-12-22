@@ -1,0 +1,75 @@
+.cottage{color:var(--ink);font:500 14px/1.35 "Segoe UI",Roboto,Arial,sans-serif;padding:0 12px 14px;max-width:100%;margin:auto}
+.cottage,.cottage *{box-sizing:border-box}
+.cottage[hidden],.tb-content[hidden]{display:none!important}
+.cottage :is(h1,h2,p){margin:0}
+.cottage svg{display:block;width:21px;height:21px;stroke:currentColor;fill:none;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.cottage button{appearance:none;display:inline-flex;border:1px solid var(--line);border-radius:14px;color:inherit;background:var(--surface);min-height:40px;padding:0 12px;font:inherit;cursor:pointer;align-items:center;justify-content:center;gap:6px;touch-action:manipulation;min-width:0;transition:opacity .15s,background .15s,border-color .15s}
+.cottage button:focus-visible{outline:3px solid #ca9243;outline-offset:-3px}
+.cottage button:disabled{cursor:default}
+.cottage .c-head{height:64px;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:3px}
+.cottage .c-title,.cottage h2{color:inherit;text-align:center;font:500 clamp(20px,6.1vw,27px)/1.2 var(--title);letter-spacing:-.4px;outline:none}
+.cottage .c-title{white-space:nowrap}
+.cottage .c-tools{display:flex;justify-self:end;gap:3px}
+.cottage .c-tools button,.cottage .c-plain,.cottage .c-mark{color:var(--green);padding:0 4px;min-width:38px;min-height:42px}
+.cottage .c-plain,.cottage .c-mark{justify-self:start;gap:0;display:flex;align-items:center;justify-content:center;background:none;border:0}
+.cottage .c-mark{color:var(--accent);min-width:32px}
+.cottage .c-tools button{border:0;background:transparent}
+.cottage .c-tools button:hover,.cottage .c-plain:hover{background:var(--tint)}
+.cottage .c-plan,.cottage .c-frame{width:100%;position:relative;overflow:hidden;border-radius:20px;box-shadow:0 0 0 1px var(--line);background:var(--surface)}
+.cottage .c-plan img{display:block;max-width:100%;width:100%;height:auto;aspect-ratio:4/5;object-fit:contain;user-select:none;pointer-events:none}
+.cottage .c-help,.cottage .c-message{color:var(--muted);font-size:13px;text-align:center;margin:14px 0 4px}
+.cottage .c-message:empty{display:none}
+.cottage .c-row{display:flex;gap:8px;margin:10px 0 0}
+.cottage .c-row button{flex:1;padding:5px 3px;min-height:44px;color:var(--green);font-weight:600}
+.cottage .c-frame,.cottage .c-art,.cottage .c-previews button{position:relative;overflow:hidden;aspect-ratio:1/1}
+.cottage .c-art{width:100%}
+.cottage .c-paint{display:block;position:absolute;inset:-.85%;background-size:200% 300%;background-repeat:no-repeat;pointer-events:none}
+.cottage .c-window{position:absolute;inset:14% 25% 51% 25%;border:0;background:transparent}
+.cottage .c-sub{display:flex;justify-content:space-between;margin:16px 0 11px;align-items:center}
+.cottage h2{font-size:clamp(18px,5.25vw,23px)}
+.cottage .c-money{color:var(--cash);font-weight:600;white-space:nowrap}
+.cottage .c-previews{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:7px}
+.cottage .c-previews button{width:100%;min-height:0;border-radius:12px;padding:0}
+.cottage .c-previews button[aria-pressed=true]{border:2px solid var(--green);box-shadow:0 0 0 2px var(--paper),0 0 0 3px var(--green)}
+.cottage .c-previews b{background:var(--active);color:var(--btntext);position:absolute;bottom:2px;right:2px;border-radius:50%;padding:2px}
+.cottage .c-previews svg{width:15px;height:15px;stroke-width:2.6px}
+.cottage .c-row .c-apply{background:var(--active);color:var(--btntext);border:0;margin-top:3px}
+.cottage .c-row .c-apply:disabled{color:var(--green);background:var(--tint);opacity:1}
+@media(max-width:360px){.cottage{padding:0 8px 8px}.cottage .c-head{height:55px}.cottage .c-tools{gap:0}.cottage .c-tools button{min-width:36px}.cottage .c-title{font-size:19px}}
+@media(min-width:521px){.cottage{padding:6px 16px 18px}}
+
+
+
+.cottage .c-door{position:absolute;background:transparent;border:0;border-radius:4px;padding:0;min-height:44px}
+.cottage .c-door:hover{background:#ffdf8926}
+
+.cottage .c-head .c-title{position:relative;z-index:1}
+
+.cottage .c-zone:focus-visible{outline:none}
+.cottage .c-zone{
+  position:absolute;border:0;padding:0;border-radius:0;min-height:0;
+  display:block;background:transparent;outline:0;touch-action:manipulation;
+  -webkit-tap-highlight-color:transparent;
+}
+.cottage .c-spark{
+  width:18px;height:18px;border-radius:100%;
+  display:grid;place-items:center;position:absolute;
+  transform:translate(-50%,-50%);pointer-events:none;
+  background:radial-gradient(circle,#fff6d8 22%,#fff5cfab 66%,transparent 72%);
+  box-shadow:0 0 12px 6px #ffedbfc4;
+  transition:opacity .2s,transform .15s;
+}
+.cottage .c-spark svg{width:15px;height:15px;fill:#ba712b;stroke:#9c571e;stroke-width:1}
+.cottage .c-late .c-spark{box-shadow:0 0 11px 5px #ffb44d99}
+.cottage .c-clean .c-zone .c-spark{opacity:0}
+.cottage .c-tools [data-lights][aria-pressed=false]{opacity:.64}
+
+.cottage .c-zone:is(:active,:focus-visible) .c-spark,.cottage .c-plan .c-zone.c-entering .c-spark{
+  opacity:1;box-shadow:0 0 15px 9px #ffe5a7;transform:translate(-50%,-50%) scale(1.25);
+}
+@media(hover:hover) and (pointer:fine){
+ .cottage .c-plan:not(.c-clean) .c-zone:hover .c-spark{opacity:1;transform:translate(-50%,-50%) scale(1.22)}
+}
+@media(prefers-reduced-motion:reduce){
+ .cottage .c-plan .c-zone .c-spark{transition:none}
+}
