@@ -53,7 +53,7 @@ const Conservatory=(()=>{
  function open(){
    if(!read()?.green)return;
    reset();
-   if(Tour.visible()||view!=='Glass')Tour.enter('Glass',!Tour.visible());
+   if(Tour.visible()||view!=='Glass')Tour.enter('Glass');
    else sync()
  }
  function back(){
@@ -251,10 +251,11 @@ const Conservatory=(()=>{
      if(!panel.hidden){
        reset();panel.hidden=beds.hidden=true;id('closed').classList.remove('hasGarden');
        beds.replaceChildren();panel.replaceChildren();
-       if(stage.getAttribute('role')==='group')stage.setAttribute('aria-label','Комната. Проведи вниз, чтобы вернуться. Меняй масштаб двумя пальцами.')
+       if(stage.getAttribute('role')==='group')stage.setAttribute('aria-label','Комната. Проведи вниз, чтобы вернуться.')
      }
      return
    }
+   Tour.controls();
    const opened=g.stage===2,t=now(),strip=panel.querySelector('.glassStrip');
    const scroll=strip&&!!strip.querySelector('[data-green-bed]')===(selected<0)?strip.scrollLeft:0;
    id('closed').classList.add('hasGarden');panel.hidden=false;beds.hidden=!opened;
@@ -278,5 +279,5 @@ const Conservatory=(()=>{
    }
  }
  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!panel.hidden)sync()});
- return {sync,open,back,picture,tap}
+ return {sync,open,back,picture,tap,selected:()=>view==='Glass'&&(selected>=0||!!confirm)}
 })();

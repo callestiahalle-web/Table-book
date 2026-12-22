@@ -60,13 +60,11 @@
   async function open(event) {
     // The global outside-click handler would otherwise dismiss the sign-in form.
     event.stopPropagation();
-    const reading = event.currentTarget === cover;
     event.currentTarget.focus({preventScroll: true});
     collapseMore();
     if (!cloudUser?.id) {
       openTopAuth('login');
-      setAuthPlaque(reading?'Войдите, чтобы увидеть свои достижения в кулинарной книге.':
-        'Войдите, чтобы открыть «' + (home?.available ? 'Мой дом' : 'Мою кухню') + '» и сохранять растения и декор.', 'success');
+      setAuthPlaque('Войдите, чтобы открыть «' + (home?.available ? 'Мой дом' : 'Мою кухню') + '» и сохранять растения и декор.', 'success');
       return;
     }
     if (dialog.open) return;
@@ -77,14 +75,14 @@
       frame.contentDocument?.addEventListener('pointerdown',collapseMore,{passive:true});
     });
     const active = room = {uid: cloudUser.id, frame, kind: 'loading'};
-    dialog.setAttribute('aria-label', reading?'Кулинарная книга':title());
+    dialog.setAttribute('aria-label', title());
     dialog.showModal();
     rememberRoom();
     const valid = () => room === active && dialog.open && cloudUser?.id === active.uid;
     if (home?.available) {
       const notice = document.createElement('p');
       notice.setAttribute('role','status');
-      notice.textContent = reading?'Открываем книгу…':'Открываем дом…';
+      notice.textContent = 'Открываем дом…';
       const leave = document.createElement('button');
       leave.type = 'button';
       leave.className = 'btn';
@@ -96,8 +94,8 @@
         if (!valid()) return;
         if (supported) {
           active.kind = 'home';
-          frame.title = reading?'Кулинарная книга':'Мой дом';
-          frame.src = home.entry+(reading?'&book=1':'');
+          frame.title = 'Мой дом';
+          frame.src = home.entry;
           frame.addEventListener('load', () => {
             if (!valid() || frame.contentWindow?.TableBookHome?.handleBack) return;
             notice.textContent = 'Не удалось загрузить дом. Вернитесь в книгу и попробуйте ещё раз.';
@@ -106,16 +104,11 @@
           showContent(frame);
           return;
         }
-        cover.disabled = true;
         menu.querySelector('.nav-label').textContent = title();
         dialog.setAttribute('aria-label',title());
-        if (reading) {
-          notice.textContent = 'Книга достижений пока недоступна.';
-          return;
-        }
       } catch (error) {
         if (!valid()) return;
-        if (reading || error.message !== 'kitchen_offline') {
+        if (error.message !== 'kitchen_offline') {
           notice.textContent = 'Не удалось получить данные дома. Сохранение не изменено.';
           return;
         }
@@ -139,9 +132,6 @@
 
   // An open dialog makes the header inert. Keep one working navigation bar.
   const menu = document.getElementById('kitchenMenu');
-  const cover = document.getElementById('cookbookCover');
-  cover.disabled = !home?.available;
-  cover.addEventListener('click',open);
   menu.querySelector('.nav-label').textContent = title();
   const nav = menu.closest('.book-nav');
   const more = document.getElementById('navMore');

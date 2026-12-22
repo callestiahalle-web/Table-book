@@ -12,7 +12,7 @@ const Garden=(()=>{
  const savedKey=!host?.economy&&storeKey&&storeKey+'.garden-preview';
  const initial=[{k:'berry',stage:2},{k:'basil',stage:1}];
  let pots=copy(initial),shown=false,near=true,selection=-1,basket=null,lastView='',fromGlass='Kitchen';
- let anchors=[],past=[],future=[],detail=false,renderedClose=false;
+ let anchors=[],past=[],future=[],renderedClose=false;
  // The outside shots share the same door handle in all landscapes.
  const door=document.createElement('span');
  door.id='glassLock';door.hidden=true;door.setAttribute('aria-hidden','true');
@@ -112,9 +112,8 @@ const Garden=(()=>{
    selection=-1;basket=null;sync();resize();remember()
  }
  function chooseSlot(i,direct=false){
-   // A tap on the picture acts in place. Only the lower cards zoom to a pot.
+   // Selecting a pot never crops the render. Cards switch to the full window shot.
    const gardenOnly=open()&&!active()&&!before&&!pending;
-   detail=!direct||(detail&&selection===i);
    if(!direct){near=true;frameMode='cover'}
    else if(!open())near=false;
    selection=i;basket=null;folded=false;
@@ -168,7 +167,7 @@ const Garden=(()=>{
    readPots();
    if(!open()||selection!==chosen||Tour.visible())return d;
    basket=null;
-   if(verb==='expand'){selection=pots.length-1;detail=true;near=true;frameMode='cover'}
+   if(verb==='expand'){selection=pots.length-1;near=true;frameMode='cover'}
    if(verb==='pick'){basket=old.k;recentGain=d.delta}
    refresh();
    if(verb==='pick'||verb==='water')feedback();
@@ -212,7 +211,7 @@ const Garden=(()=>{
      const n=pots.length;
      return Economy.ask('Горшок № '+(n+1),Economy.expansions[n-2],()=>action('expand',-1,n),image(null),'Новое место на подоконнике.')
    }
-   record();selection=pots.push(null)-1;basket=null;detail=true;near=true;frameMode='cover';save();refresh()
+   record();selection=pots.push(null)-1;basket=null;near=true;frameMode='cover';save();refresh()
  }
  function panelContents(){
    panel.replaceChildren();
@@ -298,7 +297,7 @@ const Garden=(()=>{
      stage.title=title
    }else if(stage.getAttribute('role')==='button'){
      stage.setAttribute('role','group');stage.removeAttribute('title');
-     stage.setAttribute('aria-label','Комната. Проведи вниз, чтобы вернуться. Меняй масштаб двумя пальцами.')
+     stage.setAttribute('aria-label','Комната. Проведи вниз, чтобы вернуться.')
    }
    if(active){
      id('undo').disabled=!past.length;id('redo').disabled=!future.length;
@@ -367,7 +366,7 @@ const Garden=(()=>{
    return true
  }
  function approach(){
-   if(!canTouch()||(open()&&near&&frameMode==='cover'))return false;
+   if(!canTouch()||closeUp())return false;
    showWindow();return true
  }
  function leave(){
@@ -375,7 +374,7 @@ const Garden=(()=>{
  }
  function wide(){
    if(!open())return;
-   near=false;detail=false;selection=-1;basket=null;sync()
+   near=false;selection=-1;basket=null;sync()
  }
  function checkLock(){
    if(door.hidden||drag||Conservatory.picture())return;
@@ -387,11 +386,9 @@ const Garden=(()=>{
    if(!door.hidden&&!e.repeat&&(e.key==='Enter'||e.key===' ')){e.preventDefault();checkLock()}
  });
  function back(){
-   if(locked()&&frameMode==='manual'){frameMode='cover';resize();return true}
    if(locked()&&window.POCKET){view=fromGlass;load();return true}
    if(!open())return false;
    if(selection>=0){overview();return true}
-   if(frameMode==='manual'){frameMode='cover';resize();return true}
    if(near){near=false;sync();resize();return true}
    if(window.POCKET&&!folded){folded=true;syncTray();return true}
    return false
@@ -402,6 +399,6 @@ const Garden=(()=>{
  }
  id('gardenTab').onclick=showWindow;
  id('returnKitchen').onclick=()=>Tour.enter('Kitchen');
- return {open,locked,history,loadView,leave,wide,tap,approach,sync,back,priceBadge,reloadPots,closeUp,focus:()=>detail?anchors[selection]:null,
+ return {open,locked,history,loadView,leave,wide,tap,approach,sync,back,priceBadge,reloadPots,closeUp,
    selected:()=>open()&&selection>=0}
 })();

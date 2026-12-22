@@ -2416,7 +2416,7 @@ function restore(from,to){
  const entry=from.pop();
  // Reverse views of the bathroom and laundry have independent old plans.
  // Return to the side that owns this edit before taking its redo snapshot.
- if(entry.group!==rig.vs[0])Tour.enter(entry.view,true);
+ if(entry.group!==rig.vs[0])Tour.enter(entry.view);
  to.push(capture());home=entry.home;projectRoom(entry.focus);
  state.curtains={...entry.curtains};
  state.finishes[FinishRoom.family(view)]=entry.finish;FinishRoom.sync();
@@ -2803,7 +2803,7 @@ id('shadow').onclick=()=>modify(()=>{let o=active();o.shadow=!o.shadow;tell(o.sh
 id('front').onclick=()=>changeOrder(1);id('back').onclick=()=>changeOrder(-1);
 id('other').onclick=()=>{
  const to=active()&&camera.areas[active().area].other;
- if(to){view=to;load()}
+ if(to)Tour.alternate(to)
 };
 id('view').onchange=e=>Tour.enter(e.target.value);
 id('day').onclick=()=>Tour.light('Day');
@@ -2857,7 +2857,7 @@ const Garden=(()=>{
  const savedKey=!host?.economy&&storeKey&&storeKey+'.garden-preview';
  const initial=[{k:'berry',stage:2},{k:'basil',stage:1}];
  let pots=copy(initial),shown=false,near=true,selection=-1,basket=null,lastView='',fromGlass='Kitchen';
- let anchors=[],past=[],future=[],detail=false,renderedClose=false;
+ let anchors=[],past=[],future=[],renderedClose=false;
  // The outside shots share the same door handle in all landscapes.
  const door=document.createElement('span');
  door.id='glassLock';door.hidden=true;door.setAttribute('aria-hidden','true');
@@ -2957,9 +2957,8 @@ const Garden=(()=>{
    selection=-1;basket=null;sync();resize();remember()
  }
  function chooseSlot(i,direct=false){
-   // A tap on the picture acts in place. Only the lower cards zoom to a pot.
+   // Selecting a pot never crops the render. Cards switch to the full window shot.
    const gardenOnly=open()&&!active()&&!before&&!pending;
-   detail=!direct||(detail&&selection===i);
    if(!direct){near=true;frameMode='cover'}
    else if(!open())near=false;
    selection=i;basket=null;folded=false;
@@ -3013,7 +3012,7 @@ const Garden=(()=>{
    readPots();
    if(!open()||selection!==chosen||Tour.visible())return d;
    basket=null;
-   if(verb==='expand'){selection=pots.length-1;detail=true;near=true;frameMode='cover'}
+   if(verb==='expand'){selection=pots.length-1;near=true;frameMode='cover'}
    if(verb==='pick'){basket=old.k;recentGain=d.delta}
    refresh();
    if(verb==='pick'||verb==='water')feedback();
@@ -3057,7 +3056,7 @@ const Garden=(()=>{
      const n=pots.length;
      return Economy.ask('Горшок № '+(n+1),Economy.expansions[n-2],()=>action('expand',-1,n),image(null),'Новое место на подоконнике.')
    }
-   record();selection=pots.push(null)-1;basket=null;detail=true;near=true;frameMode='cover';save();refresh()
+   record();selection=pots.push(null)-1;basket=null;near=true;frameMode='cover';save();refresh()
  }
  function panelContents(){
    panel.replaceChildren();
@@ -3143,7 +3142,7 @@ const Garden=(()=>{
      stage.title=title
    }else if(stage.getAttribute('role')==='button'){
      stage.setAttribute('role','group');stage.removeAttribute('title');
-     stage.setAttribute('aria-label','Комната. Проведи вниз, чтобы вернуться. Меняй масштаб двумя пальцами.')
+     stage.setAttribute('aria-label','Комната. Проведи вниз, чтобы вернуться.')
    }
    if(active){
      id('undo').disabled=!past.length;id('redo').disabled=!future.length;
@@ -3212,7 +3211,7 @@ const Garden=(()=>{
    return true
  }
  function approach(){
-   if(!canTouch()||(open()&&near&&frameMode==='cover'))return false;
+   if(!canTouch()||closeUp())return false;
    showWindow();return true
  }
  function leave(){
@@ -3220,7 +3219,7 @@ const Garden=(()=>{
  }
  function wide(){
    if(!open())return;
-   near=false;detail=false;selection=-1;basket=null;sync()
+   near=false;selection=-1;basket=null;sync()
  }
  function checkLock(){
    if(door.hidden||drag||Conservatory.picture())return;
@@ -3232,11 +3231,9 @@ const Garden=(()=>{
    if(!door.hidden&&!e.repeat&&(e.key==='Enter'||e.key===' ')){e.preventDefault();checkLock()}
  });
  function back(){
-   if(locked()&&frameMode==='manual'){frameMode='cover';resize();return true}
    if(locked()&&window.POCKET){view=fromGlass;load();return true}
    if(!open())return false;
    if(selection>=0){overview();return true}
-   if(frameMode==='manual'){frameMode='cover';resize();return true}
    if(near){near=false;sync();resize();return true}
    if(window.POCKET&&!folded){folded=true;syncTray();return true}
    return false
@@ -3247,7 +3244,7 @@ const Garden=(()=>{
  }
  id('gardenTab').onclick=showWindow;
  id('returnKitchen').onclick=()=>Tour.enter('Kitchen');
- return {open,locked,history,loadView,leave,wide,tap,approach,sync,back,priceBadge,reloadPots,closeUp,focus:()=>detail?anchors[selection]:null,
+ return {open,locked,history,loadView,leave,wide,tap,approach,sync,back,priceBadge,reloadPots,closeUp,
    selected:()=>open()&&selection>=0}
 })();
 ;
@@ -3724,7 +3721,7 @@ const Tour=(()=>{
  const map=id('overview'),artwork=id('planArt'),space=id('mapSpace');
  const visible=()=>!map.hidden;
  const trail=[];
- let mode='plan',lastRoom='',focusName='',markerKey='',labelled=true;
+ let mode='plan',lastRoom='',markerKey='',labelled=true;
  const source=(file)=>window.POCKET?.rooms[file]||file;
  const photo=style=>previewSrc(source('rooms/'+style+'/'+time+'/'+(rooms.Living?'Living':'Kitchen')+'.webp'));
  function styleLabel(){
@@ -3851,7 +3848,7 @@ const Tour=(()=>{
  function clearSelection(){
    if(drag)cancelGesture();
    sel=-1;pending=null;before=false;spots=[];folded=false;
-   id('toast').hidden=true;focusName='';
+   id('toast').hidden=true;
    if(FinishRoom.open())FinishRoom.show(null)
  }
  function homeMap(){
@@ -3861,13 +3858,16 @@ const Tour=(()=>{
    trail.length=0;toggleMap(true);renderMap();
    if(lastRoom)id('labels').focus({preventScroll:true})
  }
- function enter(next,push=false){
+ // The trail belongs to the room, not to the control that opened it.
+ function recordStep(next){
+   if(visible()||view===next)return;
+   trail.push(view);
+   if(trail.length>32)trail.shift()
+ }
+ function enter(next,forward=true){
    if(!Object.hasOwn(rooms,next))return false;
    SceneReady.start();
-   if(push&&view!==next){
-     if(trail.at(-1)===next)trail.pop();
-     else{trail.push(view);if(trail.length>16)trail.shift()}
-   }else trail.length=0;
+   if(forward)recordStep(next);
    if(camera)clearSelection();
    lastRoom=next;toggleMap(false);
    view=next;
@@ -3875,12 +3875,16 @@ const Tour=(()=>{
    stage.focus({preventScroll:true});
    return true
  }
+ function alternate(next){
+   // Switching sides while placing an item keeps the selection and anchor.
+   if(trail.at(-1)===next)trail.pop();
+   else recordStep(next);
+   view=next;load()
+ }
  function back(){
    const old=trail.pop();
    if(!old){homeMap();return true}
-   const previous=trail.slice();
-   enter(old);trail.push(...previous);
-   return true
+   return enter(old,false)
  }
  for(const b of map.querySelectorAll('[data-mode]'))b.onclick=()=>{
    if(mode===b.dataset.mode)return;
@@ -3930,66 +3934,43 @@ const Tour=(()=>{
    });
    window.addEventListener('blur',end)
  }
- // Centre, extent and destination in normalized photograph coordinates.
- // A numeric destination is a detail in the current shot, in frame widths.
+ // Only a new render changes the viewpoint. Empty furniture is inert.
  const walks={
-   Living:[[.852,.439,.124,.262,'landscape'],[.795,.7,.25,.39,'Sofa'],[.56,.78,.19,.19,'Sofa'],[.163,.665,.203,.46,'TV'],
-     [.5,.55,.175,.34,.45],[.29,.524,.096,.39,.33],[.735,.465,.102,.29,.34]],
-   Kitchen:[[.361,.405,.216,.33,'window'],[.496,.741,.395,.275,.48],
-     [.84,.61,.163,.47,.38],[.69,.55,.107,.232,.32]],
-   Sofa:[[.543,.165,.375,.329,'landscape'],[.323,.713,.35,.23,.47],[.822,.657,.16,.28,.36],[.18,.27,.19,.53,.34]],
-   TV:[[.465,.444,.48,.46,.59],[.48,.788,.584,.27,.6]],
+   Living:[[.852,.439,.124,.262,'landscape'],[.795,.7,.25,.39,'Sofa'],[.56,.78,.19,.19,'Sofa'],[.163,.665,.203,.46,'TV']],
+   Kitchen:[[.361,.405,.216,.33,'window']],
+   Sofa:[[.543,.165,.375,.329,'landscape']],
    Hall:[[.5,.524,.198,.36,'Terrace'],[.177,.628,.146,.66,'WC'],
      [.327,.558,.095,.46,'Laundry'],[.672,.55,.105,.445,'Bedroom']],
-   Bedroom:[[.212,.406,.194,.291,'landscape'],[.65,.698,.46,.44,'Closet'],[.882,.66,.135,.32,'Closet'],[.234,.608,.244,.25,.38]],
-   Closet:[[.917,.53,.155,.625,'Hall'],[.243,.808,.48,.38,'Bedroom'],[.573,.502,.396,.7,.52]],
-   // The basin and the bench face the opposite wall. Leave the bath,
-   // shower and appliances free for inspection in the original view.
-   Bath:[[.737,.744,.423,.361,.53],[.226,.521,.38,.734,.49],[.538,.412,.12,.24,'Sink']],
-   Sink:[[.065,.824,.13,.34,'Bath'],[.5,.69,.452,.429,.57]],
-   Laundry:[[.047,.54,.11,.828,'Bath'],[.959,.52,.082,.761,'Hall'],[.389,.71,.475,.35,.57],[.748,.493,.16,.29,'Bench']],
-   Bench:[[.065,.535,.13,.787,'Hall'],[.58,.773,.54,.222,.6]],
-   WC:[[.14,.47,.27,.933,'Hall'],[.731,.7,.204,.283,.45]],
-   Terrace:[[.8,.207,.308,.342,'Glass'],[.314,.323,.5,.176,'Facade'],[.46,.733,.636,.413,.72]],
+   Bedroom:[[.212,.406,.194,.291,'landscape'],[.65,.698,.46,.44,'Closet'],[.882,.66,.135,.32,'Closet']],
+   Closet:[[.917,.53,.155,.625,'Hall'],[.243,.808,.48,.38,'Bedroom']],
+   Bath:[[.538,.412,.12,.24,'Sink']],
+   Sink:[[.065,.824,.13,.34,'Bath']],
+   Laundry:[[.047,.54,.11,.828,'Bath'],[.959,.52,.082,.761,'Hall'],[.748,.493,.16,.29,'Bench']],
+   Bench:[[.065,.535,.13,.787,'Hall']],
+   WC:[[.14,.47,.27,.933,'Hall']],
+   Terrace:[[.8,.207,.308,.342,'Glass'],[.314,.323,.5,.176,'Facade']],
    Facade:[[.274,.441,.164,.434,'Hall'],[.64,.52,.488,.694,'Terrace']]
  };
  const pair={Bath:'Sink',Sink:'Bath',Laundry:'Bench',Bench:'Laundry',Bedroom:'Closet',Terrace:'Facade',Facade:'Terrace'};
- const parents={Sofa:'Living',TV:'Living',Closet:'Bedroom',WC:'Hall',Sink:'Bath',Bench:'Laundry'};
- const primary={Living:'Sofa',Bedroom:'Closet',Bath:'Sink',Laundry:'Bench'};
  function zone(p,pad=0){
    const candidates=(walks[view]||[]).filter(([x,y,w,h])=>
      Math.abs(x-p.x)<=Math.max(w/2,pad/(frameW*zoom))&&Math.abs(y-p.y)<=Math.max(h/2,pad/(frameH*zoom)));
    const dist=a=>Math.hypot((a[0]-p.x)*frameW,(a[1]-p.y)*frameH);
    return candidates.sort((a,b)=>dist(a)-dist(b))[0]
  }
- function canSwitch(){
-   return !visible()&&!before&&!active()&&!pending&&!drag&&!FinishRoom.open()
- }
- // Only switch between cameras in the same room. In particular a pinch
- // over a doorway, the landscape or a decoration must not start a walk.
- function approach(p){
-   if(!primary[view]||!canSwitch())return false;
-   const target=p?zone(p)?.[4]:primary[view];
-   return parents[target]===view&&enter(target,true)
- }
- function closeup(){
-   const parent=parents[view];
-   return !!primary[parent]&&trail.at(-1)===parent&&canSwitch()
- }
  function controls(){
    if(visible())return;
-   id('less').disabled=zoom<=1&&!closeup();
-   const interactive=!pending&&!before&&!active()&&!drag&&!Garden.locked();
-   const detail=frameMode==='manual'&&focusName===view;
-   id('cookbook').hidden=!(Economy.enabled&&interactive&&view==='Kitchen'&&!detail&&!Garden.closeUp());
-   id('playTable').hidden=!(Economy.enabled&&interactive&&!FinishRoom.open()&&['Living','Sofa','TV'].includes(view));
-   const parent=detail?view:trail.at(-1)||parents[view];
+   const interactive=!pending&&!before&&!active()&&!drag&&!FinishRoom.open();
+   const windowView=Garden.closeUp();
+   id('cookbook').hidden=!(Economy.enabled&&interactive&&view==='Kitchen'&&!windowView);
+   id('playTable').hidden=!(Economy.enabled&&interactive&&['Living','Sofa','TV'].includes(view));
+   const parent=windowView?'Kitchen':trail.at(-1);
    const other=pair[view],exit=id('stepOut'),side=id('stepSide');
-   exit.hidden=!interactive||!parent||!rooms[parent];
-   side.hidden=!interactive||detail||!other||!rooms[other]||parent===other;
-   if(!exit.hidden)$('#stepOut span').textContent=detail?'Общий вид':rooms[parent];
+   exit.hidden=!interactive||!parent||Garden.selected()||Conservatory.selected();
+   side.hidden=!interactive||!other||!rooms[other]||parent===other;
+   if(!exit.hidden)$('#stepOut span').textContent=rooms[parent];
    if(!side.hidden)$('#stepSide span').textContent=rooms[other];
-   const key=interactive&&frameMode==='cover'&&!(Garden.open()&&Garden.closeUp())?view:'';
+   const key=interactive&&!windowView&&!Garden.selected()?view:'';
    const marks=id('walkMarks');
    marks.style.setProperty('--counter',1/zoom);
    if(markerKey===key)return;
@@ -4000,15 +3981,11 @@ const Tour=(()=>{
      marks.append(dot)
    }
  }
- id('stepOut').onclick=()=>{
-   if(frameMode==='manual'&&focusName===view){focusName='';frameMode='cover';resize()}
-   else if(trail.length)back();
-   else if(parents[view])enter(parents[view])
- };
- id('stepSide').onclick=()=>enter(pair[view],true);
+ id('stepOut').onclick=()=>handleBack();
+ id('stepSide').onclick=()=>enter(pair[view]);
  id('playTable').onclick=()=>HomeGames.open();
  function tap(p){
-   if(visible()||before||active()||pending||drag||Garden.locked()||!bg.complete||!bg.naturalWidth)return false;
+   if(visible()||before||active()||pending||drag||FinishRoom.open()||Garden.locked()||!bg.complete||!bg.naturalWidth)return false;
    if(p.x<0||p.y<0||p.x>1||p.y>1)return false;
    if(Garden.closeUp()){
      if(p.x>.18&&p.x<.82&&p.y<.76)styles(true);
@@ -4016,20 +3993,10 @@ const Tour=(()=>{
    }
    const hit=zone(p,20);
    if(!hit)return false;
-   const [x,y,,,target]=hit;
+   const target=hit[4];
    if(target==='window'&&Garden.approach())return true;
    if(target==='landscape'||target==='window'){styles(true);return true}
-   if(typeof target==='string')return enter(target,true);
-   if(frameMode==='manual'&&focusName===view){focusName='';frameMode='cover';resize();return true}
-   focusName=view;frameMode='manual';
-   zoom=clamp(Math.max(cover*1.17,stageW/(frameW*target)),1,5);
-   focusOn({x,y});remember();return true
- }
- function framing(z){
-   if(pending&&catalogue[pending.k].hang)return 1;
-   if(pending||active()||window.POCKET)return z;
-   const cap={Living:1.16,Kitchen:1.2,Bedroom:1.21,Hall:1.24,Facade:1.12,Terrace:1.19};
-   return Math.min(z,cap[view]||z)
+   return enter(target)
  }
  function init(){
    id('whole').hidden=!!window.POCKET;
@@ -4039,14 +4006,13 @@ const Tour=(()=>{
  function returnLabel(){
    if(pending||active()||before)return 'К декору';
    if(Garden.selected())return 'Подоконник';
-   if(frameMode==='manual')return 'Общий вид';
+   if(Conservatory.selected())return 'Оранжерея';
    if(Garden.open()&&Garden.closeUp())return 'Кухня';
    if(FinishRoom.open())return 'К комнате';
    if(!id('propPanel').hidden&&!folded&&Dressing.mode()==='drape')return 'К декору';
    return rooms[trail.at(-1)]||(window.POCKET?'Назад':'План дома')
  }
- return {init,visible,renderMap,controls,light,back,tap,enter,approach,closeup,styleLabel,framing,returnLabel,
-   atDetail:()=>frameMode==='manual'&&focusName===view,freeCamera:()=>{focusName=''}}
+ return {init,visible,renderMap,controls,light,back,tap,enter,alternate,styleLabel,returnLabel}
 })();
 ;
 /* economy.js */
@@ -4055,7 +4021,7 @@ const Economy=(()=>{
  const api=host?.economy,enabled=!!api;
  const dialog=id('ledgerPanel'),body=id('ledgerBody'),notice=id('ledgerNotice');
  let current=null,busy=false,tab='',confirming=false,refresh=false;
- let reading=false,fromCover=false,filter='all';
+ let reading=false,filter='all';
  const state=()=>current?.state;
  const exclusive=k=>api?.world?.some(x=>k==='decor-'+x.key);
  const owns=k=>!enabled||(!exclusive(k)&&!Object.hasOwn(api.catalog,k))||!!state()?.house.owned.includes(k);
@@ -4125,8 +4091,7 @@ const Economy=(()=>{
        }
        say('Баланс обновился. Проверь действие ещё раз.');return null
      }
-     // The game can sit above a cookbook opened directly from the cover.
-     // Refresh its progress in place without closing the host iframe.
+     // Keep the open cookbook in sync underneath the game.
      if(action==='game'&&dialog.open&&tab==='awards'&&!confirming){
        const top=body.scrollTop;
        busy=false;show(tab);body.scrollTop=top
@@ -4156,11 +4121,10 @@ const Economy=(()=>{
    if(busy)return;
    clearTimeout(dayTimer);dialog.close();confirming=false;tab='';notice.hidden=true
    reading=false;filter='all';delete dialog.dataset.book;
-   if(fromCover){fromCover=false;host.closeBook()}
  }
- function readBook(cover=false){
+ function readBook(){
    if(!current||busy||dialog.open)return;
-   fromCover=cover;reading=true;filter='all';show('awards')
+   reading=true;filter='all';show('awards')
  }
  function back(){
    if(!dialog.open)return false;
@@ -4496,7 +4460,7 @@ const Conservatory=(()=>{
  function open(){
    if(!read()?.green)return;
    reset();
-   if(Tour.visible()||view!=='Glass')Tour.enter('Glass',!Tour.visible());
+   if(Tour.visible()||view!=='Glass')Tour.enter('Glass');
    else sync()
  }
  function back(){
@@ -4694,10 +4658,11 @@ const Conservatory=(()=>{
      if(!panel.hidden){
        reset();panel.hidden=beds.hidden=true;id('closed').classList.remove('hasGarden');
        beds.replaceChildren();panel.replaceChildren();
-       if(stage.getAttribute('role')==='group')stage.setAttribute('aria-label','Комната. Проведи вниз, чтобы вернуться. Меняй масштаб двумя пальцами.')
+       if(stage.getAttribute('role')==='group')stage.setAttribute('aria-label','Комната. Проведи вниз, чтобы вернуться.')
      }
      return
    }
+   Tour.controls();
    const opened=g.stage===2,t=now(),strip=panel.querySelector('.glassStrip');
    const scroll=strip&&!!strip.querySelector('[data-green-bed]')===(selected<0)?strip.scrollLeft:0;
    id('closed').classList.add('hasGarden');panel.hidden=false;beds.hidden=!opened;
@@ -4721,7 +4686,7 @@ const Conservatory=(()=>{
    }
  }
  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!panel.hidden)sync()});
- return {sync,open,back,picture,tap}
+ return {sync,open,back,picture,tap,selected:()=>view==='Glass'&&(selected>=0||!!confirm)}
 })();
 ;
 /* home-games.js */
@@ -4826,7 +4791,7 @@ const HomeGames=(()=>{
    const [cx,cy,rx,ry]=view==='Living'?[.558,.739,.075,.052]:[.322,.684,.169,.103];
    if(Math.abs(p.x-cx)>Math.max(rx,22/w)||Math.abs(p.y-cy)>Math.max(ry,22/h))return false;
    if(FinishRoom.open())return true;
-   if(view==='Living'||w<440)return open();
+   if(view==='Living'||w<300)return open();
    let target=null,best=1;
    for(const [x,y,game] of pieces){
      const d=Math.hypot((p.x-x)/.051,(p.y-y)/.046);
@@ -4940,18 +4905,20 @@ const SceneReady=(()=>{
 ;
 /* touch.js */
 'use strict';
-// zoom = 1 always means the complete frame. The camera may look past the
-// sides of a portrait viewport, but all picking stays in the original plane.
-let frameW=1,frameH=1,frameMode='cover',stageW=1,stageH=1,cover=1;
+// Every location fits the viewport. Only a selected decoration unlocks the
+// camera. All picking stays in the coordinates of the original render.
+let frameW=1,frameH=1,frameMode='cover',stageW=1,stageH=1;
 let folded=false,spots=[],spotIndex=0;
 const centerPoint=()=>({x:(stageW/2-px)/(frameW*zoom),y:(stageH/2-py)/(frameH*zoom)});
-const maxZoom=()=>Garden.closeUp()?4:Garden.open()?10:5;
+const framingAllowed=()=>!!(pending||active())&&!before&&!Garden.open()&&!Garden.locked()&&!FinishRoom.open();
+const cameraTools=$('#tools .camera');
+const maxZoom=5;
 const placeAxis=(offset,viewport,frame)=>frame<=viewport?(viewport-frame)/2:clamp(offset,viewport-frame,0);
 
 function transform(pinch){
  px=placeAxis(px,stageW,frameW*zoom);py=placeAxis(py,stageH,frameH*zoom);
  plane.style.transform='translate('+px+'px,'+py+'px) scale('+zoom+')';
- id('more').disabled=zoom>=maxZoom();
+ id('more').disabled=zoom>=maxZoom;id('less').disabled=zoom<=1;
  outline();
  // Keep coordinates and picking synchronous. Two fingers can deliver two
  // different scales in one frame; paint the markers at the last one.
@@ -4972,51 +4939,45 @@ function resize(){
  if(!stageW||!stageH)return;
  frameW=Math.min(stageW,stageH*ar);frameH=frameW/ar;
  plane.style.width=frameW+'px';plane.style.height=frameH+'px';
- cover=clamp(Math.max(stageW/frameW,stageH/frameH),1,5);
- if(frameMode==='cover'){
-   if(Garden.locked()){zoom=1;focusOn({x:.5,y:.5});return}
-   if(Garden.closeUp()){
-     const focus=Garden.focus();
-     zoom=focus?clamp(Math.min(stageW/(.41*frameW),stageH/(.40*frameH)),1,maxZoom()):Math.min(cover,1.10);
-     focusOn(focus?{x:focus.x,y:focus.y-.12}:{x:.5,y:.56});return
-   }
-   zoom=Tour.framing(cover);
-   const o=active(),pt=spots[spotIndex]?.pt;
-   const base=pt||o;
-   if(pt&&spots[spotIndex].a.extra&&spotIndex>0)zoom=Math.max(zoom,Math.min(4.4,stageW/(frameW*.25)));
-   const atTable=view==='Sofa'&&base&&camera.areas[base.area]?.id==='games';
-   focusOn(atTable?{x:clamp(base.x,.315,.36),y:base.y}:
-     base||{x:({Sofa:.35,Living:.52,TV:.54,Kitchen:.372,Bath:.38})[view]??.5,y:.53})
- }else focusOn(old)
+ if(!framingAllowed()){
+   frameMode='cover';zoom=1;px=py=0;transform();return
+ }
+ if(frameMode==='manual'){focusOn(old);return}
+ // A fitting may be on either side of the room. Keep every anchor visible
+ // initially, then let the user cycle through close-ups of narrow supports.
+ const target=pending&&spots[spotIndex];
+ zoom=1;
+ if(target){
+   if(!catalogue[pending.k].hang)zoom=clamp(Math.max(stageW/frameW,stageH/frameH),1,maxZoom);
+   if(target.a.extra&&spotIndex>0)zoom=Math.max(zoom,Math.min(4.4,stageW/(frameW*.25)))
+ }
+ const base=target?.pt||active();
+ const atTable=view==='Sofa'&&base&&camera.areas[base.area]?.id==='games';
+ focusOn(atTable?{x:clamp(base.x,.315,.36),y:base.y}:base||{x:.5,y:.5})
+}
+function syncCamera(){
+ const edit=framingAllowed();
+ cameraTools.hidden=!edit;
+ stage.classList.toggle('placing',edit);
+ if(!edit&&(zoom!==1||frameMode!=='cover'))resize()
 }
 function zoomAt(z,x,y){
- Tour.freeCamera();
- frameMode='manual';z=clamp(z,1,maxZoom());
+ if(!framingAllowed())return;
+ frameMode='manual';z=clamp(z,1,maxZoom);
  const p={x:(x-px)/(frameW*zoom),y:(y-py)/(frameH*zoom)};
- const f=z/zoom;px=x-(x-px)*f;py=y-(y-py)*f;zoom=z;transform();
- if(f>1)approachShot(p)
-}
-// Use the original point between the fingers, even when the frame is
-// clamped to the viewport. Switch only after the last finger lifts.
-function approachShot(point){
- if(zoom>=2.1&&Tour.approach(point))return;
- if(!Garden.open()||Garden.closeUp()||Garden.selected()||zoom<2.6)return;
- const p=centerPoint();
- if(p.x>.253&&p.x<.469&&p.y>.24&&p.y<.57)Garden.approach()
+ zoom=z;px=x-p.x*frameW*z;py=y-p.y*frameH*z;transform()
 }
 function zoomBy(delta){
- if(delta>0&&frameMode!=='manual'&&Tour.approach())return;
- if(delta<0&&(frameMode!=='manual'||zoom<=1)&&Tour.closeup()){Tour.back();return}
- const c=active()||centerPoint();
+ const c=active()||(pending&&spots[spotIndex]?.pt)||centerPoint();
  zoomAt(zoom+delta,px+c.x*frameW*zoom,py+c.y*frameH*zoom)
 }
 id('more').onclick=()=>zoomBy(.5);id('less').onclick=()=>zoomBy(-.5);
 id('zoom').onclick=()=>{
- if(Tour.closeup())Tour.back();
- Tour.freeCamera();Garden.wide();
- zoom=1;frameMode='wide';resize()
+ if(!framingAllowed())return;
+ zoom=1;frameMode='manual';resize()
 };
 stage.addEventListener('wheel',e=>{
+ if(!framingAllowed())return;
  e.preventDefault();
  const b=stage.getBoundingClientRect();zoomAt(zoom*(e.deltaY<0?1.18:1/1.18),e.clientX-b.left,e.clientY-b.top)
 },{passive:false});
@@ -5127,7 +5088,7 @@ function put(e){
  const pos=near?.d<=18?near.pt:valid(pending,p,Math.min(.025,9/(frameW*zoom)));
  if(!pos){tell('Коснись свободного места в подсветке');return}
  const k=pending.k;
- id('toast').hidden=true;pending=null;spots=[];add(k,pos);
+ id('toast').hidden=true;frameMode='manual';pending=null;spots=[];add(k,pos);
  if(pos.s<100)tell('Подобран размер · '+pos.s+'%')
 }
 function exitEdit(){
@@ -5135,6 +5096,7 @@ function exitEdit(){
 }
 function syncTray(){
  const o=active();
+ syncCamera();
  if(!pending)spots=[];
  id('library').hidden=!!pending||!!o&&!before;
  id('edit').hidden=!o||before;id('pending').hidden=!pending;
@@ -5194,22 +5156,24 @@ function pair(){
  const [a,b]=fingers.values(),r=stage.getBoundingClientRect();
  return {x:(a.x+b.x)/2-r.left,y:(a.y+b.y)/2-r.top,d:distance(a,b)}
 }
-function startGesture(e){
+function startGesture(e,loading=false){
  if(e.button)return;
  stage.setPointerCapture(e.pointerId);
  fingers.set(e.pointerId,{x:e.clientX,y:e.clientY});
  if(fingers.size>1){
    if(fingers.size===2){
-     hidePull();Tour.freeCamera();
-     drag={type:'pinch',...pair(),zoom,px,py,fromItem:drag?.type==='move'};draw();outline();guides()
+     hidePull();
+     const preview=drag?.type==='move'&&drag.moved;
+     drag={type:'pinch',...pair(),zoom,px,py,enabled:!loading&&!drag?.loading&&framingAllowed()};
+     if(preview){draw();outline();guides()}
    }
    return
  }
- const p=local(e),found=pending||before||Garden.closeUp()||Garden.locked()?-1:hit(p);
+ const p=local(e),found=loading||pending||before||FinishRoom.open()||Garden.closeUp()||Garden.locked()?-1:hit(p);
  const i=Garden.open()&&rows[found]?.k!=='book'?-1:found,o=rows[i];
- drag={pid:e.pointerId,x:e.clientX,y:e.clientY,type:o?'move':'pan',px,py,
+ drag={pid:e.pointerId,x:e.clientX,y:e.clientY,type:o?'move':'pan',px,py,loading,
    mayReturn:e.pointerType==='touch'&&!o&&
-     (frameMode==='cover'||Tour.atDetail()||frameH*zoom<=stageH+.5),
+     (loading||!framingAllowed()||frameH*zoom<=stageH+.5),
    index:i,dx:o?o.x-p.x:0,dy:o?o.y-p.y:0}
 }
 function moveGesture(e){
@@ -5217,8 +5181,8 @@ function moveGesture(e){
  fingers.set(e.pointerId,{x:e.clientX,y:e.clientY});
  const d=drag;
  if(d.type==='pinch'){
-   if(fingers.size!==2)return;
-   const pt=pair();frameMode='manual';zoom=clamp(d.zoom*pt.d/d.d,1,maxZoom());
+   if(!d.enabled||fingers.size!==2)return;
+   const pt=pair();frameMode='manual';zoom=clamp(d.zoom*pt.d/d.d,1,maxZoom);
    px=pt.x-(d.x-d.px)*zoom/d.zoom;py=pt.y-(d.y-d.py)*zoom/d.zoom;transform(d);return
  }
  if(d.pid!==e.pointerId)return;
@@ -5226,11 +5190,12 @@ function moveGesture(e){
  // Ignore the initial sideways wobble of a thumb before locking a return.
  if(!d.moved&&Math.hypot(dx,dy)>(d.mayReturn?13:7)){
    d.moved=true;
-   if(d.mayReturn&&dy>Math.abs(dx))d.type='pull'
  }
  if(!d.moved)return;
+ if(d.mayReturn&&dy>Math.abs(dx)&&d.type==='pan')d.type='pull';
  if(d.type==='pull'){pull(d,dx,dy);return}
  if(d.type==='pan'){
+   if(d.loading||!framingAllowed()||zoom<=1)return;
    frameMode='manual';px=d.px+dx;py=d.py+dy;transform();return
  }
  const o=rows[d.index],r=stage.getBoundingClientRect(),p=local(e);
@@ -5247,13 +5212,9 @@ function stopGesture(e,cancel=false){
  if(!cancel&&d?.type!=='pinch')moveGesture(e);
  fingers.delete(e.pointerId);
  if(!d||d.type==='pinch'){
-   if(cancel&&d)d.cancelled=true;
    if(!fingers.size){
      drag=null;
      if(d?.guideFrame){cancelAnimationFrame(d.guideFrame);guides()}
-     if(d&&!d.cancelled&&!d.fromItem&&zoom>d.zoom){
-       approachShot({x:(d.x-d.px)/(frameW*d.zoom),y:(d.y-d.py)/(frameH*d.zoom)})
-     }
      Tour.controls();remember()
    }
    return
@@ -5264,6 +5225,7 @@ function stopGesture(e,cancel=false){
    if(!cancel&&d.release)handleBack();
    return
  }
+ if(d.loading)return;
  if(cancel){update();return}
  if(d.type==='move'){
    if(!d.moved&&rows[d.index]?.k==='book'&&Economy.enabled){
@@ -5287,10 +5249,16 @@ function stopGesture(e,cancel=false){
      // Opening a modal can put a game cell under the native follow-up click.
      if(e.pointerType==='touch')lastTap={x:e.clientX,y:e.clientY}
    }
-   else if(!Garden.tap(point)&&!Tour.tap(point))exitEdit()
+   else if(!Garden.tap(point))Tour.tap(point)
  }else{Tour.controls();remember()}
 }
 stage.addEventListener('pointerdown',startGesture);
+// The previous photo stays above the incoming room until all layers decode.
+// Capture the return gesture on the stable stage even if that photo vanishes
+// mid-swipe. Never let a tap act on a plant or game the user cannot see.
+id('mat').addEventListener('pointerdown',e=>{
+ if(e.pointerType==='touch'&&e.target.closest('#sceneHold'))startGesture(e,true)
+});
 stage.addEventListener('pointermove',moveGesture);
 stage.addEventListener('pointerup',e=>stopGesture(e));
 for(const type of ['pointercancel','lostpointercapture'])stage.addEventListener(type,e=>stopGesture(e,true));
@@ -5403,7 +5371,7 @@ id('toGarden').onclick=()=>{sheet.close();Tour.enter('Facade')};
 const standalone=window.parent===window;
 function canStep(){
  if(!window.POCKET)return sheet.open||!Tour.visible();
- return sheet.open||pending||before||active()||Garden.open()||Garden.locked()||FinishRoom.open()||frameMode==='manual'||!folded
+ return sheet.open||pending||before||active()||Garden.open()||Garden.locked()||FinishRoom.open()||!folded
 }
 function remember(){
  if(!standalone||!canStep()||history.state?.homeEditing)return;
@@ -5417,9 +5385,7 @@ function handleBack(){
  if(pending||before||active()){exitEdit();return true}
  if(Garden.back())return true;
  if(FinishRoom.open()){FinishRoom.show(null);return true}
- if(frameMode==='manual'){frameMode='cover';resize();return true}
  if(!id('propPanel').hidden&&!folded&&Dressing.mode()==='drape'&&Dressing.reset())return true;
- if(window.POCKET&&Tour.closeup())return Tour.back();
  if(!window.POCKET)return Tour.back();
  if(!folded){folded=true;syncTray();return true}
  return false
@@ -5438,8 +5404,7 @@ document.addEventListener('keydown',e=>{
 FinishRoom.init();
 if(Economy.enabled)Economy.init().then(ok=>{
  if(ok){
-   if(new URLSearchParams(location.search).get('book')==='1')Economy.readBook(true);
-   else {Garden.reloadPots();Tour.init()}
+   Garden.reloadPots();Tour.init()
  }
 });
 else {

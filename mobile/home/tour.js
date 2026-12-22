@@ -5,7 +5,7 @@ const Tour=(()=>{
  const map=id('overview'),artwork=id('planArt'),space=id('mapSpace');
  const visible=()=>!map.hidden;
  const trail=[];
- let mode='plan',lastRoom='',focusName='',markerKey='',labelled=true;
+ let mode='plan',lastRoom='',markerKey='',labelled=true;
  const source=(file)=>window.POCKET?.rooms[file]||file;
  const photo=style=>previewSrc(source('rooms/'+style+'/'+time+'/'+(rooms.Living?'Living':'Kitchen')+'.webp'));
  function styleLabel(){
@@ -132,7 +132,7 @@ const Tour=(()=>{
  function clearSelection(){
    if(drag)cancelGesture();
    sel=-1;pending=null;before=false;spots=[];folded=false;
-   id('toast').hidden=true;focusName='';
+   id('toast').hidden=true;
    if(FinishRoom.open())FinishRoom.show(null)
  }
  function homeMap(){
@@ -142,13 +142,16 @@ const Tour=(()=>{
    trail.length=0;toggleMap(true);renderMap();
    if(lastRoom)id('labels').focus({preventScroll:true})
  }
- function enter(next,push=false){
+ // The trail belongs to the room, not to the control that opened it.
+ function recordStep(next){
+   if(visible()||view===next)return;
+   trail.push(view);
+   if(trail.length>32)trail.shift()
+ }
+ function enter(next,forward=true){
    if(!Object.hasOwn(rooms,next))return false;
    SceneReady.start();
-   if(push&&view!==next){
-     if(trail.at(-1)===next)trail.pop();
-     else{trail.push(view);if(trail.length>16)trail.shift()}
-   }else trail.length=0;
+   if(forward)recordStep(next);
    if(camera)clearSelection();
    lastRoom=next;toggleMap(false);
    view=next;
@@ -156,12 +159,16 @@ const Tour=(()=>{
    stage.focus({preventScroll:true});
    return true
  }
+ function alternate(next){
+   // Switching sides while placing an item keeps the selection and anchor.
+   if(trail.at(-1)===next)trail.pop();
+   else recordStep(next);
+   view=next;load()
+ }
  function back(){
    const old=trail.pop();
    if(!old){homeMap();return true}
-   const previous=trail.slice();
-   enter(old);trail.push(...previous);
-   return true
+   return enter(old,false)
  }
  for(const b of map.querySelectorAll('[data-mode]'))b.onclick=()=>{
    if(mode===b.dataset.mode)return;
@@ -211,66 +218,43 @@ const Tour=(()=>{
    });
    window.addEventListener('blur',end)
  }
- // Centre, extent and destination in normalized photograph coordinates.
- // A numeric destination is a detail in the current shot, in frame widths.
+ // Only a new render changes the viewpoint. Empty furniture is inert.
  const walks={
-   Living:[[.852,.439,.124,.262,'landscape'],[.795,.7,.25,.39,'Sofa'],[.56,.78,.19,.19,'Sofa'],[.163,.665,.203,.46,'TV'],
-     [.5,.55,.175,.34,.45],[.29,.524,.096,.39,.33],[.735,.465,.102,.29,.34]],
-   Kitchen:[[.361,.405,.216,.33,'window'],[.496,.741,.395,.275,.48],
-     [.84,.61,.163,.47,.38],[.69,.55,.107,.232,.32]],
-   Sofa:[[.543,.165,.375,.329,'landscape'],[.323,.713,.35,.23,.47],[.822,.657,.16,.28,.36],[.18,.27,.19,.53,.34]],
-   TV:[[.465,.444,.48,.46,.59],[.48,.788,.584,.27,.6]],
+   Living:[[.852,.439,.124,.262,'landscape'],[.795,.7,.25,.39,'Sofa'],[.56,.78,.19,.19,'Sofa'],[.163,.665,.203,.46,'TV']],
+   Kitchen:[[.361,.405,.216,.33,'window']],
+   Sofa:[[.543,.165,.375,.329,'landscape']],
    Hall:[[.5,.524,.198,.36,'Terrace'],[.177,.628,.146,.66,'WC'],
      [.327,.558,.095,.46,'Laundry'],[.672,.55,.105,.445,'Bedroom']],
-   Bedroom:[[.212,.406,.194,.291,'landscape'],[.65,.698,.46,.44,'Closet'],[.882,.66,.135,.32,'Closet'],[.234,.608,.244,.25,.38]],
-   Closet:[[.917,.53,.155,.625,'Hall'],[.243,.808,.48,.38,'Bedroom'],[.573,.502,.396,.7,.52]],
-   // The basin and the bench face the opposite wall. Leave the bath,
-   // shower and appliances free for inspection in the original view.
-   Bath:[[.737,.744,.423,.361,.53],[.226,.521,.38,.734,.49],[.538,.412,.12,.24,'Sink']],
-   Sink:[[.065,.824,.13,.34,'Bath'],[.5,.69,.452,.429,.57]],
-   Laundry:[[.047,.54,.11,.828,'Bath'],[.959,.52,.082,.761,'Hall'],[.389,.71,.475,.35,.57],[.748,.493,.16,.29,'Bench']],
-   Bench:[[.065,.535,.13,.787,'Hall'],[.58,.773,.54,.222,.6]],
-   WC:[[.14,.47,.27,.933,'Hall'],[.731,.7,.204,.283,.45]],
-   Terrace:[[.8,.207,.308,.342,'Glass'],[.314,.323,.5,.176,'Facade'],[.46,.733,.636,.413,.72]],
+   Bedroom:[[.212,.406,.194,.291,'landscape'],[.65,.698,.46,.44,'Closet'],[.882,.66,.135,.32,'Closet']],
+   Closet:[[.917,.53,.155,.625,'Hall'],[.243,.808,.48,.38,'Bedroom']],
+   Bath:[[.538,.412,.12,.24,'Sink']],
+   Sink:[[.065,.824,.13,.34,'Bath']],
+   Laundry:[[.047,.54,.11,.828,'Bath'],[.959,.52,.082,.761,'Hall'],[.748,.493,.16,.29,'Bench']],
+   Bench:[[.065,.535,.13,.787,'Hall']],
+   WC:[[.14,.47,.27,.933,'Hall']],
+   Terrace:[[.8,.207,.308,.342,'Glass'],[.314,.323,.5,.176,'Facade']],
    Facade:[[.274,.441,.164,.434,'Hall'],[.64,.52,.488,.694,'Terrace']]
  };
  const pair={Bath:'Sink',Sink:'Bath',Laundry:'Bench',Bench:'Laundry',Bedroom:'Closet',Terrace:'Facade',Facade:'Terrace'};
- const parents={Sofa:'Living',TV:'Living',Closet:'Bedroom',WC:'Hall',Sink:'Bath',Bench:'Laundry'};
- const primary={Living:'Sofa',Bedroom:'Closet',Bath:'Sink',Laundry:'Bench'};
  function zone(p,pad=0){
    const candidates=(walks[view]||[]).filter(([x,y,w,h])=>
      Math.abs(x-p.x)<=Math.max(w/2,pad/(frameW*zoom))&&Math.abs(y-p.y)<=Math.max(h/2,pad/(frameH*zoom)));
    const dist=a=>Math.hypot((a[0]-p.x)*frameW,(a[1]-p.y)*frameH);
    return candidates.sort((a,b)=>dist(a)-dist(b))[0]
  }
- function canSwitch(){
-   return !visible()&&!before&&!active()&&!pending&&!drag&&!FinishRoom.open()
- }
- // Only switch between cameras in the same room. In particular a pinch
- // over a doorway, the landscape or a decoration must not start a walk.
- function approach(p){
-   if(!primary[view]||!canSwitch())return false;
-   const target=p?zone(p)?.[4]:primary[view];
-   return parents[target]===view&&enter(target,true)
- }
- function closeup(){
-   const parent=parents[view];
-   return !!primary[parent]&&trail.at(-1)===parent&&canSwitch()
- }
  function controls(){
    if(visible())return;
-   id('less').disabled=zoom<=1&&!closeup();
-   const interactive=!pending&&!before&&!active()&&!drag&&!Garden.locked();
-   const detail=frameMode==='manual'&&focusName===view;
-   id('cookbook').hidden=!(Economy.enabled&&interactive&&view==='Kitchen'&&!detail&&!Garden.closeUp());
-   id('playTable').hidden=!(Economy.enabled&&interactive&&!FinishRoom.open()&&['Living','Sofa','TV'].includes(view));
-   const parent=detail?view:trail.at(-1)||parents[view];
+   const interactive=!pending&&!before&&!active()&&!drag&&!FinishRoom.open();
+   const windowView=Garden.closeUp();
+   id('cookbook').hidden=!(Economy.enabled&&interactive&&view==='Kitchen'&&!windowView);
+   id('playTable').hidden=!(Economy.enabled&&interactive&&['Living','Sofa','TV'].includes(view));
+   const parent=windowView?'Kitchen':trail.at(-1);
    const other=pair[view],exit=id('stepOut'),side=id('stepSide');
-   exit.hidden=!interactive||!parent||!rooms[parent];
-   side.hidden=!interactive||detail||!other||!rooms[other]||parent===other;
-   if(!exit.hidden)$('#stepOut span').textContent=detail?'Общий вид':rooms[parent];
+   exit.hidden=!interactive||!parent||Garden.selected()||Conservatory.selected();
+   side.hidden=!interactive||!other||!rooms[other]||parent===other;
+   if(!exit.hidden)$('#stepOut span').textContent=rooms[parent];
    if(!side.hidden)$('#stepSide span').textContent=rooms[other];
-   const key=interactive&&frameMode==='cover'&&!(Garden.open()&&Garden.closeUp())?view:'';
+   const key=interactive&&!windowView&&!Garden.selected()?view:'';
    const marks=id('walkMarks');
    marks.style.setProperty('--counter',1/zoom);
    if(markerKey===key)return;
@@ -281,15 +265,11 @@ const Tour=(()=>{
      marks.append(dot)
    }
  }
- id('stepOut').onclick=()=>{
-   if(frameMode==='manual'&&focusName===view){focusName='';frameMode='cover';resize()}
-   else if(trail.length)back();
-   else if(parents[view])enter(parents[view])
- };
- id('stepSide').onclick=()=>enter(pair[view],true);
+ id('stepOut').onclick=()=>handleBack();
+ id('stepSide').onclick=()=>enter(pair[view]);
  id('playTable').onclick=()=>HomeGames.open();
  function tap(p){
-   if(visible()||before||active()||pending||drag||Garden.locked()||!bg.complete||!bg.naturalWidth)return false;
+   if(visible()||before||active()||pending||drag||FinishRoom.open()||Garden.locked()||!bg.complete||!bg.naturalWidth)return false;
    if(p.x<0||p.y<0||p.x>1||p.y>1)return false;
    if(Garden.closeUp()){
      if(p.x>.18&&p.x<.82&&p.y<.76)styles(true);
@@ -297,20 +277,10 @@ const Tour=(()=>{
    }
    const hit=zone(p,20);
    if(!hit)return false;
-   const [x,y,,,target]=hit;
+   const target=hit[4];
    if(target==='window'&&Garden.approach())return true;
    if(target==='landscape'||target==='window'){styles(true);return true}
-   if(typeof target==='string')return enter(target,true);
-   if(frameMode==='manual'&&focusName===view){focusName='';frameMode='cover';resize();return true}
-   focusName=view;frameMode='manual';
-   zoom=clamp(Math.max(cover*1.17,stageW/(frameW*target)),1,5);
-   focusOn({x,y});remember();return true
- }
- function framing(z){
-   if(pending&&catalogue[pending.k].hang)return 1;
-   if(pending||active()||window.POCKET)return z;
-   const cap={Living:1.16,Kitchen:1.2,Bedroom:1.21,Hall:1.24,Facade:1.12,Terrace:1.19};
-   return Math.min(z,cap[view]||z)
+   return enter(target)
  }
  function init(){
    id('whole').hidden=!!window.POCKET;
@@ -320,12 +290,11 @@ const Tour=(()=>{
  function returnLabel(){
    if(pending||active()||before)return 'К декору';
    if(Garden.selected())return 'Подоконник';
-   if(frameMode==='manual')return 'Общий вид';
+   if(Conservatory.selected())return 'Оранжерея';
    if(Garden.open()&&Garden.closeUp())return 'Кухня';
    if(FinishRoom.open())return 'К комнате';
    if(!id('propPanel').hidden&&!folded&&Dressing.mode()==='drape')return 'К декору';
    return rooms[trail.at(-1)]||(window.POCKET?'Назад':'План дома')
  }
- return {init,visible,renderMap,controls,light,back,tap,enter,approach,closeup,styleLabel,framing,returnLabel,
-   atDetail:()=>frameMode==='manual'&&focusName===view,freeCamera:()=>{focusName=''}}
+ return {init,visible,renderMap,controls,light,back,tap,enter,alternate,styleLabel,returnLabel}
 })();

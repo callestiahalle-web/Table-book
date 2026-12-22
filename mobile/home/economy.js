@@ -3,7 +3,7 @@ const Economy=(()=>{
  const api=host?.economy,enabled=!!api;
  const dialog=id('ledgerPanel'),body=id('ledgerBody'),notice=id('ledgerNotice');
  let current=null,busy=false,tab='',confirming=false,refresh=false;
- let reading=false,fromCover=false,filter='all';
+ let reading=false,filter='all';
  const state=()=>current?.state;
  const exclusive=k=>api?.world?.some(x=>k==='decor-'+x.key);
  const owns=k=>!enabled||(!exclusive(k)&&!Object.hasOwn(api.catalog,k))||!!state()?.house.owned.includes(k);
@@ -73,8 +73,7 @@ const Economy=(()=>{
        }
        say('Баланс обновился. Проверь действие ещё раз.');return null
      }
-     // The game can sit above a cookbook opened directly from the cover.
-     // Refresh its progress in place without closing the host iframe.
+     // Keep the open cookbook in sync underneath the game.
      if(action==='game'&&dialog.open&&tab==='awards'&&!confirming){
        const top=body.scrollTop;
        busy=false;show(tab);body.scrollTop=top
@@ -104,11 +103,10 @@ const Economy=(()=>{
    if(busy)return;
    clearTimeout(dayTimer);dialog.close();confirming=false;tab='';notice.hidden=true
    reading=false;filter='all';delete dialog.dataset.book;
-   if(fromCover){fromCover=false;host.closeBook()}
  }
- function readBook(cover=false){
+ function readBook(){
    if(!current||busy||dialog.open)return;
-   fromCover=cover;reading=true;filter='all';show('awards')
+   reading=true;filter='all';show('awards')
  }
  function back(){
    if(!dialog.open)return false;

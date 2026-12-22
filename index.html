@@ -34,8 +34,8 @@
 <link rel="stylesheet" href="./css/account-deletion.css?v=20261218-privacy1">
 <script src="./js/account-deletion.js?v=20261218-privacy1" defer></script>
 <script src="./js/food-wheel.js?v=50" defer></script>
-<script src="./mobile/home-host.js?v=home5" data-enabled="true" defer></script>
-<script src="./mobile/kitchen-host.js?v=home3" defer></script>
+<script src="./mobile/home-host.js?v=home6" data-enabled="true" defer></script>
+<script src="./mobile/kitchen-host.js?v=home6" defer></script>
 <script>
   // Both themes share the same watercolor files.
   const startsDark=(()=>{
@@ -71,7 +71,7 @@
 <link rel="stylesheet" href="./css/product-scan.css?v=50">
 <link rel="stylesheet" href="./css/privacy.css?v=20261218-privacy1">
 <link rel="stylesheet" href="./css/food-wheel.css?v=49">
-<link rel="stylesheet" href="./mobile/kitchen-host.css?v=home3">
+<link rel="stylesheet" href="./mobile/kitchen-host.css?v=home6">
 <link rel="stylesheet" href="./css/book-navigation.css?v=home2">
 </head>
 <body>
@@ -200,10 +200,9 @@
   <section class="book-hero" id="pantryFinder" aria-labelledby="bookHeading">
     <div class="book-spread">
       <h1 id="bookHeading">Что мы сегодня <em>приготовим?</em></h1>
-      <button class="journal" type="button" id="cookbookCover" aria-label="Кулинарная книга · Достижения" aria-haspopup="dialog">
+      <div class="journal">
         <picture class="watercolor"><source type="image/avif"><img data-art="book" width="1536" height="1024" fetchpriority="high" alt="Раскрытая книга рецептов с золотым пером"></picture>
-        <span>Достижения</span>
-      </button>
+      </div>
       <script>
         function watercolorSources(file){
           const base='./assets/winter/'+file;

@@ -7,8 +7,8 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <title>Мой дом · Table Book</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="house.css?v=home5">
-  <script defer src="house.js?v=home5"></script>
+  <link rel="stylesheet" href="house.css?v=home6">
+  <script defer src="house.js?v=home6"></script>
 </head>
 <body class="starting">
 <div id="homeLoad" role="status">Открываю дом…</div>
@@ -67,7 +67,7 @@
   </section>
   <section id="scene" aria-label="Комната">
     <div id="mat">
-      <div id="stage" tabindex="0" role="group" aria-label="Комната. Проведи вниз, чтобы вернуться. Меняй масштаб двумя пальцами.">
+      <div id="stage" tabindex="0" role="group" aria-label="Комната. Проведи вниз, чтобы вернуться.">
         <div id="plane">
           <img alt="" id="room" fetchpriority="high" draggable="false">
           <canvas id="outside" hidden aria-hidden="true"></canvas>
@@ -106,7 +106,7 @@
   <section id="dock" aria-label="Редактор">
     <div id="tools">
       <button id="undo" aria-label="Отменить" title="Отменить"><i data-i="undo"></i></button>
-      <div class="camera" role="group" aria-label="Вид комнаты">
+      <div class="camera" role="group" aria-label="Масштаб при расстановке" hidden>
         <button id="less" aria-label="Отдалить" title="Отдалить"><i data-i="less"></i></button>
         <button id="zoom">Общий план</button>
         <button id="more" aria-label="Приблизить" title="Приблизить"><i data-i="more"></i></button>
@@ -207,7 +207,8 @@
       <details>
       <summary>Как управлять</summary>
       <p>Коснись дивана, телевизора или окна на кухне, чтобы подойти. На подоконнике коснись растения для полива или сбора, а пустого горшка для посадки.</p>
-      <p>Проведи вниз, чтобы вернуться. Разведи два пальца для увеличения. «Общий план» покажет кадр целиком.</p>
+      <p>Проведи по комнате вниз или нажми стрелку вверху, чтобы вернуться на шаг назад. Значок плана вернёт тебя ко всему дому.</p>
+      <p>Во время расстановки можно приблизить комнату двумя пальцами и сдвинуть её за свободное место. Нажми «Готово», чтобы снова увидеть комнату целиком.</p>
       <p>Коснись предмета в ленте, затем подсвеченного места в комнате. Перетаскивай предмет пальцем. Для точной настройки нажми «…» рядом с его названием. Касание процента вернёт исходный размер.</p>
       <p>Чтобы изменить размер узора, выбери обои или пол и нажми «…» вверху.</p>
       <p>Потяни панель вниз, чтобы свернуть. За примерку монеты не списываются.</p>

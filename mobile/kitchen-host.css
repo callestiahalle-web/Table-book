@@ -1,20 +1,8 @@
 @layer winter {
-  #home #cookbookCover {
-    display:block;position:relative;pointer-events:auto!important;
-    background:none!important;box-shadow:none!important;border:0!important;
-    padding:0!important;min-height:0;cursor:pointer;line-height:0;
-  }
-  #cookbookCover img {width:100%;height:auto;max-height:inherit;object-fit:contain}
-  #cookbookCover .watercolor {max-height:inherit}
-  body.dark #cookbookCover img {filter:brightness(.9)}
-  #cookbookCover span {
-    position:absolute;bottom:5%;right:5%;display:flex;align-items:center;gap:6px;
-    background:#194b3d;color:#fff4d8;border:1px solid #e6c58e;
-    font:600 clamp(12px,1vw,16px)/1.2 var(--ui);
-    box-shadow:0 2px 6px #38260720;padding:7px 12px;border-radius:22px;
-  }
-  #cookbookCover span:before {content:'✦';color:#ffda8b;font-size:15px}
-  #cookbookCover:disabled span{display:none}
+  .book-spread .journal {line-height:0}
+  .book-spread .journal img {width:100%;height:auto;max-height:inherit;object-fit:contain}
+  .book-spread .journal .watercolor {max-height:inherit}
+  body.dark .book-spread .journal img {filter:brightness(.9)}
   @media (min-width: 961px) {
     .book-header .book-nav:has(#kitchenMenu) {
       --gap: clamp(12px, 1.55vw, 32px) !important;

@@ -1,16 +1,18 @@
 'use strict';
-// zoom = 1 always means the complete frame. The camera may look past the
-// sides of a portrait viewport, but all picking stays in the original plane.
-let frameW=1,frameH=1,frameMode='cover',stageW=1,stageH=1,cover=1;
+// Every location fits the viewport. Only a selected decoration unlocks the
+// camera. All picking stays in the coordinates of the original render.
+let frameW=1,frameH=1,frameMode='cover',stageW=1,stageH=1;
 let folded=false,spots=[],spotIndex=0;
 const centerPoint=()=>({x:(stageW/2-px)/(frameW*zoom),y:(stageH/2-py)/(frameH*zoom)});
-const maxZoom=()=>Garden.closeUp()?4:Garden.open()?10:5;
+const framingAllowed=()=>!!(pending||active())&&!before&&!Garden.open()&&!Garden.locked()&&!FinishRoom.open();
+const cameraTools=$('#tools .camera');
+const maxZoom=5;
 const placeAxis=(offset,viewport,frame)=>frame<=viewport?(viewport-frame)/2:clamp(offset,viewport-frame,0);
 
 function transform(pinch){
  px=placeAxis(px,stageW,frameW*zoom);py=placeAxis(py,stageH,frameH*zoom);
  plane.style.transform='translate('+px+'px,'+py+'px) scale('+zoom+')';
- id('more').disabled=zoom>=maxZoom();
+ id('more').disabled=zoom>=maxZoom;id('less').disabled=zoom<=1;
  outline();
  // Keep coordinates and picking synchronous. Two fingers can deliver two
  // different scales in one frame; paint the markers at the last one.
@@ -31,51 +33,45 @@ function resize(){
  if(!stageW||!stageH)return;
  frameW=Math.min(stageW,stageH*ar);frameH=frameW/ar;
  plane.style.width=frameW+'px';plane.style.height=frameH+'px';
- cover=clamp(Math.max(stageW/frameW,stageH/frameH),1,5);
- if(frameMode==='cover'){
-   if(Garden.locked()){zoom=1;focusOn({x:.5,y:.5});return}
-   if(Garden.closeUp()){
-     const focus=Garden.focus();
-     zoom=focus?clamp(Math.min(stageW/(.41*frameW),stageH/(.40*frameH)),1,maxZoom()):Math.min(cover,1.10);
-     focusOn(focus?{x:focus.x,y:focus.y-.12}:{x:.5,y:.56});return
-   }
-   zoom=Tour.framing(cover);
-   const o=active(),pt=spots[spotIndex]?.pt;
-   const base=pt||o;
-   if(pt&&spots[spotIndex].a.extra&&spotIndex>0)zoom=Math.max(zoom,Math.min(4.4,stageW/(frameW*.25)));
-   const atTable=view==='Sofa'&&base&&camera.areas[base.area]?.id==='games';
-   focusOn(atTable?{x:clamp(base.x,.315,.36),y:base.y}:
-     base||{x:({Sofa:.35,Living:.52,TV:.54,Kitchen:.372,Bath:.38})[view]??.5,y:.53})
- }else focusOn(old)
+ if(!framingAllowed()){
+   frameMode='cover';zoom=1;px=py=0;transform();return
+ }
+ if(frameMode==='manual'){focusOn(old);return}
+ // A fitting may be on either side of the room. Keep every anchor visible
+ // initially, then let the user cycle through close-ups of narrow supports.
+ const target=pending&&spots[spotIndex];
+ zoom=1;
+ if(target){
+   if(!catalogue[pending.k].hang)zoom=clamp(Math.max(stageW/frameW,stageH/frameH),1,maxZoom);
+   if(target.a.extra&&spotIndex>0)zoom=Math.max(zoom,Math.min(4.4,stageW/(frameW*.25)))
+ }
+ const base=target?.pt||active();
+ const atTable=view==='Sofa'&&base&&camera.areas[base.area]?.id==='games';
+ focusOn(atTable?{x:clamp(base.x,.315,.36),y:base.y}:base||{x:.5,y:.5})
+}
+function syncCamera(){
+ const edit=framingAllowed();
+ cameraTools.hidden=!edit;
+ stage.classList.toggle('placing',edit);
+ if(!edit&&(zoom!==1||frameMode!=='cover'))resize()
 }
 function zoomAt(z,x,y){
- Tour.freeCamera();
- frameMode='manual';z=clamp(z,1,maxZoom());
+ if(!framingAllowed())return;
+ frameMode='manual';z=clamp(z,1,maxZoom);
  const p={x:(x-px)/(frameW*zoom),y:(y-py)/(frameH*zoom)};
- const f=z/zoom;px=x-(x-px)*f;py=y-(y-py)*f;zoom=z;transform();
- if(f>1)approachShot(p)
-}
-// Use the original point between the fingers, even when the frame is
-// clamped to the viewport. Switch only after the last finger lifts.
-function approachShot(point){
- if(zoom>=2.1&&Tour.approach(point))return;
- if(!Garden.open()||Garden.closeUp()||Garden.selected()||zoom<2.6)return;
- const p=centerPoint();
- if(p.x>.253&&p.x<.469&&p.y>.24&&p.y<.57)Garden.approach()
+ zoom=z;px=x-p.x*frameW*z;py=y-p.y*frameH*z;transform()
 }
 function zoomBy(delta){
- if(delta>0&&frameMode!=='manual'&&Tour.approach())return;
- if(delta<0&&(frameMode!=='manual'||zoom<=1)&&Tour.closeup()){Tour.back();return}
- const c=active()||centerPoint();
+ const c=active()||(pending&&spots[spotIndex]?.pt)||centerPoint();
  zoomAt(zoom+delta,px+c.x*frameW*zoom,py+c.y*frameH*zoom)
 }
 id('more').onclick=()=>zoomBy(.5);id('less').onclick=()=>zoomBy(-.5);
 id('zoom').onclick=()=>{
- if(Tour.closeup())Tour.back();
- Tour.freeCamera();Garden.wide();
- zoom=1;frameMode='wide';resize()
+ if(!framingAllowed())return;
+ zoom=1;frameMode='manual';resize()
 };
 stage.addEventListener('wheel',e=>{
+ if(!framingAllowed())return;
  e.preventDefault();
  const b=stage.getBoundingClientRect();zoomAt(zoom*(e.deltaY<0?1.18:1/1.18),e.clientX-b.left,e.clientY-b.top)
 },{passive:false});
@@ -186,7 +182,7 @@ function put(e){
  const pos=near?.d<=18?near.pt:valid(pending,p,Math.min(.025,9/(frameW*zoom)));
  if(!pos){tell('Коснись свободного места в подсветке');return}
  const k=pending.k;
- id('toast').hidden=true;pending=null;spots=[];add(k,pos);
+ id('toast').hidden=true;frameMode='manual';pending=null;spots=[];add(k,pos);
  if(pos.s<100)tell('Подобран размер · '+pos.s+'%')
 }
 function exitEdit(){
@@ -194,6 +190,7 @@ function exitEdit(){
 }
 function syncTray(){
  const o=active();
+ syncCamera();
  if(!pending)spots=[];
  id('library').hidden=!!pending||!!o&&!before;
  id('edit').hidden=!o||before;id('pending').hidden=!pending;
@@ -253,22 +250,24 @@ function pair(){
  const [a,b]=fingers.values(),r=stage.getBoundingClientRect();
  return {x:(a.x+b.x)/2-r.left,y:(a.y+b.y)/2-r.top,d:distance(a,b)}
 }
-function startGesture(e){
+function startGesture(e,loading=false){
  if(e.button)return;
  stage.setPointerCapture(e.pointerId);
  fingers.set(e.pointerId,{x:e.clientX,y:e.clientY});
  if(fingers.size>1){
    if(fingers.size===2){
-     hidePull();Tour.freeCamera();
-     drag={type:'pinch',...pair(),zoom,px,py,fromItem:drag?.type==='move'};draw();outline();guides()
+     hidePull();
+     const preview=drag?.type==='move'&&drag.moved;
+     drag={type:'pinch',...pair(),zoom,px,py,enabled:!loading&&!drag?.loading&&framingAllowed()};
+     if(preview){draw();outline();guides()}
    }
    return
  }
- const p=local(e),found=pending||before||Garden.closeUp()||Garden.locked()?-1:hit(p);
+ const p=local(e),found=loading||pending||before||FinishRoom.open()||Garden.closeUp()||Garden.locked()?-1:hit(p);
  const i=Garden.open()&&rows[found]?.k!=='book'?-1:found,o=rows[i];
- drag={pid:e.pointerId,x:e.clientX,y:e.clientY,type:o?'move':'pan',px,py,
+ drag={pid:e.pointerId,x:e.clientX,y:e.clientY,type:o?'move':'pan',px,py,loading,
    mayReturn:e.pointerType==='touch'&&!o&&
-     (frameMode==='cover'||Tour.atDetail()||frameH*zoom<=stageH+.5),
+     (loading||!framingAllowed()||frameH*zoom<=stageH+.5),
    index:i,dx:o?o.x-p.x:0,dy:o?o.y-p.y:0}
 }
 function moveGesture(e){
@@ -276,8 +275,8 @@ function moveGesture(e){
  fingers.set(e.pointerId,{x:e.clientX,y:e.clientY});
  const d=drag;
  if(d.type==='pinch'){
-   if(fingers.size!==2)return;
-   const pt=pair();frameMode='manual';zoom=clamp(d.zoom*pt.d/d.d,1,maxZoom());
+   if(!d.enabled||fingers.size!==2)return;
+   const pt=pair();frameMode='manual';zoom=clamp(d.zoom*pt.d/d.d,1,maxZoom);
    px=pt.x-(d.x-d.px)*zoom/d.zoom;py=pt.y-(d.y-d.py)*zoom/d.zoom;transform(d);return
  }
  if(d.pid!==e.pointerId)return;
@@ -285,11 +284,12 @@ function moveGesture(e){
  // Ignore the initial sideways wobble of a thumb before locking a return.
  if(!d.moved&&Math.hypot(dx,dy)>(d.mayReturn?13:7)){
    d.moved=true;
-   if(d.mayReturn&&dy>Math.abs(dx))d.type='pull'
  }
  if(!d.moved)return;
+ if(d.mayReturn&&dy>Math.abs(dx)&&d.type==='pan')d.type='pull';
  if(d.type==='pull'){pull(d,dx,dy);return}
  if(d.type==='pan'){
+   if(d.loading||!framingAllowed()||zoom<=1)return;
    frameMode='manual';px=d.px+dx;py=d.py+dy;transform();return
  }
  const o=rows[d.index],r=stage.getBoundingClientRect(),p=local(e);
@@ -306,13 +306,9 @@ function stopGesture(e,cancel=false){
  if(!cancel&&d?.type!=='pinch')moveGesture(e);
  fingers.delete(e.pointerId);
  if(!d||d.type==='pinch'){
-   if(cancel&&d)d.cancelled=true;
    if(!fingers.size){
      drag=null;
      if(d?.guideFrame){cancelAnimationFrame(d.guideFrame);guides()}
-     if(d&&!d.cancelled&&!d.fromItem&&zoom>d.zoom){
-       approachShot({x:(d.x-d.px)/(frameW*d.zoom),y:(d.y-d.py)/(frameH*d.zoom)})
-     }
      Tour.controls();remember()
    }
    return
@@ -323,6 +319,7 @@ function stopGesture(e,cancel=false){
    if(!cancel&&d.release)handleBack();
    return
  }
+ if(d.loading)return;
  if(cancel){update();return}
  if(d.type==='move'){
    if(!d.moved&&rows[d.index]?.k==='book'&&Economy.enabled){
@@ -346,10 +343,16 @@ function stopGesture(e,cancel=false){
      // Opening a modal can put a game cell under the native follow-up click.
      if(e.pointerType==='touch')lastTap={x:e.clientX,y:e.clientY}
    }
-   else if(!Garden.tap(point)&&!Tour.tap(point))exitEdit()
+   else if(!Garden.tap(point))Tour.tap(point)
  }else{Tour.controls();remember()}
 }
 stage.addEventListener('pointerdown',startGesture);
+// The previous photo stays above the incoming room until all layers decode.
+// Capture the return gesture on the stable stage even if that photo vanishes
+// mid-swipe. Never let a tap act on a plant or game the user cannot see.
+id('mat').addEventListener('pointerdown',e=>{
+ if(e.pointerType==='touch'&&e.target.closest('#sceneHold'))startGesture(e,true)
+});
 stage.addEventListener('pointermove',moveGesture);
 stage.addEventListener('pointerup',e=>stopGesture(e));
 for(const type of ['pointercancel','lostpointercapture'])stage.addEventListener(type,e=>stopGesture(e,true));
@@ -462,7 +465,7 @@ id('toGarden').onclick=()=>{sheet.close();Tour.enter('Facade')};
 const standalone=window.parent===window;
 function canStep(){
  if(!window.POCKET)return sheet.open||!Tour.visible();
- return sheet.open||pending||before||active()||Garden.open()||Garden.locked()||FinishRoom.open()||frameMode==='manual'||!folded
+ return sheet.open||pending||before||active()||Garden.open()||Garden.locked()||FinishRoom.open()||!folded
 }
 function remember(){
  if(!standalone||!canStep()||history.state?.homeEditing)return;
@@ -476,9 +479,7 @@ function handleBack(){
  if(pending||before||active()){exitEdit();return true}
  if(Garden.back())return true;
  if(FinishRoom.open()){FinishRoom.show(null);return true}
- if(frameMode==='manual'){frameMode='cover';resize();return true}
  if(!id('propPanel').hidden&&!folded&&Dressing.mode()==='drape'&&Dressing.reset())return true;
- if(window.POCKET&&Tour.closeup())return Tour.back();
  if(!window.POCKET)return Tour.back();
  if(!folded){folded=true;syncTray();return true}
  return false
@@ -497,8 +498,7 @@ document.addEventListener('keydown',e=>{
 FinishRoom.init();
 if(Economy.enabled)Economy.init().then(ok=>{
  if(ok){
-   if(new URLSearchParams(location.search).get('book')==='1')Economy.readBook(true);
-   else {Garden.reloadPots();Tour.init()}
+   Garden.reloadPots();Tour.init()
  }
 });
 else {

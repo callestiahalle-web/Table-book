@@ -108,7 +108,7 @@ function restore(from,to){
  const entry=from.pop();
  // Reverse views of the bathroom and laundry have independent old plans.
  // Return to the side that owns this edit before taking its redo snapshot.
- if(entry.group!==rig.vs[0])Tour.enter(entry.view,true);
+ if(entry.group!==rig.vs[0])Tour.enter(entry.view);
  to.push(capture());home=entry.home;projectRoom(entry.focus);
  state.curtains={...entry.curtains};
  state.finishes[FinishRoom.family(view)]=entry.finish;FinishRoom.sync();
@@ -495,7 +495,7 @@ id('shadow').onclick=()=>modify(()=>{let o=active();o.shadow=!o.shadow;tell(o.sh
 id('front').onclick=()=>changeOrder(1);id('back').onclick=()=>changeOrder(-1);
 id('other').onclick=()=>{
  const to=active()&&camera.areas[active().area].other;
- if(to){view=to;load()}
+ if(to)Tour.alternate(to)
 };
 id('view').onchange=e=>Tour.enter(e.target.value);
 id('day').onclick=()=>Tour.light('Day');

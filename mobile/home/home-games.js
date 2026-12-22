@@ -99,7 +99,7 @@ const HomeGames=(()=>{
    const [cx,cy,rx,ry]=view==='Living'?[.558,.739,.075,.052]:[.322,.684,.169,.103];
    if(Math.abs(p.x-cx)>Math.max(rx,22/w)||Math.abs(p.y-cy)>Math.max(ry,22/h))return false;
    if(FinishRoom.open())return true;
-   if(view==='Living'||w<440)return open();
+   if(view==='Living'||w<300)return open();
    let target=null,best=1;
    for(const [x,y,game] of pieces){
      const d=Math.hypot((p.x-x)/.051,(p.y-y)/.046);
