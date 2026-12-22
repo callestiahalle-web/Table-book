@@ -7,11 +7,20 @@ const centerPoint=()=>({x:(stageW/2-px)/(frameW*zoom),y:(stageH/2-py)/(frameH*zo
 const maxZoom=()=>Garden.closeUp()?4:Garden.open()?10:5;
 const placeAxis=(offset,viewport,frame)=>frame<=viewport?(viewport-frame)/2:clamp(offset,viewport-frame,0);
 
-function transform(){
+function transform(pinch){
  px=placeAxis(px,stageW,frameW*zoom);py=placeAxis(py,stageH,frameH*zoom);
  plane.style.transform='translate('+px+'px,'+py+'px) scale('+zoom+')';
  id('more').disabled=zoom>=maxZoom();
- outline();guides();Tour.controls()
+ outline();
+ // Keep coordinates and picking synchronous. Two fingers can deliver two
+ // different scales in one frame; paint the markers at the last one.
+ if(pinch&&pending){
+   if(!pinch.guideFrame)pinch.guideFrame=requestAnimationFrame(()=>{
+     pinch.guideFrame=0;
+     if(drag===pinch&&pending&&!Tour.visible())guides()
+   })
+ }else guides();
+ Tour.controls()
 }
 function focusOn(p){
  px=stageW/2-p.x*frameW*zoom;py=stageH/2-p.y*frameH*zoom;transform()
@@ -71,19 +80,35 @@ stage.addEventListener('wheel',e=>{
  const b=stage.getBoundingClientRect();zoomAt(zoom*(e.deltaY<0?1.18:1/1.18),e.clientX-b.left,e.clientY-b.top)
 },{passive:false});
 
+// A set of placement spots or a single drag owns its overlay. No decoded
+// images or room-sized offscreen buffers are retained between gestures.
+const guidePaint=new WeakMap();
 function guides(){
  const el=id('message'),w=layer.width,h=layer.height;
  const moving=drag?.type==='move'&&drag.moved;
  const subject=pending||(moving&&rows[drag.index]);
- const hot=moving&&drag.preview;
- el.hidden=true;
- if(before||!subject){
+ const hot=moving?drag.preview:null;
+ const hidden=before||!subject||Tour.visible(),hideMessage=hidden||!moving;
+ if(!hideMessage){
+   const label=hot?camera.areas[hot.area].name:catalogue[subject.k].hang?'Здесь нет крепления':'Здесь поставить нельзя';
+   if(el.textContent!==label)el.textContent=label
+ }
+ if(el.hidden!==hideMessage)el.hidden=hideMessage;
+ if(hidden){
    if(zoneCanvas.width!==1||zoneCanvas.height!==1)zoneCanvas.width=zoneCanvas.height=1;
    return
  }
+ const f=w/(frameW*zoom),mask=view==='Kitchen'?cacheImg(look):null;
+ const maskReady=!!(mask?.complete&&mask.naturalWidth);
+ const owner=pending?spots:drag,prev=guidePaint.get(owner);
+ // Panning a fixed-scale camera or moving within one surface changes
+ // neither its world-space silhouette nor the highlighted support.
+ // releaseRoom() shrinks this canvas, so dimensions also invalidate it.
+ if(zoneCanvas.width===w&&zoneCanvas.height===h&&prev&&prev.camera===camera&&
+    prev.look===look&&prev.k===subject.k&&prev.s===subject.s&&prev.f===f&&
+    prev.area===hot?.area&&prev.maskReady===maskReady)return;
  if(zoneCanvas.width!==w||zoneCanvas.height!==h){zoneCanvas.width=w;zoneCanvas.height=h}
  else overlay.clearRect(0,0,w,h);
- const f=w/(frameW*zoom);
  for(const {a,pt} of pending?spots:Placement.zones(camera,subject)){
    if(pending&&a.mount)continue;
    const on=hot&&hot.area===a.i,path=new Path2D();
@@ -99,8 +124,8 @@ function guides(){
    overlay.strokeStyle=on?'#ffe9a8':'#fbfff4';overlay.lineWidth=1.5*f;overlay.stroke(path);
    overlay.restore()
  }
- if(view==='Kitchen'&&cacheImg(look).naturalWidth){
-   overlay.save();overlay.globalCompositeOperation='destination-out';overlay.drawImage(cacheImg(look),0,0,w,h);overlay.restore()
+ if(maskReady){
+   overlay.save();overlay.globalCompositeOperation='destination-out';overlay.drawImage(mask,0,0,w,h);overlay.restore()
  }
  // Keep nearby shelf markers distinct at phone scale. Hit-testing still
  // uses a full fingertip radius, preferring the closest physical support.
@@ -117,10 +142,7 @@ function guides(){
    overlay.moveTo(0,-plus);overlay.lineTo(0,plus);overlay.lineWidth=Math.min(2,r*.23);overlay.stroke();
    overlay.restore()
  }
- if(moving){
-   el.textContent=hot?camera.areas[hot.area].name:catalogue[subject.k].hang?'Здесь нет крепления':'Здесь поставить нельзя';
-   el.hidden=false
- }
+ guidePaint.set(owner,{camera,look,k:subject.k,s:subject.s,f,area:hot?.area,maskReady})
 }
 
 function pick(k){
@@ -221,9 +243,10 @@ function pull(d,dx,dy){
  const threshold=clamp(stageH*.2,44,74);
  const ratio=clamp(dy/threshold,0,1);
  d.release=ratio===1&&dy>Math.abs(dx)*1.45;
- pullHint.hidden=dy<12;
+ if(pullHint.hidden!==(dy<12))pullHint.hidden=dy<12;
  pullHint.classList.toggle('ready',d.release);
- pullHint.lastElementChild.textContent=Tour.returnLabel();
+ const label=Tour.returnLabel();
+ if(pullHint.lastElementChild.textContent!==label)pullHint.lastElementChild.textContent=label;
 }
 const distance=(a,b)=>Math.max(1,Math.hypot(b.x-a.x,b.y-a.y));
 function pair(){
@@ -255,7 +278,7 @@ function moveGesture(e){
  if(d.type==='pinch'){
    if(fingers.size!==2)return;
    const pt=pair();frameMode='manual';zoom=clamp(d.zoom*pt.d/d.d,1,maxZoom());
-   px=pt.x-(d.x-d.px)*zoom/d.zoom;py=pt.y-(d.y-d.py)*zoom/d.zoom;transform();return
+   px=pt.x-(d.x-d.px)*zoom/d.zoom;py=pt.y-(d.y-d.py)*zoom/d.zoom;transform(d);return
  }
  if(d.pid!==e.pointerId)return;
  const dx=e.clientX-d.x,dy=e.clientY-d.y;
@@ -275,7 +298,7 @@ function moveGesture(e){
  const pos=inside&&(valid(o,{x:p.x+d.dx,y:p.y+d.dy},tolerance)||valid(o,p,tolerance));
  d.preview=pos?copy(o):null;
  if(pos)Placement.place(camera,d.preview,pos);
- draw();guides();outline()
+ draw(true);guides();if(!id('border').hidden)outline()
 }
 function stopGesture(e,cancel=false){
  if(!fingers.has(e.pointerId))return;
@@ -286,6 +309,7 @@ function stopGesture(e,cancel=false){
    if(cancel&&d)d.cancelled=true;
    if(!fingers.size){
      drag=null;
+     if(d?.guideFrame){cancelAnimationFrame(d.guideFrame);guides()}
      if(d&&!d.cancelled&&!d.fromItem&&zoom>d.zoom){
        approachShot({x:(d.x-d.px)/(frameW*d.zoom),y:(d.y-d.py)/(frameH*d.zoom)})
      }
@@ -328,6 +352,7 @@ for(const type of ['pointercancel','lostpointercapture'])stage.addEventListener(
 function cancelGesture(){
  if(!drag)return;
  hidePull();
+ if(drag.guideFrame)cancelAnimationFrame(drag.guideFrame);
  fingers.clear();drag=null;update()
 }
 window.addEventListener('blur',cancelGesture);
@@ -468,8 +493,8 @@ document.addEventListener('keydown',e=>{
 FinishRoom.init();
 if(Economy.enabled)Economy.init().then(ok=>{
  if(ok){
-   Garden.reloadPots();Tour.init();
-   if(new URLSearchParams(location.search).get('book')==='1')Economy.readBook(true)
+   if(new URLSearchParams(location.search).get('book')==='1')Economy.readBook(true);
+   else {Garden.reloadPots();Tour.init()}
  }
 });
 else {

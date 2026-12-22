@@ -1,5 +1,5 @@
-@font-face{font-family:Lora;src:url('fonts/lora-cyrillic-wght-normal.woff2') format('woff2');font-weight:400 700;font-display:swap;unicode-range:U+0400-052F}
-@font-face{font-family:Lora;src:url('fonts/lora-latin-wght-normal.woff2') format('woff2');font-weight:400 700;font-display:swap;unicode-range:U+0000-024F}
+@font-face{font-family:Lora;src:url('../../assets/fonts/lora-cyrillic-wght-normal.woff2') format('woff2');font-weight:400 700;font-display:swap;unicode-range:U+0400-052F}
+@font-face{font-family:Lora;src:url('../../assets/fonts/lora-latin-wght-normal.woff2') format('woff2');font-weight:400 700;font-display:swap;unicode-range:U+0000-024F}
 :root{
  --paper:#fcf8ef;--surface:#fffdf8;--line:#e7dece;--tint:#e6eddf;
  --ink:#213e34;--muted:#66675b;--green:#235b48;--pale:#f4efe4;

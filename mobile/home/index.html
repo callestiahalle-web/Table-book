@@ -7,40 +7,11 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <title>Мой дом · Table Book</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="home.css">
-  <link rel="stylesheet" href="garden.css?v=home3">
-  <link rel="stylesheet" href="tour.css?v=home3">
-  <link rel="stylesheet" href="economy.css?v=home3">
-  <link rel="stylesheet" href="conservatory.css?v=home3">
-  <link rel="stylesheet" href="home-games.css">
-  <script defer src="assets.js"></script>
-  <script defer src="surfaces.js"></script>
-  <script defer src="placement.js"></script>
-  <script defer src="shelves.js"></script>
-  <script defer src="hangings.js"></script>
-  <script defer src="curtains.js"></script>
-  <script defer src="views.js"></script>
-  <script defer src="shared.js"></script>
-  <script defer src="tiles.js"></script>
-  <script defer src="walls-extra.js"></script>
-  <script defer src="floors-extra.js"></script>
-  <script defer src="finishes.js?v=home3"></script>
-  <script defer src="decor.js?v=home3"></script>
-  <script defer src="garden.js?v=home3"></script>
-  <script defer src="scenery-frames.js"></script>
-  <script defer src="plan-vines.js?v=home3"></script>
-  <script defer src="terrace-vines.js?v=home3"></script>
-  <script defer src="scenery.js?v=home3"></script>
-  <script defer src="window.js"></script>
-  <script defer src="dressing.js"></script>
-  <script defer src="tour.js?v=home3"></script>
-  <script defer src="economy.js?v=home3"></script>
-  <script defer src="conservatory.js?v=home3"></script>
-  <script defer src="home-games.js"></script>
-  <script defer src="touch.js?v=home3"></script>
+  <link rel="stylesheet" href="house.css?v=home4">
+  <script defer src="house.js?v=home4"></script>
 </head>
-<body>
-<div id="homeLoad" role="status" hidden>Открываю дом…</div>
+<body class="starting">
+<div id="homeLoad" role="status">Открываю дом…</div>
 <dialog id="ledgerPanel" aria-labelledby="ledgerTitle">
   <div class="ledgerHead"><h2 id="ledgerTitle">Мой дом</h2><span class="purse" id="coinSheet"></span>
     <button id="ledgerClose" aria-label="Закрыть"><i data-i="close"></i></button></div>
@@ -74,9 +45,10 @@
       <button data-mode="iso" aria-pressed="false"><i data-i="cube"></i>Изометрия</button>
     </div>
     <div id="mapSpace">
+      <span id="planLoading" role="status" hidden>Открываю план…</span>
       <div id="model">
         <img id="mapGround" alt="" draggable="false" hidden>
-        <img id="planArt" alt="Дом без крыши" draggable="false">
+        <img id="planArt" fetchpriority="high" alt="Дом без крыши" draggable="false">
         <canvas id="planVines" width="1" height="1" hidden aria-hidden="true"></canvas>
         <div id="floorMap"></div>
       </div>
@@ -97,7 +69,7 @@
     <div id="mat">
       <div id="stage" tabindex="0" role="group" aria-label="Комната. Проведи вниз, чтобы вернуться. Меняй масштаб двумя пальцами.">
         <div id="plane">
-          <img alt="" id="room" draggable="false">
+          <img alt="" id="room" fetchpriority="high" draggable="false">
           <canvas id="outside" hidden aria-hidden="true"></canvas>
           <canvas id="finishLayer" hidden aria-hidden="true"></canvas>
           <canvas id="fittings" aria-hidden="true"></canvas>
@@ -118,7 +90,7 @@
       </div>
       <button id="other" hidden><i data-i="switchView"></i><span></span></button>
       <button id="cookbook" aria-haspopup="dialog" aria-label="Кулинарная книга · Достижения" hidden>
-        <img src="props/Day/Table/book.webp" alt="" width="42" height="42"><span>Достижения</span>
+        <img loading="lazy" src="thumbs/props/Day/Table/book.webp" alt="" width="42" height="42"><span>Достижения</span>
       </button>
       <button id="stepOut" hidden><i data-i="left"></i><span></span></button>
       <button id="stepSide" hidden><span></span><i data-i="left"></i></button>

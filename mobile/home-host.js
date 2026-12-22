@@ -4,7 +4,7 @@
   'use strict';
   const script=document.currentScript;
   if(script?.dataset.enabled!=='true'||window.tableBookHomeHost)return;
-  const entry=new URL('home/index.html?v=home3',script.src).href;
+  const entry=new URL('home/index.html?v=home4',script.src).href;
   const file=new URL('home/catalog.json?v=home3',script.src);
   const methods=new Set(['read','buy','expand','plant','water','pick','stow','return','keep',
     'green_clear','green_repair','green_plant','green_water','green_pick','shop','souvenir','achievement','game']);
@@ -100,11 +100,15 @@
     const owner={uid,valid};
     active=owner;
     const check=()=>active===owner&&valid()&&cloudUser?.id===uid;
+    // Fetch public prices in parallel with the signed-in read. Old servers
+    // can still fall back to Kitchen even if this catalogue is unavailable.
+    const catalogue=loadBook().catch(()=>null);
     const d=await rpc(uid);
     if(!check())throw Error('kitchen_account');
     if(!d){reset();return false}
-    const book=await loadBook();
+    const book=await catalogue;
     if(!check())throw Error('kitchen_account');
+    if(!book)throw Error('kitchen_catalog');
     let initial=d,clock=d.now,tick=performance.now();
     const now=()=>clock+Math.floor((performance.now()-tick)/1000);
     const today=()=>Math.floor(now()/86400);

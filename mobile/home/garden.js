@@ -58,8 +58,12 @@ const Garden=(()=>{
  function art(o){return o?image(o.k,stages[o.stage]):image(null)}
  function render(){
    renderedClose=closeUp();
-   const sill=id('sill');sill.replaceChildren();sill.hidden=view!=='Kitchen';
-   anchors=[];if(sill.hidden)return;
+   const sill=id('sill');sill.hidden=view!=='Kitchen';
+   if(sill.hidden){
+     if(anchors.length){sill.replaceChildren();anchors=[]}
+     return
+   }
+   while(anchors.length>pots.length)anchors.pop().im.parentElement.remove();
    // Actual top plane in all six houses, width 1.983 m, depth 0.414 m.
    // Space on both sides of the tap. The last row is the expanded sill.
    const seats={2:[1.79,2.185],3:[1.79,2.185,3.14],4:[1.79,2.185,2.96,3.30]};
@@ -67,12 +71,20 @@ const Garden=(()=>{
      const seat=seats[pots.length][i];
      const p=renderedClose?WindowShot.project(seat):Placement.project(camera,[.146,seat],1.0225);
      const width=.510*p.ppm,height=width*(renderedClose?WindowShot.aspect:layer.width/layer.height);
-     const box=document.createElement('div');box.className='plot';
-     box.style.left=(p.x-width/2)*100+'%';box.style.top=(p.y-height*.94)*100+'%';
-     box.style.width=width*100+'%';box.style.height=height*100+'%';
-     const im=new Image();im.alt='';im.src=art(o);im.draggable=false;
-     anchors.push({...p,width,height,im});
-     box.append(im);sill.append(box)
+     // Reuse the image so the browser can display the previous growth stage
+     // while fetching the next one. Its silhouette belongs to the old photo.
+     const prev=anchors[i],im=prev?.im||new Image(),box=im.parentElement||document.createElement('div');
+     if(!prev){
+       box.className='plot';im.alt='';im.draggable=false;
+       box.append(im);sill.append(box)
+     }
+     if(!prev||prev.x!==p.x||prev.y!==p.y||prev.width!==width||prev.height!==height){
+       box.style.left=(p.x-width/2)*100+'%';box.style.top=(p.y-height*.94)*100+'%';
+       box.style.width=width*100+'%';box.style.height=height*100+'%';
+       anchors[i]={...p,width,height,im}
+     }
+     const src=art(o);
+     if(im.getAttribute('src')!==src){masks.delete(im);im.src=src}
    })
  }
  function loadView(reset,arrival=false){
@@ -101,12 +113,14 @@ const Garden=(()=>{
  }
  function chooseSlot(i,direct=false){
    // A tap on the picture acts in place. Only the lower cards zoom to a pot.
+   const gardenOnly=open()&&!active()&&!before&&!pending;
    detail=!direct||(detail&&selection===i);
    if(!direct){near=true;frameMode='cover'}
    else if(!open())near=false;
    selection=i;basket=null;folded=false;
    shown=true;before=false;sel=-1;pending=null;
    if(FinishRoom.open())FinishRoom.show(null);
+   else if(gardenOnly){syncTray();sync()}
    else update();
    resize()
  }
@@ -117,7 +131,7 @@ const Garden=(()=>{
    // Counter the room transform so water stays legible at either scale.
    effect.style.fontSize=clamp(box.getBoundingClientRect().width*.115,9,16)/zoom+'px';
    if(basket){
-     effect.className='pickedCrop';effect.innerHTML=thumb(image(basket,'crop'));
+     effect.className='pickedCrop';effect.innerHTML=thumb(previewSrc(image(basket,'crop')));
      status.textContent='Урожай собран. '+crops[basket]+'.'
    }else{
      effect.className='waterDrops';effect.innerHTML='<i></i><i></i><i></i>';
@@ -228,18 +242,18 @@ const Garden=(()=>{
          const count=s.seeds[n],stock=count<0?'∞':count?'× '+count:c.price?c.price+' мон.':'';
          if(stock){
            const label=c.name+' · '+stock;
-           const b=button(list,thumb(image(c.k,'ripe'))+'<span>'+label+'</span>',(count?'Посадить · ':'Купить · ')+label,()=>grow(c.k));
+           const b=button(list,thumb(previewSrc(image(c.k,'ripe')))+'<span>'+label+'</span>',(count?'Посадить · ':'Купить · ')+label,()=>grow(c.k));
            b.dataset.seed=c.k;b.className='item'
          }
          if(s.owned[n]){
-           const b=button(list,thumb(image(c.k,'ripe'))+'<span>Из кладовой · '+c.name+'</span>','Вернуть · '+c.name,()=>action('return',n,selection));
+           const b=button(list,thumb(previewSrc(image(c.k,'ripe')))+'<span>Из кладовой · '+c.name+'</span>','Вернуть · '+c.name,()=>action('return',n,selection));
            b.dataset.owned=c.k;b.className='item'
          }
        }
        return
      }
      for(const [k,name] of Object.entries(crops)){
-       const b=button(list,thumb(image(k,'ripe'))+'<span>'+name+'</span>','Посадить · '+name,()=>grow(k));
+       const b=button(list,thumb(previewSrc(image(k,'ripe')))+'<span>'+name+'</span>','Посадить · '+name,()=>grow(k));
        b.dataset.seed=k;b.className='item'
      }
      return
@@ -262,7 +276,7 @@ const Garden=(()=>{
  }
  function sync(){
    clearTimeout(growthTimer);
-   if(renderedClose!==closeUp())render();
+   if(renderedClose!==closeUp()){SceneReady.start();render()}
    WindowShot.sync();
    Dressing.near();
    const kitchen=view==='Kitchen',active=open(),closed=locked();
@@ -307,6 +321,9 @@ const Garden=(()=>{
    const x=(p.x-a.x)*frameW*zoom,y=(a.y-p.y)*frameH*zoom;
    const pad=clamp(22-w*.2,5,14);
    if(Math.abs(x)>w*.4+pad||y<-.04*h-pad||y>.9*h+pad)return Infinity;
+   // The old leaves can still be on screen during an image swap. Consume a
+   // repeat tap there instead of opening the landscape menu behind the pot.
+   if(!a.im.complete)return w+h+Math.abs(x);
    if(!a.im.naturalWidth)return Infinity;
    const n=80;
    if(!masks.has(a.im)){
@@ -343,6 +360,7 @@ const Garden=(()=>{
      if(d<dist){closest=i;dist=d}
    }
    if(closest<0)return false;
+   if(!anchors[closest].im.complete)return true;
    chooseSlot(closest,true);
    if(pots[closest])grow();
    else status.textContent='Горшок '+(closest+1)+'. Выбери семена.';

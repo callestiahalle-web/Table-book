@@ -181,7 +181,15 @@ function maskKeys(o){
  if(view==='Facade'&&camera.areas[o.area].mask==='Facade')return [Scenery.exterior()+'/Facade'];
  return RoomViews.masks(camera,o)
 }
-function draw(){
+// Bounds include the full radial shadow and the padded occlusion buffer.
+// Hanging objects use a projected, skewed transform, so keep their full draw.
+function paintedBounds(o,W,H){
+ if(!o||camera.areas[o.area].mount)return null;
+ const b=geometry(o),sz=b.w*W,r=o.shadow?sz*shadows[o.k]*1.5:0;
+ return {l:Math.floor(Math.min(b.l*W,o.x*W-r))-14,t:Math.floor(Math.min(b.t*H,o.y*H-r))-14,
+   r:Math.ceil(Math.max((b.l+b.w)*W,o.x*W+r))+14,b:Math.ceil(Math.max((b.t+b.h)*H,o.y*H+r))+14}
+}
+function draw(moving=false){
  if(Tour.visible())return;
  Dressing.draw();
  const W=layer.width,H=layer.height;
@@ -192,11 +200,30 @@ function draw(){
    return
  }
  layer.hidden=false;
- ctx.clearRect(0,0,W,H);
- ctx.imageSmoothingQuality='high';
  const preview=drag?.preview;
+ let area=null;
+ if(drag?.type==='move'){
+   const next=preview||rows[drag.index],prev=drag.painted||rows[drag.index];
+   drag.painted=next;
+   // The kitchen uses pixel-aligned occlusion buffers. Clipping a directly
+   // rendered soft shadow in other rooms can change its edge antialiasing.
+   if(moving&&view==='Kitchen'&&rows.length>1&&rows.every(o=>o.sit&&!camera.areas[o.area].mount)){
+     const a=paintedBounds(prev,W,H),b=paintedBounds(next,W,H);
+     if(a&&b){
+       area={l:Math.min(a.l,b.l),t:Math.min(a.t,b.t),r:Math.max(a.r,b.r),b:Math.max(a.b,b.b)};
+       ctx.save();ctx.beginPath();ctx.rect(area.l,area.t,area.r-area.l,area.b-area.t);ctx.clip()
+     }
+   }
+ }
+ if(area)ctx.clearRect(area.l,area.t,area.r-area.l,area.b-area.t);
+ else ctx.clearRect(0,0,W,H);
+ ctx.imageSmoothingQuality='high';
  const list=preview?rows.map((o,i)=>i===drag.index?preview:o):rows;
  for(const o of list){
+   if(area){
+     const box=paintedBounds(o,W,H);
+     if(box&&(box.r<=area.l||box.l>=area.r||box.b<=area.t||box.t>=area.b))continue
+   }
    const masks=maskKeys(o).map(cacheImg);
    if(masks.length){
      if(masks.some(m=>!m.naturalWidth))continue;
@@ -213,6 +240,7 @@ function draw(){
      ctx.drawImage(temp,0,0,sz,sz,left,top,sz,sz)
    }else paint(ctx,o);
  }
+ if(area)ctx.restore()
 }
 function canExport(){
  if(FinishRoom.open()){
@@ -234,7 +262,8 @@ function count(){
  }
 }
 const shelfOrder=['cocoa','peonies','tea','book','fruit','lavender','coffee','cakes','candle','stars','herbs','lantern'];
-const thumbnail=k=>pictures[time+'/'+(['coffee','lavender','peonies','herbs','lantern','candle'].includes(k)?'Front':'Table')+'/'+k];
+const previewSrc=file=>window.POCKET?file:'thumbs/'+file;
+const thumbnail=k=>previewSrc(pictures[time+'/'+(['coffee','lavender','peonies','herbs','lantern','candle'].includes(k)?'Front':'Table')+'/'+k]);
 function shelf(){
  const shelf=id('shelf'),scroll=shelf.scrollLeft;
  Dressing.tabs();
@@ -245,7 +274,7 @@ function shelf(){
    if(catalogue[k].gift&&!Economy.owns('decor-'+k))continue;
    const b=document.createElement('button');b.className='item';b.dataset.k=k;
    b.title=catalogue[k].label;
-   b.innerHTML='<img draggable="false" alt="" src="'+thumbnail(k)+'"><span>'+catalogue[k].label+'</span><small hidden></small>';
+   b.innerHTML='<img loading="lazy" decoding="async" fetchpriority="low" draggable="false" alt="" src="'+thumbnail(k)+'"><span>'+catalogue[k].label+'</span><small hidden></small>';
    Garden.priceBadge(b);
    b.onclick=()=>Economy.unlock('decor-'+k,()=>pick(k),thumbnail(k));
    shelf.append(b)
@@ -326,6 +355,7 @@ function releaseRoom(){
  }
 }
 function load(reset=true,arrival=false){
+ SceneReady.start();
  if(drag)cancelGesture();
  if(reset){
    const prev=rig,focus=active()?.uid;
@@ -354,7 +384,8 @@ function load(reset=true,arrival=false){
  const src=restored||(Garden.locked()?Scenery.greenhouse(exterior):Scenery.roomFile());
  if(view==='Facade')bg.alt=rooms[view]+' · '+Scenery.title()+' · '+(time==='Day'?'День':'Вечер');
  if(Garden.locked())bg.alt=(restored?'Оранжерея':Economy.state()?.green.stage===1?'Оранжерея до ремонта · снаружи':'Заросшая оранжерея · снаружи')+' · '+Scenery.title()+' · '+(time==='Day'?'День':'Вечер');
- bg.src=window.POCKET?.rooms[src]||src;
+ const nextImage=window.POCKET?.rooms[src]||src;
+ if(bg.getAttribute('src')!==nextImage)bg.src=nextImage;
  Scenery.render();
  id('viewTitle').textContent=rooms[view];id('styleTitle').textContent=looks[look];
  Tour.styleLabel();

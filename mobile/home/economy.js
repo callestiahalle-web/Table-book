@@ -251,7 +251,7 @@ const Economy=(()=>{
    const earned=all.filter(a=>a.earned).length;
    const ready=all.filter(a=>a.earned&&!a.paid);
    const heading=el('div',undefined,'bookIntro');
-   const art=el('img',undefined,'',heading);art.src='props/Day/Table/book.webp';art.alt='';
+   const art=el('img',undefined,'',heading);art.src=previewSrc('props/Day/Table/book.webp');art.alt='';
    const recap=el('div',undefined,'',heading);
    el('strong','Достижения','',recap);
    el('small','Открыто '+earned+' из '+all.length+(ready.length?' · К получению '+ready.reduce((n,a)=>n+a.coins,0)+' мон.':''),'',recap);
@@ -269,7 +269,7 @@ const Economy=(()=>{
      const row=el('div',undefined,'award');row.dataset.badge=a.id;
      row.dataset.status=a.paid?'paid':a.earned?'ready':'locked';
      const art=el('div',undefined,'awardArt',row);
-     const image=el('img',undefined,'',art);image.alt='';image.src=awardArt[a.id];
+     const image=el('img',undefined,'',art);image.alt='';image.src=previewSrc(awardArt[a.id]);
      const info=el('div',undefined,'awardCopy',row);
      el('strong',a.name,'',info);el('small',a.desc,'',info);
      if(a.paid)el('span','✓ Получено · +'+a.coins+' мон.','claimed',info);

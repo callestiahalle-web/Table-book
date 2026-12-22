@@ -66,6 +66,7 @@ const Conservatory=(()=>{
    if(busy||view!=='Glass'||Tour.visible())return;
    const green=read()?.green;if(!green)return;
    const stock=green.stock.slice(),run=generation;
+   let reloaded=false;
    busy=true;panel.setAttribute('aria-busy','true');
    try{
      const result=await Economy.act(name,item,i);
@@ -79,10 +80,10 @@ const Conservatory=(()=>{
      confirm=null;selected=-1;
      if(name==='green_clear'){
        message='Заросли убраны. Осталось починить оранжерею.';
-       load(false)
+       load(false);reloaded=true
      }else if(name==='green_repair'){
        message='Оранжерея открыта. Клубника уже созрела!';
-       frameMode='cover';load(false)
+       frameMode='cover';load(false);reloaded=true
      }else if(name==='green_pick'){
        const g=result.state.green,n=g.stock.findIndex((v,j)=>v>stock[j]);
        message=crops()[item].name+' · +'+money(crops()[item].sale);
@@ -97,30 +98,41 @@ const Conservatory=(()=>{
      if(run===generation){confirm=null;message='Не удалось обновить оранжерею.'}
    }finally{
      busy=false;panel.removeAttribute('aria-busy');
-     if(run===generation&&!Tour.visible()&&view==='Glass')sync()
+     // load() already synchronises the new stage, panel and plants.
+     if(!reloaded&&run===generation&&!Tour.visible()&&view==='Glass')sync()
    }
  }
  // The three saucers on each bench share the shelf plane from surfaces.js.
  // Large floor pots use the floor plane and all anchors are mirrored about x=10.74.
  function draw(g,t){
-   positions=[];
-   const content=document.createDocumentFragment();
+   while(beds.childElementCount>g.beds.length)beds.lastElementChild.remove();
+   positions.length=g.beds.length;
    for(const [i,b] of g.beds.entries()){
      const big=i>=6;
      const [u,y]=big?[10.205,19.93]:[[9.485,21.94],[9.37,20.93],[9.356,20.17]][i%3];
      const x=(i>=3&&i<6||i===7)?21.48-u:u;
      const p=Placement.project(camera,[x,y],big?0:.528),w=p.ppm*(big ? .818 : .655);
-     positions.push({...p,w});
-     const el=node('div','glassPlant'),im=new Image();
-     el.dataset.potSlot=i;el.dataset.ripe=b?Number(book.greenReady(b,t)):-1;
-     im.src=plant(b,t);im.alt='';im.draggable=false;
-     Object.assign(el.style,{left:(p.x-w/2)*100+'%',top:(p.y-w*.94)*100+'%',width:w*100+'%'});
-     el.append(im);
-     if(i===selected)el.classList.add('picked');
-     if(b&&book.greenReady(b,t))el.append(node('b','','✓'));
-     content.append(el)
+     const prev=positions[i];
+     let el=beds.children[i];
+     if(!el){
+       el=node('div','glassPlant');el.dataset.potSlot=i;
+       const im=new Image();im.alt='';im.draggable=false;
+       el.append(im);beds.append(el)
+     }
+     if(!prev||prev.x!==p.x||prev.y!==p.y||prev.w!==w){
+       positions[i]={...p,w};
+       Object.assign(el.style,{left:(p.x-w/2)*100+'%',top:(p.y-w*.94)*100+'%',width:w*100+'%'})
+     }
+     const im=el.firstElementChild,src=plant(b,t);
+     if(im.getAttribute('src')!==src)im.src=src;
+     el.classList.toggle('picked',i===selected);
+     const ripe=b?String(Number(book.greenReady(b,t))):'-1';
+     if(el.dataset.ripe!==ripe){
+       el.dataset.ripe=ripe;
+       if(ripe==='1')el.append(node('b','','✓'));
+       else el.querySelector('b')?.remove()
+     }
    }
-   beds.replaceChildren(content)
  }
  function select(i){
    selected=i;confirm=null;message='';sync()
@@ -142,6 +154,8 @@ const Conservatory=(()=>{
      if(d<distance){chosen=i;distance=d}
    }
    if(chosen<0){if(selected>=0)back();return true}
+   // A second tap on the previous picture must not water a new seedling.
+   if(!beds.children[chosen].firstElementChild.complete)return true;
    const b=g.beds[chosen];
    if(!b||b.start>t||b.watered&&!book.greenReady(b,t))select(chosen);
    else move(book.greenReady(b,t)?'green_pick':'green_water',b.id,chosen);
@@ -222,7 +236,7 @@ const Conservatory=(()=>{
      if(i>=3&&!g.stock[i-3])continue;
      const btn=button('',()=>{confirm={id:i};message='';sync()},'glassCard');
      btn.dataset.greenSeed=i;btn.disabled=i<3&&c.price>state.coins;
-     const im=new Image();im.src=image(i,'ripe');im.alt='';im.draggable=false;
+     const im=new Image();im.src=previewSrc(image(i,'ripe'));im.alt='';im.draggable=false;
      const price=i<3?money(c.price):'Запас · '+g.stock[i-3];
      btn.setAttribute('aria-label',c.name+' · '+price+' · '+c.days+' дн. · урожай '+money(c.sale));
      btn.append(im,node('span','',c.short),node('small','',price));

@@ -7,9 +7,7 @@ const Tour=(()=>{
  const trail=[];
  let mode='plan',lastRoom='',focusName='',markerKey='',labelled=true;
  const source=(file)=>window.POCKET?.rooms[file]||file;
- const photo=(style,frame)=>source('rooms/'+style+'/'+time+'/'+frame+'.webp');
- // A bare terrace thumbnail would show the uncomposited season and greenhouse.
- const previewView=()=>visible()||Garden.locked()||view==='Terrace'?(rooms.Living?'Living':'Kitchen'):view;
+ const photo=style=>previewSrc(source('rooms/'+style+'/'+time+'/'+(rooms.Living?'Living':'Kitchen')+'.webp'));
  function styleLabel(){
    const premium=look!=='standard'&&!Economy.enabled;
    for(const btn of [id('style'),id('mapStyle')]){
@@ -19,7 +17,7 @@ const Tour=(()=>{
    id('styleTitle').textContent=looks[look];
    if(visible()){
      $('#mapStyle strong').textContent=looks[look];
-     $('#mapStyle img').src=photo(look,previewView())
+     $('#mapStyle img').src=photo(look)
    }
  }
  function styles(outside=false){
@@ -32,7 +30,7 @@ const Tour=(()=>{
      Scenery.choices(box,()=>{
        sheet.close();
        if(!visible()&&(Garden.locked()||view==='Facade'||view==='Terrace'||Garden.closeUp())){load(false);return}
-       persist();if(visible())renderMap();else Scenery.render()
+       persist();if(visible())renderMap();else {SceneReady.start();Scenery.render()}
      });
      showSheet('themes',!visible()&&Garden.locked()?'У оранжереи':'Пейзаж за окном');return
    }
@@ -43,7 +41,7 @@ const Tour=(()=>{
        (Economy.enabled?(Economy.price('style-'+k)?Economy.price('style-'+k)+' мон.':'В доме'):
          k==='standard'?'В доме':'<b class="coin" aria-hidden="true"></b>За монеты')+'</small>'+
        (k===look?'<i>'+svg('tick')+'</i>':'');
-     btn.firstChild.src=photo(k,previewView());
+     btn.firstChild.src=photo(k);
      btn.onclick=()=>Economy.unlock('style-'+k,()=>{
        sheet.close();
        if(k===look)return;
@@ -111,6 +109,7 @@ const Tour=(()=>{
    id('model').style.setProperty('--extent',size+'px')
  }
  function renderMap(){
+   SceneReady.start();
    document.body.classList.toggle('evening',time==='Evening');
    id('day').setAttribute('aria-pressed',String(time==='Day'));
    id('night').setAttribute('aria-pressed',String(time==='Evening'));
@@ -138,12 +137,14 @@ const Tour=(()=>{
  }
  function homeMap(){
    if(window.POCKET)return;
+   SceneReady.start();
    if(camera)clearSelection();
    trail.length=0;toggleMap(true);renderMap();
    if(lastRoom)id('labels').focus({preventScroll:true})
  }
  function enter(next,push=false){
    if(!Object.hasOwn(rooms,next))return false;
+   SceneReady.start();
    if(push&&view!==next){
      if(trail.at(-1)===next)trail.pop();
      else{trail.push(view);if(trail.length>16)trail.shift()}
@@ -152,10 +153,6 @@ const Tour=(()=>{
    lastRoom=next;toggleMap(false);
    view=next;
    load(true,true);
-   if(!matchMedia('(prefers-reduced-motion: reduce)').matches){
-     stage.animate([{opacity:.5},{opacity:1}],
-       {duration:185,easing:'ease-out'})
-   }
    stage.focus({preventScroll:true});
    return true
  }

@@ -19,7 +19,7 @@ const Scenery=(()=>{
    const f='scenery/'+stem+'.webp';
    return window.POCKET?.rooms[f]||f
  };
- const thumb=k=>url(k+'-'+time);
+ const thumb=k=>previewSrc(url(k+'-'+time));
  const canvas=id('outside');
  const greenStage=()=>Economy.state()?.green?.stage??0;
  let version=0,mapVersion=0,displayed='';
@@ -33,7 +33,7 @@ const Scenery=(()=>{
      const outside=Garden.locked()&&!Tour.visible();
      const file=outside?greenhouse(true,automatic?original[look]:k):
        'rooms/'+look+'/'+time+'/'+(rooms.Living?'Living':'Kitchen')+'.webp';
-     b.firstChild.src=automatic||outside?(window.POCKET?.rooms[file]||file):thumb(k);
+     b.firstChild.src=automatic||outside?previewSrc(window.POCKET?.rooms[file]||file):thumb(k);
      b.onclick=()=>{
        if(automatic)delete state.scenery;else state.scenery=k;
        done()
@@ -50,20 +50,19 @@ const Scenery=(()=>{
    // Don't expose the previous perspective through a newly clipped plan.
    model.classList.remove('separate');ground.hidden=true;
    const art=id('planArt');
-   art.style.visibility=different?'hidden':'';
+   art.dataset.done='no';id('planLoading').hidden=false;
    const path=id('planVines'),stage=greenStage();
    path.hidden=stage!==0;
    if(stage===0){
-     path.width=path.height=1280;
+     path.width=path.height=Math.min(1280,Math.ceil(Math.min(innerWidth,innerHeight)*Math.min(devicePixelRatio||1,2)));
      PlanVines.draw(path.getContext('2d'),stage,time,look,key,mode==='plan'?'Top':'Iso')
    }
-   if(!different)return;
-   ground.src='plans/'+plans[key]+'-'+time+'-'+(mode==='plan'?'Top':'Iso')+'.webp';
-   Promise.all([art.decode(),ground.decode()]).then(()=>{
+   if(different)ground.src='plans/'+plans[key]+'-'+time+'-'+(mode==='plan'?'Top':'Iso')+'.webp';
+   Promise.all([art.decode(),different&&ground.decode()]).then(()=>{
      if(token!==mapVersion)return;
-     model.classList.add('separate');ground.hidden=false
+     if(different){model.classList.add('separate');ground.hidden=false}
    }).catch(()=>{ /* The intact plan remains available offline. */ })
-     .finally(()=>{if(token===mapVersion)art.style.visibility=''})
+     .finally(()=>{if(token===mapVersion){id('planLoading').hidden=true;art.dataset.done='yes'}})
  }
  function leaveMap(){
    ++mapVersion;

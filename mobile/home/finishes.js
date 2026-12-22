@@ -35,16 +35,27 @@ const FinishRoom=(()=>{
    const el=document.createElement('canvas');el.width=w;el.height=h;return el
  }
  async function picture(src){
+   if(background){
+     // Mask packs embed PNGs. Decode locally without fetch (connect-src 'none').
+     const base64=src.slice(src.indexOf(',')+1);
+     let bytes;
+     if(Uint8Array.fromBase64)bytes=Uint8Array.fromBase64(base64);
+     else{
+       const binary=atob(base64);
+       bytes=new Uint8Array(binary.length);
+       for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i)
+     }
+     return createImageBitmap(new Blob([bytes],{type:'image/png'}))
+   }
    const im=new Image();im.src=src;await im.decode();return im
  }
- async function prepare(key,mode,w,h){
-   const bundle=await request(key);
+ async function prepare({bundle,mode},w,h){
    const [mask,light]=await Promise.all([picture(bundle.mask),picture(bundle[mode])]);
-   if(mask.naturalWidth!==w||mask.naturalHeight!==h)throw Error('Размер маски не совпадает с кадром');
+   if(mask.width!==w||mask.height!==h)throw Error('Размер маски не совпадает с кадром');
    const tmp=canvas(w,h),ctx=tmp.getContext('2d',{willReadFrequently:true});
-   ctx.drawImage(mask,0,0);
+   ctx.drawImage(mask,0,0);mask.close?.();
    const ids=ctx.getImageData(0,0,w,h).data;
-   ctx.drawImage(light,0,0,w,h);
+   ctx.drawImage(light,0,0,w,h);light.close?.();
    const luminance=ctx.getImageData(0,0,w,h).data;
    const planes=bundle.planes.slice();
    if(bundle.optics){
@@ -52,8 +63,8 @@ const FinishRoom=(()=>{
     // Red holds the plane ID, green distinguishes optics, blue records the panes.
     const extra=bundle.optics;
     const [mask2,light2,glass]=await Promise.all([picture(extra.mask),picture(extra[mode]),extra.panes?picture(extra.panes):null]);
-    if(mask2.naturalWidth!==w||mask2.naturalHeight!==h)throw Error('Размер отражения не совпадает с кадром');
-    const read=image=>{ctx.clearRect(0,0,w,h);ctx.drawImage(image,0,0,w,h);return ctx.getImageData(0,0,w,h).data};
+    if(mask2.width!==w||mask2.height!==h)throw Error('Размер отражения не совпадает с кадром');
+    const read=image=>{ctx.clearRect(0,0,w,h);ctx.drawImage(image,0,0,w,h);image.close?.();return ctx.getImageData(0,0,w,h).data};
     const m=read(mask2),lightMap=read(light2),panes=glass&&read(glass);
     const dst32=new Uint32Array(luminance.buffer),src32=new Uint32Array(lightMap.buffer);
     for(let i=0;i<ids.length;i+=4)if(m[i+3]&&m[i]>15){
@@ -164,7 +175,7 @@ const FinishRoom=(()=>{
  if(background){
    self.onmessage=async({data:{mask,wall,floor,w,h,m}})=>{
      try{
-       if(mask)block=mask;
+       if(mask)block=await prepare(mask,w,h);
        const img=paint(block,wall?.ready||await material(wall),floor?.ready||await material(floor),w,h,m);
        self.postMessage(img,[img.data.buffer])
      }catch{self.postMessage(null)}
@@ -173,19 +184,21 @@ const FinishRoom=(()=>{
  }
  // Embedded offline HTML has no script URL or worker permission. Keep
  // the synchronous path available for it and older mobile browsers.
- let workerURL=!window.POCKET&&window.Worker&&window.OffscreenCanvas&&document.currentScript?.src;
- let worker=null,busy=null,next=null;
+ let workerURL=!window.POCKET&&window.Worker&&window.OffscreenCanvas&&document.currentScript?.src&&
+   new URL('finishes.js?v=home4',document.currentScript.src).href;
+ let worker=null,busy=null,next=null,sent=null;
  function stopWorker(){
    if(worker){worker.onerror=worker.onmessage=null;worker.terminate();worker=null}
-   busy?.resolve(null);next?.resolve(null);busy=next=null
+   busy?.resolve(null);next?.resolve(null);busy=next=sent=null
  }
  function fallback(){workerURL=null;stopWorker()}
  function dispatch(job){
    busy=job;
    const {data,wall,floor,w,h,m}=job;
-   // Transfer the two large arrays once per view, not once per sample.
-   const mask=data.ids.byteLength?data:null;
-   try{worker.postMessage({mask,wall,floor,w,h,m},mask?[mask.ids.buffer,mask.luminance.buffer]:[])}
+   // Send the compressed pack once per camera/light pair. The two
+   // full-size buffers stay in the worker across wallpaper and floor edits.
+   const mask=sent===data?null:data;
+   try{worker.postMessage({mask,wall,floor,w,h,m});sent=data}
    catch{fallback()}
  }
  function startWorker(){
@@ -230,7 +243,9 @@ const FinishRoom=(()=>{
    }
    if(current!==stamp){
     mount.hidden=true;current=stamp;mount.width=layer.width;mount.height=layer.height;
-    block=prepare(key,time,layer.width,layer.height)
+    const mode=time;
+    startWorker();
+    block=request(key).then(bundle=>({bundle,mode}))
    }
    try{
     const encode=async value=>domTiles.has(value?.id)?{ready:await material(value)}:value;
@@ -240,8 +255,10 @@ const FinishRoom=(()=>{
     if(seq!==token)return;
     if(img)mount.getContext('2d').putImageData(img,0,0);
     else{
-      if(!data.ids.byteLength)block=prepare(key,time,layer.width,layer.height);
-      [data,wall,floor]=await Promise.all([block,wall?.ready||material(wall),floor?.ready||material(floor)]);
+      // Unsupported worker decoding or GPU context loss retries the same
+      // pack through HTMLImageElement and the original DOM canvas reader.
+      data.local??=prepare(data,layer.width,layer.height);
+      [data,wall,floor]=await Promise.all([data.local,wall?.ready||material(wall),floor?.ready||material(floor)]);
       if(seq!==token)return;
       shade(data,wall,floor)
     }
