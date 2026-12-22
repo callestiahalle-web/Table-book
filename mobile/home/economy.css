@@ -1,4 +1,50 @@
 body.starting #house{visibility:hidden}
+#cookbook{
+ position:absolute;right:9px;top:8px;display:flex;align-items:center;
+ gap:0;padding:0 12px 0 5px;min-height:44px;background:var(--surface);
+ color:var(--green);font-weight:600;font-size:12px;border:1px solid var(--line);
+ border-radius:24px;box-shadow:0 2px 6px #37230b20
+}
+#cookbook img{object-fit:contain;pointer-events:none}
+#cookbook.hasGifts:after{content:'';position:absolute;top:1px;right:2px;background:#bf5336;width:10px;height:10px;border:2px solid var(--surface);border-radius:50%}
+#ledgerPanel[data-book=true]{
+ width:min(100%,550px);max-height:min(95dvh,880px);
+ background:linear-gradient(90deg,#9a503726 0 3px,transparent 11px),var(--paper);
+ border-top:3px solid #bc8751;box-shadow:inset 4px 0 #79442c,inset 8px 0 #d9b786;
+ padding-left:clamp(19px,5vw,25px)
+}
+#ledgerPanel[data-book=true] .ledgerHead{gap:4px;padding-block:4px;border-bottom:1px solid var(--line)}
+#ledgerPanel[data-book=true] #ledgerTitle{font-size:clamp(16px,4.9vw,22px);text-wrap:balance}
+.bookIntro{display:flex;gap:12px;align-items:center;justify-content:center;padding:4px 0 8px}
+.bookIntro img{width:24%;max-width:90px;aspect-ratio:1;object-fit:contain}
+.bookIntro strong{font:600 clamp(21px,6.6vw,27px)/1.3 var(--serif)}
+.bookIntro small{font-size:13px;margin-top:3px}
+.bookFilters{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2px;padding:3px;border-radius:22px;background:var(--tint)}
+#ledgerBody .bookFilters button{min-height:38px;border-radius:20px;font-size:clamp(12px,3.8vw,14px)}
+.bookFilters [aria-pressed=true]{color:var(--solid);background:var(--green)}
+#ledgerPanel[data-book=true] h3{display:flex;align-items:center;gap:10px}
+#ledgerPanel[data-book=true] h3:after{content:'';height:1px;flex:1;background:var(--line)}
+.award{display:flex;gap:12px;align-items:center;border-bottom:1px solid var(--line);padding:12px 0}
+.awardCopy{flex:1;min-width:0}
+.awardCopy strong{display:block;font:600 16px/1.26 var(--serif)}
+.awardCopy small{margin:4px 0;line-height:1.35}
+.awardCopy .claimed{color:var(--green);font-size:13px;font-weight:650}
+.awardArt{display:grid;place-items:center;position:relative;width:clamp(50px,16vw,70px);aspect-ratio:1;
+ flex:none;border-radius:50%;border:1px solid #bf9149;background:#fff2cf;box-shadow:inset 0 0 0 3px #fff8df,inset 0 0 0 4px #dca55280}
+.awardArt img{width:83%;height:83%;object-fit:contain}
+.award[data-status=locked] .awardArt{background:var(--pale);border-color:var(--line);box-shadow:none}
+.award[data-status=locked] .awardArt img{filter:saturate(.38);opacity:.73}
+.award[data-status=paid] .awardArt:after{content:'✓';position:absolute;bottom:-1px;right:-1px;width:20px;height:20px;display:grid;place-items:center;line-height:1;font-weight:700;color:white;background:#235b48;border-radius:50%;border:2px solid var(--surface)}
+.awardCopy button{color:var(--solid);background:var(--green);padding:0 14px;border-radius:22px;margin-top:4px}
+.bookProgress{display:flex;align-items:center;gap:8px;margin-top:8px;color:var(--muted);font:600 12px/1.3 'Segoe UI',sans-serif}
+.bookProgress progress{flex:1;min-width:28px;height:6px;max-width:150px;accent-color:var(--green)}
+.bookProgress b{color:var(--rust);font-weight:650}
+@media(max-height:460px){
+ #ledgerPanel[data-book=true]{max-height:100dvh}
+ .bookIntro img{width:46px}
+ #cookbook{right:4px;top:3px}
+ #cookbook span{display:none}
+}
 #homeLoad{position:fixed;inset:0;display:grid;align-content:center;justify-items:center;gap:14px;padding:24px;text-align:center;color:var(--ink);background:var(--paper)}
 .playing header{container-type:inline-size}
 .playing .logo{display:none}

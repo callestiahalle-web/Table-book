@@ -12,7 +12,11 @@ const Garden=(()=>{
  const savedKey=!host?.economy&&storeKey&&storeKey+'.garden-preview';
  const initial=[{k:'berry',stage:2},{k:'basil',stage:1}];
  let pots=copy(initial),shown=false,near=true,selection=-1,basket=null,lastView='',fromGlass='Kitchen';
- let anchors=[],past=[],future=[],detail=false,peeking=false,renderedClose=false;
+ let anchors=[],past=[],future=[],detail=false,renderedClose=false;
+ // The outside shots share the same door handle in all landscapes.
+ const door=document.createElement('span');
+ door.id='glassLock';door.hidden=true;door.setAttribute('aria-hidden','true');
+ plane.append(door);
  const status=document.createElement('span');
  status.className='gardenStatus';status.setAttribute('role','status');
  panel.after(status);
@@ -75,7 +79,6 @@ const Garden=(()=>{
    if(Economy.enabled)readPots();
    if(reset&&(arrival||view!==lastView)){
      if(locked()&&lastView!=='Glass')fromGlass=lastView||'Kitchen';
-     peeking=false;
      shown=view==='Kitchen';selection=-1;basket=null;near=!!window.POCKET;
      lastView=view;folded=false
    }
@@ -274,10 +277,9 @@ const Garden=(()=>{
    id('export').hidden=active||closed;
    id('propPanel').hidden=active||FinishRoom.open();panel.hidden=!active;
    id('viewTitle').textContent=({Sofa:'У дивана',Laundry:'Стирка',Closet:'У шкафа',Sink:'У раковины',Facade:'Из сада'})[view]||rooms[view];
-   if(closed){
-     const title=peeking?'Вернуться к виду снаружи':'Заглянуть за стекло';
-     $('#closed small').textContent=peeking?'Всё заросло. Коснись кадра, чтобы снова увидеть фасад.':'Коснись стекла, чтобы заглянуть внутрь.';
-     id('viewTitle').textContent=peeking?'За стеклом':'Оранжерея';
+   door.hidden=!closed||!!Conservatory.picture();
+   if(!door.hidden){
+     const title='Замок на двери. Оранжерея закрыта до окончания ремонта.';
      stage.setAttribute('role','button');stage.setAttribute('aria-label',title);
      stage.title=title
    }else if(stage.getAttribute('role')==='button'){
@@ -331,7 +333,7 @@ const Garden=(()=>{
    if(locked()){
      if(Conservatory.tap(p))return true;
      if(p.x<0||p.y<0||p.x>1||p.y>1)return false;
-     if(peeking||p.x>=.16&&p.x<=.89&&p.y>=.11&&p.y<=.86)toggleGlass();
+     if(p.x>=.16&&p.x<=.89&&p.y>=.11&&p.y<=.86)checkLock();
      return true
    }
    if(!canTouch())return false;
@@ -357,18 +359,17 @@ const Garden=(()=>{
    if(!open())return;
    near=false;detail=false;selection=-1;basket=null;sync()
  }
- function toggleGlass(){
-   if(!locked()||drag||Conservatory.picture())return;
-   peeking=!peeking;frameMode='cover';load(false);
+ function checkLock(){
+   if(door.hidden||drag||Conservatory.picture())return;
+   tell(Economy.state()?.green?.stage===1?'Дверь заперта. Осталось починить оранжерею.':'Дверь заперта. Сначала расчисти вход.');
    if(!matchMedia('(prefers-reduced-motion: reduce)').matches)
-     stage.animate([{opacity:.55},{opacity:1}],{duration:210,easing:'ease-out'})
+     door.animate([{rotate:'0deg'},{rotate:'-11deg'},{rotate:'8deg'},{rotate:'0deg'}],{duration:300,easing:'ease-out'})
  }
  stage.addEventListener('keydown',e=>{
-   if(locked()&&!e.repeat&&(e.key==='Enter'||e.key===' ')){e.preventDefault();toggleGlass()}
+   if(!door.hidden&&!e.repeat&&(e.key==='Enter'||e.key===' ')){e.preventDefault();checkLock()}
  });
  function back(){
    if(locked()&&frameMode==='manual'){frameMode='cover';resize();return true}
-   if(locked()&&peeking&&!Conservatory.picture()){toggleGlass();return true}
    if(locked()&&window.POCKET){view=fromGlass;load();return true}
    if(!open())return false;
    if(selection>=0){overview();return true}
@@ -384,5 +385,5 @@ const Garden=(()=>{
  id('gardenTab').onclick=showWindow;
  id('returnKitchen').onclick=()=>Tour.enter('Kitchen');
  return {open,locked,history,loadView,leave,wide,tap,approach,sync,back,priceBadge,reloadPots,closeUp,focus:()=>detail?anchors[selection]:null,
-   peeking:()=>peeking,selected:()=>open()&&selection>=0}
+   selected:()=>open()&&selection>=0}
 })();

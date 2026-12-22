@@ -4049,7 +4049,19 @@
   "wall-merlot": 15,
   "wall-rose": 15,
   "wall-mist": 15,
-  "wall-linen": 15
+  "wall-linen": 15,
+  "floor-oak": 15,
+  "floor-ash": 15,
+  "floor-terra": 15,
+  "floor-majolica": 15,
+  "floor-walnut": 15,
+  "floor-marquetry": 15,
+  "floor-smoked": 15,
+  "floor-slate": 15,
+  "floor-checker": 15,
+  "floor-emerald": 15,
+  "floor-plain": 15,
+  "floor-custom": 15
  },
  "expansions": [
   40,

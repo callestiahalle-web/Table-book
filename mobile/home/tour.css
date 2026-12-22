@@ -9,8 +9,8 @@
 #labels[aria-pressed=false]{opacity:.64}
 #mapSpace{min-width:0;min-height:0;display:grid;place-items:center;overflow:hidden;touch-action:pinch-zoom}
 #model{position:relative;width:var(--extent,0);height:var(--extent,0);isolation:isolate;cursor:pointer;touch-action:manipulation;container-type:inline-size}
-#planArt,#mapGround,#floorMap{position:absolute;inset:0;width:100%;height:100%}
-#planArt,#mapGround{border-radius:5%;mask-image:linear-gradient(to bottom,transparent,#000 6%,#000 92%,transparent);pointer-events:none}
+#planArt,#mapGround,#floorMap,#planVines{position:absolute;inset:0;width:100%;height:100%}
+#planArt,#mapGround,#planVines{border-radius:5%;mask-image:linear-gradient(to bottom,transparent,#000 6%,#000 92%,transparent);pointer-events:none}
 /* Keep the house and its deck. Only the ground outside the walls changes. */
 [data-projection=plan] .separate #planArt{clip-path:polygon(4.4% 6.8%,59% 6.8%,59% 8.3%,63% 8.3%,63% 24.7%,96.2% 24.7%,96.2% 91.4%,58% 91.4%,58% 97%,39% 97%,39% 91.4%,4.3% 91.4%,4.3% 25%,4.4% 25%)}
 [data-projection=iso] .separate #planArt{clip-path:polygon(22.2% 9.6%,44% 15.1%,44% 12.5%,44.9% 12.7%,44.9% 15.3%,65% 20.3%,65% 17.5%,66% 17.9%,66% 23.3%,70% 25%,69.1% 29.8%,93.4% 35.8%,93.4% 43.8%,79% 94%,46% 86%,46% 91%,30.5% 87.6%,32.7% 82%,2.2% 75.6%,3.7% 65%,16.6% 20%,19.1% 20.7%)}

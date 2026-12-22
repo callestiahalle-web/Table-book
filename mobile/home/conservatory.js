@@ -74,8 +74,13 @@ const Conservatory=(()=>{
        message='Действие не выполнено. Проверь баланс и состояние горшка.';
        confirm=null;return
      }
+     // A tap on the lock may have left a hint from the previous step.
+     if(green.stage<2)id('toast').hidden=true;
      confirm=null;selected=-1;
-     if(name==='green_repair'){
+     if(name==='green_clear'){
+       message='Заросли убраны. Осталось починить оранжерею.';
+       load(false)
+     }else if(name==='green_repair'){
        message='Оранжерея открыта. Клубника уже созрела!';
        frameMode='cover';load(false)
      }else if(name==='green_pick'){
@@ -162,7 +167,7 @@ const Conservatory=(()=>{
    const stage=state.green.stage;
    header(stage?'Ремонт':'Оранжерея заросла');
    if(!stage){
-     panel.append(node('p','glassNote',Garden.peeking()?'Уберём сухие ветки и расчистим проход?':'Коснись стекла, чтобы заглянуть внутрь.'),
+     panel.append(node('p','glassNote','Вход закрыт. Сначала уберём сухие ветки у двери.'),
        action('Расчистить бесплатно','green_clear'))
    }else if(confirm&&state.coins>=20){
      request('Потратить 20 монет на ремонт?','Останется '+money(state.coins-20),'Починить','green_repair')

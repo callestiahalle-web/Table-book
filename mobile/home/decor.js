@@ -341,7 +341,7 @@ function load(reset=true,arrival=false){
  id('day').setAttribute('aria-pressed',String(time==='Day'));
  id('night').setAttribute('aria-pressed',String(time==='Evening'));
  const restored=Garden.locked()&&Conservatory.picture();
- const exterior=Garden.locked()&&!restored&&(arrival||!Garden.peeking());
+ const exterior=Garden.locked()&&!restored;
  const [w,h]=exterior?[1600,1148]:sizes[view];
  if(layer.width!==w)layer.width=w;
  if(layer.height!==h)layer.height=h;
@@ -351,10 +351,9 @@ function load(reset=true,arrival=false){
  bg.alt=rooms[view]+' · '+looks[look]+' · '+(time==='Day'?'День':'Вечер');
  bg.onload=()=>{id('unavailable').hidden=true};bg.onerror=()=>{id('unavailable').hidden=false};
  Garden.loadView(reset,arrival);
- const style=view==='Facade'?Scenery.exterior():look;
- const src=restored||(Garden.locked()?Scenery.greenhouse(exterior):'rooms/'+style+'/'+time+'/'+view+'.webp');
+ const src=restored||(Garden.locked()?Scenery.greenhouse(exterior):Scenery.roomFile());
  if(view==='Facade')bg.alt=rooms[view]+' · '+Scenery.title()+' · '+(time==='Day'?'День':'Вечер');
- if(Garden.locked())bg.alt=(restored?'Оранжерея':'Заросшая оранжерея · '+(exterior?'снаружи':'за стеклом'))+' · '+Scenery.title()+' · '+(time==='Day'?'День':'Вечер');
+ if(Garden.locked())bg.alt=(restored?'Оранжерея':Economy.state()?.green.stage===1?'Оранжерея до ремонта · снаружи':'Заросшая оранжерея · снаружи')+' · '+Scenery.title()+' · '+(time==='Day'?'День':'Вечер');
  bg.src=window.POCKET?.rooms[src]||src;
  Scenery.render();
  id('viewTitle').textContent=rooms[view];id('styleTitle').textContent=looks[look];

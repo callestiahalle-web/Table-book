@@ -241,7 +241,8 @@ function startGesture(e){
    }
    return
  }
- const p=local(e),i=pending||before||Garden.open()||Garden.locked()?-1:hit(p),o=rows[i];
+ const p=local(e),found=pending||before||Garden.closeUp()||Garden.locked()?-1:hit(p);
+ const i=Garden.open()&&rows[found]?.k!=='book'?-1:found,o=rows[i];
  drag={pid:e.pointerId,x:e.clientX,y:e.clientY,type:o?'move':'pan',px,py,
    mayReturn:e.pointerType==='touch'&&!o&&
      (frameMode==='cover'||Tour.atDetail()||frameH*zoom<=stageH+.5),
@@ -300,6 +301,12 @@ function stopGesture(e,cancel=false){
  }
  if(cancel){update();return}
  if(d.type==='move'){
+   if(!d.moved&&rows[d.index]?.k==='book'&&Economy.enabled){
+     // Keep the scene untouched on a tap. Dragging still moves the book.
+     if(e.pointerType==='touch')lastTap={x:e.clientX,y:e.clientY};
+     Economy.readBook();return
+   }
+   if(Garden.open()&&d.moved)Garden.leave();
    const start=capture();sel=d.index;
    if(d.moved&&d.preview){
      Object.assign(active(),d.preview);commit(start)
@@ -459,7 +466,12 @@ document.addEventListener('keydown',e=>{
  }
 });
 FinishRoom.init();
-if(Economy.enabled)Economy.init().then(ok=>{if(ok){Garden.reloadPots();Tour.init()}});
+if(Economy.enabled)Economy.init().then(ok=>{
+ if(ok){
+   Garden.reloadPots();Tour.init();
+   if(new URLSearchParams(location.search).get('book')==='1')Economy.readBook(true)
+ }
+});
 else {
   id('house').hidden=true;
   const notice=id('homeLoad');notice.hidden=false;

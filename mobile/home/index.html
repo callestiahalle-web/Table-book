@@ -8,10 +8,10 @@
   <title>Мой дом · Table Book</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="home.css">
-  <link rel="stylesheet" href="garden.css">
-  <link rel="stylesheet" href="tour.css">
-  <link rel="stylesheet" href="economy.css">
-  <link rel="stylesheet" href="conservatory.css">
+  <link rel="stylesheet" href="garden.css?v=home3">
+  <link rel="stylesheet" href="tour.css?v=home3">
+  <link rel="stylesheet" href="economy.css?v=home3">
+  <link rel="stylesheet" href="conservatory.css?v=home3">
   <link rel="stylesheet" href="home-games.css">
   <script defer src="assets.js"></script>
   <script defer src="surfaces.js"></script>
@@ -24,18 +24,20 @@
   <script defer src="tiles.js"></script>
   <script defer src="walls-extra.js"></script>
   <script defer src="floors-extra.js"></script>
-  <script defer src="finishes.js"></script>
-  <script defer src="decor.js"></script>
-  <script defer src="garden.js"></script>
+  <script defer src="finishes.js?v=home3"></script>
+  <script defer src="decor.js?v=home3"></script>
+  <script defer src="garden.js?v=home3"></script>
   <script defer src="scenery-frames.js"></script>
-  <script defer src="scenery.js"></script>
+  <script defer src="plan-vines.js?v=home3"></script>
+  <script defer src="terrace-vines.js?v=home3"></script>
+  <script defer src="scenery.js?v=home3"></script>
   <script defer src="window.js"></script>
   <script defer src="dressing.js"></script>
-  <script defer src="tour.js"></script>
-  <script defer src="economy.js"></script>
-  <script defer src="conservatory.js"></script>
+  <script defer src="tour.js?v=home3"></script>
+  <script defer src="economy.js?v=home3"></script>
+  <script defer src="conservatory.js?v=home3"></script>
   <script defer src="home-games.js"></script>
-  <script defer src="touch.js"></script>
+  <script defer src="touch.js?v=home3"></script>
 </head>
 <body>
 <div id="homeLoad" role="status" hidden>Открываю дом…</div>
@@ -75,6 +77,7 @@
       <div id="model">
         <img id="mapGround" alt="" draggable="false" hidden>
         <img id="planArt" alt="Дом без крыши" draggable="false">
+        <canvas id="planVines" width="1" height="1" hidden aria-hidden="true"></canvas>
         <div id="floorMap"></div>
       </div>
     </div>
@@ -114,6 +117,9 @@
         <div id="unavailable" hidden>Не удалось открыть кадр</div>
       </div>
       <button id="other" hidden><i data-i="switchView"></i><span></span></button>
+      <button id="cookbook" aria-haspopup="dialog" aria-label="Кулинарная книга · Достижения" hidden>
+        <img src="props/Day/Table/book.webp" alt="" width="42" height="42"><span>Достижения</span>
+      </button>
       <button id="stepOut" hidden><i data-i="left"></i><span></span></button>
       <button id="stepSide" hidden><span></span><i data-i="left"></i></button>
       <div id="message" aria-live="polite" hidden></div>
@@ -173,7 +179,7 @@
     </div>
     <div id="closed" hidden>
       <i data-i="padlock"></i><strong>Оранжерея закрыта</strong>
-      <small>Коснись стекла, чтобы заглянуть внутрь.</small>
+      <small>Дверь закрыта до окончания ремонта.</small>
       <button id="returnKitchen" class="primary">На кухню</button>
     </div>
   </section>

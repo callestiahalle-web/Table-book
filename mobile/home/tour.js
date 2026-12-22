@@ -8,7 +8,8 @@ const Tour=(()=>{
  let mode='plan',lastRoom='',focusName='',markerKey='',labelled=true;
  const source=(file)=>window.POCKET?.rooms[file]||file;
  const photo=(style,frame)=>source('rooms/'+style+'/'+time+'/'+frame+'.webp');
- const previewView=()=>visible()||Garden.locked()?(rooms.Living?'Living':'Kitchen'):view;
+ // A bare terrace thumbnail would show the uncomposited season and greenhouse.
+ const previewView=()=>visible()||Garden.locked()||view==='Terrace'?(rooms.Living?'Living':'Kitchen'):view;
  function styleLabel(){
    const premium=look!=='standard'&&!Economy.enabled;
    for(const btn of [id('style'),id('mapStyle')]){
@@ -30,7 +31,7 @@ const Tour=(()=>{
    if(outside){
      Scenery.choices(box,()=>{
        sheet.close();
-       if(!visible()&&(Garden.locked()||view==='Facade'||Garden.closeUp())){load(false);return}
+       if(!visible()&&(Garden.locked()||view==='Facade'||view==='Terrace'||Garden.closeUp())){load(false);return}
        persist();if(visible())renderMap();else Scenery.render()
      });
      showSheet('themes',!visible()&&Garden.locked()?'У оранжереи':'Пейзаж за окном');return
@@ -122,6 +123,7 @@ const Tour=(()=>{
  }
  function toggleMap(on){
    map.hidden=!on;
+   if(!on)Scenery.leaveMap();
    if(on&&camera)releaseRoom();
    document.body.classList.toggle('onMap',on);
    id('scene').hidden=on;id('dock').hidden=on;
@@ -263,6 +265,7 @@ const Tour=(()=>{
    id('less').disabled=zoom<=1&&!closeup();
    const interactive=!pending&&!before&&!active()&&!drag&&!Garden.locked();
    const detail=frameMode==='manual'&&focusName===view;
+   id('cookbook').hidden=!(Economy.enabled&&interactive&&view==='Kitchen'&&!detail&&!Garden.closeUp());
    const parent=detail?view:trail.at(-1)||parents[view];
    const other=pair[view],exit=id('stepOut'),side=id('stepSide');
    exit.hidden=!interactive||!parent||!rooms[parent];
@@ -317,7 +320,6 @@ const Tour=(()=>{
  }
  function returnLabel(){
    if(pending||active()||before)return 'К декору';
-   if(Garden.locked()&&Garden.peeking()&&!Conservatory.picture())return 'Снаружи';
    if(Garden.selected())return 'Подоконник';
    if(frameMode==='manual')return 'Общий вид';
    if(Garden.open()&&Garden.closeUp())return 'Кухня';
@@ -325,6 +327,6 @@ const Tour=(()=>{
    if(!id('propPanel').hidden&&!folded&&Dressing.mode()==='drape')return 'К декору';
    return rooms[trail.at(-1)]||(window.POCKET?'Назад':'План дома')
  }
- return {init,visible,controls,light,back,tap,enter,approach,closeup,styleLabel,framing,returnLabel,
+ return {init,visible,renderMap,controls,light,back,tap,enter,approach,closeup,styleLabel,framing,returnLabel,
    atDetail:()=>frameMode==='manual'&&focusName===view,freeCamera:()=>{focusName=''}}
 })();

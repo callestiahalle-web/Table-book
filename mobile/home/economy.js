@@ -3,6 +3,7 @@ const Economy=(()=>{
  const api=host?.economy,enabled=!!api;
  const dialog=id('ledgerPanel'),body=id('ledgerBody'),notice=id('ledgerNotice');
  let current=null,busy=false,tab='',confirming=false,refresh=false;
+ let reading=false,fromCover=false,filter='all';
  const state=()=>current?.state;
  const exclusive=k=>api?.world?.some(x=>k==='decor-'+x.key);
  const owns=k=>!enabled||(!exclusive(k)&&!Object.hasOwn(api.catalog,k))||!!state()?.house.owned.includes(k);
@@ -11,7 +12,8 @@ const Economy=(()=>{
  const texts={cook:'Рецепт',souvenir:'Кухни мира',daily:'Блюдо дня',recipe:'Рецепт',shop:'Покупка',game:'Победа дня',achievement:'Достижение',
    green_clear:'Расчистка',green_repair:'Ремонт',green_pick:'Оранжерея',green_water:'Полив',green_plant:'Посадка',
    plant:'Посадка',expand:'Новый горшок',buy:'Семена',water:'Полив',pick:'Урожай',stow:'В кладовую',keep:'Сохранить растение',return:'Из кладовой'};
- const names={'wall-plain':'Свой цвет','wall-custom':'Свой рисунок'};
+ const names={'wall-plain':'Свой цвет обоев','wall-custom':'Свой рисунок обоев',
+   'floor-plain':'Свой цвет пола','floor-custom':'Свой рисунок пола'};
  function title(k){
    if(!k)return '';
    const [group,key]=k.split('-');
@@ -44,11 +46,17 @@ const Economy=(()=>{
    id('coinTotal').textContent=sum;id('coinSheet').textContent=sum;
    id('wallet').setAttribute('aria-label','Баланс · '+sum+' монет. Достижения'+(count?' · доступно наград '+count:''));
    id('wallet').classList.toggle('hasGifts',count>0);
+   id('cookbook').classList.toggle('hasGifts',count>0);
    for(const b of document.querySelectorAll('.item[data-plain-label]'))badge(b)
  }
  function accept(data){
    if(!data?.state||api!==host.economy||account!==host.currentAccount())return false;
+   const previous=current?.state.green.stage;
    if(!current||data.revision>=current.revision)current=data;
+   if(previous!=null&&previous!==current.state.green.stage){
+     if(Tour.visible())Tour.renderMap();
+     else if(view==='Terrace')Scenery.render()
+   }
    updateBalance();return true
  }
  async function act(action,item=-1,slot=-1){
@@ -58,7 +66,12 @@ const Economy=(()=>{
      const d=await api.request(action,item,slot,current.revision);
      if(!accept(d))return null;
      if(d.status==='stale'){
-       Garden.reloadPots();say('Баланс изменился. Проверь действие ещё раз.');return null
+       Garden.reloadPots();
+       if(dialog.open&&!confirming){
+         const top=body.scrollTop;
+         busy=false;show(tab);body.scrollTop=top
+       }
+       say('Баланс обновился. Проверь действие ещё раз.');return null
      }
      return d
    }catch(e){
@@ -84,15 +97,22 @@ const Economy=(()=>{
  function cancel(){
    if(busy)return;
    clearTimeout(dayTimer);dialog.close();confirming=false;tab='';notice.hidden=true
+   reading=false;filter='all';delete dialog.dataset.book;
+   if(fromCover){fromCover=false;host.closeBook()}
+ }
+ function readBook(cover=false){
+   if(!current||busy||dialog.open)return;
+   fromCover=cover;reading=true;filter='all';show('awards')
  }
  function back(){
    if(!dialog.open)return false;
-   if(tab==='paper'||tab==='world'){show('tasks');return true}
+   if(tab==='paper'||tab==='world'){show(reading?'awards':'tasks');return true}
    cancel();return true
  }
  function open(name){
    id('ledgerTitle').textContent=name;notice.hidden=true;
-   body.replaceChildren();id('ledgerTabs').hidden=confirming;
+   body.replaceChildren();id('ledgerTabs').hidden=confirming||reading;
+   dialog.dataset.book=String(name==='Кулинарная книга');
    if(!dialog.open)dialog.showModal();
    dialog.scrollTop=0;body.scrollTop=0
  }
@@ -137,7 +157,7 @@ const Economy=(()=>{
      cancel();apply();
      tell(d.status==='claimed'?'Уже в коллекции':'В коллекции · '+d.delta+' мон.');
      return d
-   },picture)
+   },picture,/^(floor|wall)-/.test(key)?'Одна покупка для всех комнат и стилей.':'')
  }
  function go(v){cancel();Tour.enter(v)}
  function tasks(){
@@ -146,7 +166,7 @@ const Economy=(()=>{
    const r=card('Сад на подоконнике',ready?'Можно собрать · '+ready:'Посади семя или полей растение');
    button('К окну',()=>{go('Kitchen');id('gardenTab').click()},r);
    const glass=card('Оранжерея',['Расчистка бесплатна','Ремонт · 20 мон.','Собрано урожаев · '+s.green.harvests][s.green.stage]);
-   button('Открыть',()=>{cancel();Conservatory.open()},glass,'soft');
+   button(s.green.stage===2?'Войти':'К двери',()=>{cancel();Conservatory.open()},glass,'soft');
    const daily=card('Кухонный вестник',s.dailyDay>=issue.day?'Семя дня получено · 7 подсказок':'7 подсказок · '+issue.seedName);
    daily.classList.add('paperLink');
    button('Читать',()=>show('paper'),daily).id='readPaper';
@@ -228,30 +248,62 @@ const Economy=(()=>{
  }
  function trophies(){
    const rows=chapters(),all=rows.flatMap(c=>c[1]);
-   el('p','Открыто '+all.filter(x=>x.earned).length+' из '+all.length+' · К получению '+all.filter(x=>x.earned&&!x.paid).reduce((a,c)=>a+c.coins,0)+' мон.','ledgerLead');
-   if(api.world?.length){
-     const ready=gifts().filter(g=>g.earned&&!g.paid);
-     const link=card('Сувениры кухонь мира',ready.length?'Можно забрать · '+ready.length:'В коллекции · '+gifts().filter(g=>g.paid).length+' из 7');
-     button('Коллекция',()=>show('world'),link,'soft').id='worldAwards'
+   const earned=all.filter(a=>a.earned).length;
+   const ready=all.filter(a=>a.earned&&!a.paid);
+   const heading=el('div',undefined,'bookIntro');
+   const art=el('img',undefined,'',heading);art.src='props/Day/Table/book.webp';art.alt='';
+   const recap=el('div',undefined,'',heading);
+   el('strong','Достижения','',recap);
+   el('small','Открыто '+earned+' из '+all.length+(ready.length?' · К получению '+ready.reduce((n,a)=>n+a.coins,0)+' мон.':''),'',recap);
+   const tabs=el('div',undefined,'bookFilters');
+   tabs.setAttribute('role','group');tabs.setAttribute('aria-label','Показать достижения');
+   for(const [key,text] of [['all','Все'],['earned','Открыты'],['locked','Впереди']]){
+     const btn=button(text,()=>{
+       if(busy||key===filter)return;
+       filter=key;show('awards');
+       body.querySelector('[data-filter="'+key+'"]').focus({preventScroll:true})
+     },tabs,'');
+     btn.dataset.filter=key;btn.setAttribute('aria-pressed',String(filter===key))
    }
-   for(const [section,items] of rows){
-     el('h3',section);
-     for(const a of items){
-       const row=card(a.name,a.desc);row.dataset.badge=a.id;
-       if(a.paid)el('small','✓ Получено','claimed',row);
-       else if(a.earned)button('Забрать +'+a.coins,async()=>{
+   function award(a){
+     const row=el('div',undefined,'award');row.dataset.badge=a.id;
+     row.dataset.status=a.paid?'paid':a.earned?'ready':'locked';
+     const art=el('div',undefined,'awardArt',row);
+     const image=el('img',undefined,'',art);image.alt='';image.src=awardArt[a.id];
+     const info=el('div',undefined,'awardCopy',row);
+     el('strong',a.name,'',info);el('small',a.desc,'',info);
+     if(a.paid)el('span','✓ Получено · +'+a.coins+' мон.','claimed',info);
+     else if(a.earned){
+       const claim=button('Забрать +'+a.coins+' мон.',async()=>{
+         if(busy)return;
          const d=await act('achievement',a.id);
-         if(!d)return;
+         if(!d||!dialog.open||tab!=='awards')return;
          const top=body.scrollTop;show('awards');body.scrollTop=top;
-         say(d.status==='claimed'?'Уже получено':'Награда · +'+d.delta+' мон.')
-       },row).dataset.award=a.id;
-       else{
-         const m=el('div',a.n+' / '+a.total,'meter',row);el('small','+'+a.coins+' мон.','',m);
-         const bar=el('progress',undefined,'',m);bar.max=a.total;bar.value=a.n
-       }
+         say(d.status==='claimed'?'Уже получено':a.name+' · +'+d.delta+' мон.')
+       },info);
+       claim.dataset.award=a.id;
+       claim.setAttribute('aria-label','Забрать награду за «'+a.name+'» · '+a.coins+' мон.')
+     }else{
+       const m=el('div',undefined,'bookProgress',info);
+       const bar=el('progress',undefined,'',m);bar.max=a.total;bar.value=a.n;bar.setAttribute('aria-label',a.name);
+       el('span',a.n+' / '+a.total,'',m);el('b','+'+a.coins+' мон.','',m)
      }
    }
+   if(ready.length&&filter!=='locked'){el('h3','Можно забрать');ready.forEach(award)}
+   if(filter==='earned'&&!earned)el('p','Первые достижения появятся здесь. Начни с посадки на подоконнике.','ledgerLead');
+   if(filter==='locked'&&earned===all.length)el('p','Все достижения открыты!','ledgerLead');
+   for(const [section,items] of rows){
+     const group=items.filter(a=>a.paid?filter!=='locked':!a.earned&&filter!=='earned');
+     if(group.length){el('h3',section);group.forEach(award)}
+   }
+   if(api.world?.length){
+     const list=gifts(),left=list.filter(g=>g.earned&&!g.paid).length;
+     const link=card('Кухни мира',left?'Можно забрать · '+left:'Сувениры · '+list.filter(g=>g.paid).length+' из '+list.length);
+     button('Коллекция',()=>show('world'),link,'soft').id='worldAwards'
+   }
  }
+ const awardArt=['book','herbs','cakes','lavender','berry-crop','gold-crop','stars','fruit','coffee','basil-sprout','tomato-crop','lemon-crop']
+   .map(name=>(name.includes('-')?'garden/Day/':'props/Day/Table/')+name+'.webp');
  function history(){
    const s=state();
    el('p','Покупки и награды твоего профиля. Показаны последние 60 операций.','ledgerLead');
@@ -265,7 +317,8 @@ const Economy=(()=>{
  }
  function show(key){
    if(busy||!current)return;
-   clearTimeout(dayTimer);tab=key;confirming=false;open('Мой дом');
+   if(key==='awards'&&tab!=='awards')filter='all';
+   clearTimeout(dayTimer);tab=key;confirming=false;open(key==='awards'?'Кулинарная книга':'Мой дом');
    const section=['world','paper'].includes(key)?'tasks':key;
    for(const b of id('ledgerTabs').children)b.setAttribute('aria-pressed',String(b.dataset.panel===section));
    ({tasks,awards:trophies,log:history,paper:newspaper,world:collection})[key]();
@@ -293,10 +346,11 @@ const Economy=(()=>{
      id('homeLoad').hidden=true;
      if(!owns('style-'+look))look='standard';
      id('wallet').onclick=()=>show(unclaimed().length?'awards':'tasks');
+     id('cookbook').onclick=()=>readBook();
      id('ledgerClose').onclick=cancel;
      for(const b of id('ledgerTabs').children)b.onclick=()=>show(b.dataset.panel);
      dialog.addEventListener('cancel',e=>{e.preventDefault();cancel()});
-     FinishRoom.onPick((type,k,apply)=>unlock(type+'-'+k,apply));
+     FinishRoom.onPick((type,k,apply,sample)=>unlock(type+'-'+k,apply,sample));
      if(current.offline)tell('Без сети · доступна сохранённая копия дома.');
      window.addEventListener('online',sync);
      window.addEventListener('storage',e=>{if(e.key==='tablebook:home:v1:'+account){
@@ -310,6 +364,6 @@ const Economy=(()=>{
      return false
    }
  }
- return {enabled,state,init,back,price,badge,unlock,owns,act,ask,show,crop,left,remaining,
+ return {enabled,state,init,back,price,badge,unlock,owns,act,ask,show,readBook,crop,left,remaining,
    get crops(){return api?.crops},get expansions(){return api?.expansions},get busy(){return busy}}
 })();

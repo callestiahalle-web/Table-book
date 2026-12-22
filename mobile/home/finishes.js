@@ -270,7 +270,12 @@ const FinishRoom=(()=>{
     const el=canvas(Math.max(1,Math.round(im.width*k)),Math.max(1,Math.round(im.height*k)));
     const ctx=el.getContext('2d');ctx.fillStyle='#fffbf1';ctx.fillRect(0,0,el.width,el.height);
     ctx.imageSmoothingQuality='high';ctx.drawImage(im,0,0,el.width,el.height);im.close();
-    if(key===family(view))choose(type,{id:'custom',data:el.toDataURL('image/webp',.9),scale:100})
+    // Validate the image locally before offering the permanent custom slot.
+    if(key!==family(view)||!opened||type!==category||!e.target.isConnected)return;
+    const data=el.toDataURL('image/webp',.9);
+    onPick(type,'custom',()=>{
+      if(key===family(view)&&opened&&type===category)choose(type,{id:'custom',data,scale:100})
+    },data)
    }catch{tell('Выбери PNG, JPEG или WebP до 30 МБ.')}
  }
  const offsets={wall:0,floor:0};
@@ -289,11 +294,12 @@ const FinishRoom=(()=>{
      // from a previous room or a superseded palette must not repaint it.
      btn.onclick=()=>{
        if(key===v.id&&key!=='custom'){if(key!=='original'&&key!=='plain')id('menu').click();return}
-       onPick(type,key,()=>{if(btn.isConnected)click()})
+       if(key==='custom'){click();return}
+       onPick(type,key,()=>{if(btn.isConnected)click()},FinishSamples[key])
      };
      btn.setAttribute('aria-pressed',String(key===v.id));
      btn.innerHTML=(icon?'<i>'+svg(icon)+'</i>':'')+'<span>'+label+'</span>';
-     if(type==='wall'&&key!=='original')Garden.priceBadge(btn);
+     if(key!=='original')Garden.priceBadge(btn);
      list.append(btn);return btn
    };
    opt('original','Как в доме',()=>choose(type,null),'house');

@@ -4,8 +4,8 @@
   'use strict';
   const script=document.currentScript;
   if(script?.dataset.enabled!=='true'||window.tableBookHomeHost)return;
-  const entry=new URL('home/index.html?v=home1',script.src).href;
-  const file=new URL('home/catalog.json?v=home1',script.src);
+  const entry=new URL('home/index.html?v=home3',script.src).href;
+  const file=new URL('home/catalog.json?v=home3',script.src);
   const methods=new Set(['read','buy','expand','plant','water','pick','stow','return','keep',
     'green_clear','green_repair','green_plant','green_water','green_pick','shop','souvenir','achievement','game']);
   let active=null,bookPromise,unavailable=false;
@@ -36,7 +36,7 @@
       badges('Блюда',[
         [0,'Первый выпуск','Приготовь блюдо из газеты и забери семя.',s.dailyCount||0,1,2],
         [1,'Четыре находки','Получи из газеты четыре разных семени.',[1,2,4,8].filter(n=>s.dailyKinds&n).length,4,10],
-        [2,'Семь обедов','Приготовь семь блюд дня. Пропуски не мешают.',s.dailyCount||0,7,10]
+        [2,'Семь обедов','Получи семя дня в семи разных выпусках газеты.',s.dailyCount||0,7,10]
       ]),
       badges('Сад',[
         [3,'Снова в цвету','Расчисти и отремонтируй оранжерею.',s.green.stage,2,2],
@@ -149,6 +149,7 @@
   }
   window.tableBookHomeHost=Object.freeze({
     entry,begin,currentAccount,reset,back,cook,eligible,
+    closeBook(){if(currentAccount())window.tableBookKitchen?.close()},
     get available(){return !unavailable},
     get economy(){return currentAccount()?active.economy:null}
   });
