@@ -120,7 +120,6 @@
   ];
 
   const stopWords=new Set(['свежий','свежая','свежие','спелый','спелая','спелые','крупный','крупная','мелкий','мелкая','сухой','сухая','готовый','готовая','вареный','вареная','очищенный','очищенная','нарезанный','нарезанная','по','вкусу','для','подачи','или','и','без','кожи','костей','вода','соль']);
-  const words=value=>normalize(value).split(' ').filter(Boolean);
   const patternWords=value=>String(value||'').toLocaleLowerCase('ru-RU').replace(/ё/g,'е').replace(/[^a-zа-я0-9\s*-]/gi,' ').replace(/\s+/g,' ').trim().split(' ').filter(Boolean);
   const tokenMatches=(token,pattern)=>pattern.endsWith('*')?token.startsWith(pattern.slice(0,-1)):token===pattern;
   const compiled=new Map(definitions.flatMap(d=>d.patterns).map(p=>[p,patternWords(p)]));
@@ -132,8 +131,8 @@
     }
     return false;
   };
-  const queryMatches=(query,pattern)=>{
-    const hay=words(query),needle=compiled.get(pattern);
+  const queryMatches=(hay,pattern)=>{
+    const needle=compiled.get(pattern);
     return hay.length===needle.length&&needle.every((part,index)=>tokenMatches(hay[index],part));
   };
   const resolvedTags=new Map(definitions.map(item=>[normalize(item.tag),item.tag]));
@@ -141,7 +140,8 @@
     const key=normalize(value);
     if(!key) return '';
     if(resolvedTags.has(key)) return resolvedTags.get(key);
-    const candidates=definitions.flatMap(item=>item.patterns.filter(pattern=>queryMatches(key,pattern)).map(pattern=>({item,specificity:patternWords(pattern).reduce((sum,part)=>sum+part.replace(/\*$/,'').length,0)}))).sort((a,b)=>b.specificity-a.specificity);
+    const hay=key.split(' ');
+    const candidates=definitions.flatMap(item=>item.patterns.filter(pattern=>queryMatches(hay,pattern)).map(pattern=>({item,specificity:compiled.get(pattern).reduce((sum,part)=>sum+part.replace(/\*$/,'').length,0)}))).sort((a,b)=>b.specificity-a.specificity);
     return candidates[0]?.item.tag||key;
   };
   const ingredientNames=recipe=>[
@@ -150,7 +150,7 @@
     ...(Array.isArray(recipe?.ingredientNutrition)?recipe.ingredientNutrition.map(item=>item?.name||''):[])
   ].map(value=>String(value||'').split(/\s+[—–-]\s+/)[0].trim()).filter(Boolean);
   const ingredientTagCache=new Map();
-  const tagsForRecipe=recipe=>{
+  const tagSetForRecipe=recipe=>{
     const tags=new Set((Array.isArray(recipe?.productTags)?recipe.productTags:[]).map(resolve).filter(Boolean));
     ingredientNames(recipe).forEach(name=>{
       const normalized=normalize(name);
@@ -158,7 +158,7 @@
         ingredientTagCache.get(normalized).forEach(tag=>tags.add(tag));
         return;
       }
-      const hay=words(normalized),found=new Set([normalized]);
+      const hay=normalized.split(' ').filter(Boolean),found=new Set([normalized]);
       definitions.forEach(item=>{
         if(item.patterns.some(pattern=>phraseMatches(hay,pattern))){
           found.add(item.tag);
@@ -170,8 +170,10 @@
       ingredientTagCache.set(normalized,found);
       found.forEach(tag=>tags.add(tag));
     });
-    return [...tags].filter(Boolean).sort((a,b)=>a.localeCompare(b,'ru'));
+    tags.delete('');
+    return tags;
   };
+  const tagsForRecipe=recipe=>[...tagSetForRecipe(recipe)].sort((a,b)=>a.localeCompare(b,'ru'));
   const recipeMatches=(recipe,queries)=>{
     const recipeTags=new Set(tagsForRecipe(recipe));
     const resolved=[...new Set((Array.isArray(queries)?queries:[]).map(resolve).filter(Boolean))];
@@ -179,5 +181,5 @@
     return {tags:recipeTags,queries:resolved,matched,all:resolved.length>0&&matched.length===resolved.length};
   };
 
-  window.TABLE_BOOK_PRODUCT_TAGS={definitions,normalize,resolve,tagsForRecipe,recipeMatches,availableTags:definitions.map(item=>item.tag)};
+  window.TABLE_BOOK_PRODUCT_TAGS={definitions,normalize,resolve,tagsForRecipe,tagSetForRecipe,recipeMatches,availableTags:definitions.map(item=>item.tag)};
 })();

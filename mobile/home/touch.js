@@ -32,6 +32,7 @@ function resize(){
  stageW=stage.clientWidth;stageH=stage.clientHeight;
  if(!stageW||!stageH)return;
  frameW=Math.min(stageW,stageH*ar);frameH=frameW/ar;
+ Scenery.detail(frameW);
  plane.style.width=frameW+'px';plane.style.height=frameH+'px';
  if(!framingAllowed()){
    frameMode='cover';zoom=1;px=py=0;transform();return
@@ -51,6 +52,7 @@ function resize(){
 }
 function syncCamera(){
  const edit=framingAllowed();
+ if(edit)Scenery.detail(frameW);
  cameraTools.hidden=!edit;
  stage.classList.toggle('placing',edit);
  if(!edit&&(zoom!==1||frameMode!=='cover'))resize()

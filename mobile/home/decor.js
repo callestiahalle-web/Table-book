@@ -379,14 +379,11 @@ function load(reset=true,arrival=false){
  trimMasks(masks);
  if(!masks.size&&temp.width>1)temp.width=temp.height=1;
  bg.alt=rooms[view]+' · '+looks[look]+' · '+(time==='Day'?'День':'Вечер');
- bg.onload=()=>{id('unavailable').hidden=true};bg.onerror=()=>{id('unavailable').hidden=false};
  Garden.loadView(reset,arrival);
  const src=restored||(Garden.locked()?Scenery.greenhouse(exterior):Scenery.roomFile());
  if(view==='Facade')bg.alt=rooms[view]+' · '+Scenery.title()+' · '+(time==='Day'?'День':'Вечер');
  if(Garden.locked())bg.alt=(restored?'Оранжерея':Economy.state()?.green.stage===1?'Оранжерея до ремонта · снаружи':'Заросшая оранжерея · снаружи')+' · '+Scenery.title()+' · '+(time==='Day'?'День':'Вечер');
- const nextImage=window.POCKET?.rooms[src]||src;
- if(bg.getAttribute('src')!==nextImage)bg.src=nextImage;
- Scenery.render();
+ Scenery.show(src);
  id('viewTitle').textContent=rooms[view];id('styleTitle').textContent=looks[look];
  Tour.styleLabel();
  document.body.classList.toggle('evening',time==='Evening');

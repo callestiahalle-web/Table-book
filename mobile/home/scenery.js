@@ -70,8 +70,8 @@ const Scenery=(()=>{
    path.hidden=true;
    if(path.width>1)path.width=path.height=1
  }
- async function image(stem){
-   const im=new Image();im.src=url(stem);
+ async function image(stem,compact){
+   const im=new Image();im.src=(compact?'compact/':'')+url(stem);
    await im.decode();return im
  }
  // Snow on the railing, steps and floor belongs to the foreground.
@@ -79,42 +79,75 @@ const Scenery=(()=>{
  const dryDeck=()=>view==='Terrace'&&original[look]==='winter'&&current()!=='winter';
  const roomFile=()=>dryDeck()?'scenery/dry-'+look+'-'+time+'.webp':
    'rooms/'+(view==='Facade'?exterior():look)+'/'+time+'/'+view+'.webp';
+ // Only the displayed bitmap and its composites use a smaller raster. The
+ // camera, decoration canvas, hit tests and shadow masks stay at source size.
+ let compactAvailable=true;
+ const small=()=>bg.getAttribute('src')?.startsWith('compact/');
+ function fitsPhone(width){
+   return Math.min(innerWidth,innerHeight)<=600&&matchMedia('(pointer:coarse)').matches&&
+     width*Math.min(devicePixelRatio||1,2.25)<=1026
+ }
+ function show(src,full=false){
+   const compact=view==='Terrace'&&!full&&compactAvailable&&!window.POCKET&&!framingAllowed()&&
+     fitsPhone(Math.min(stage.clientWidth,stage.clientHeight*2052/1410));
+   const file=compact?'compact/'+src:window.POCKET?.rooms[src]||src;
+   bg.onload=()=>{id('unavailable').hidden=true};
+   bg.onerror=()=>{if(!compact)id('unavailable').hidden=false};
+   if(bg.getAttribute('src')!==file)bg.src=file;
+   return render()
+ }
+ function detail(width){
+   // Keep the full image until the next navigation; closing an editor
+   // shouldn't trigger another download or interrupt a second selection.
+   if(view!=='Terrace'||!small()||Tour.visible()||(!framingAllowed()&&fitsPhone(width)))return;
+   SceneReady.start();
+   show(roomFile(),true)
+ }
  async function render(){
    const token=++version;
    const rect=outdoorFrames[view],key=current();
    const terrace=view==='Terrace',stage=greenStage(),swap=key!==original[look];
-   const stamp=[view,time,look,key,terrace?stage:''].join('/');
+   const compact=terrace&&small(),pixels=n=>compact?Math.ceil(n/2):n;
+   const stamp=[view,time,look,key,terrace?stage:'',compact].join('/');
    if(displayed===stamp&&!canvas.hidden)return;
    canvas.hidden=true;canvas.dataset.done='yes';displayed='';
    bg.style.visibility='';
-   if(!rect||(!swap&&(!terrace||stage===2)))return;
+   if(!rect||(!swap&&!terrace))return;
    const [,,w,h,W,H]=rect;
    canvas.dataset.done='no';
    if(terrace)bg.style.visibility='hidden';
    try{
      const cut=terrace?(dryDeck()?'cut-dry-':'cut-seated-'):'cut-';
      const [picture,mask,glass]=await Promise.all([
-       swap&&image(key+'-'+time+'-'+view),swap&&image(cut+look+'-'+view),
-       terrace&&TerraceVines.prepare(stage,time,key),terrace&&bg.decode()
+       swap&&image(key+'-'+time+'-'+view,compact),swap&&image(cut+look+'-'+view,compact),
+       terrace&&TerraceVines.prepare(stage,time,key,compact),terrace&&bg.decode()
      ]);
      if(version!==token)return;
-     if((swap&&[picture,mask].some(im=>im.naturalWidth!==w||im.naturalHeight!==h))||layer.width!==W||layer.height!==H)throw Error('camera');
+     if((swap&&[picture,mask].some(im=>im.naturalWidth!==pixels(w)||im.naturalHeight!==pixels(h)))||
+       (terrace&&(bg.naturalWidth!==pixels(W)||bg.naturalHeight!==pixels(H)))||layer.width!==W||layer.height!==H)throw Error('camera');
+     if(terrace)id('unavailable').hidden=true;
+     if(!swap&&!glass){canvas.dataset.done='yes';return}
      // Native terraces only need the small overlay on the building.
      const [left,top,width,height]=swap?rect:[1346,102,600,400];
-     canvas.width=width;canvas.height=height;
+     canvas.width=pixels(width);canvas.height=pixels(height);
      const c=canvas.getContext('2d');
+     // Scale the axes independently. The 905-pixel landscape has 453
+     // reduced rows, and its bottom edge must still meet the original rail.
+     c.scale(canvas.width/width,canvas.height/height);
      if(swap){
-       c.drawImage(picture,0,0);
-       c.globalCompositeOperation='destination-in';c.drawImage(mask,0,0);
+       c.drawImage(picture,0,0,w,h);
+       c.globalCompositeOperation='destination-in';c.drawImage(mask,0,0,w,h);
        c.globalCompositeOperation='source-over'
      }
      c.translate(-left,-top);
      if(glass)glass(c);
      Object.assign(canvas.style,{left:(100*left/W)+'%',top:(100*top/H)+'%',width:(100*width/W)+'%',height:(100*height/H)+'%'});
      displayed=stamp;canvas.hidden=false;canvas.dataset.done='yes';
-     if(terrace)id('unavailable').hidden=true
    }catch{
      if(token!==version)return;
+     // Fall back as one unit. Never expose a bare greenhouse or mix
+     // masks of different resolutions while a partial deployment loads.
+     if(compact){compactAvailable=false;return show(roomFile(),true)}
      canvas.dataset.done='error';
      if(terrace)id('unavailable').hidden=false;
      else tell('Не удалось загрузить пейзаж. Пока виден исходный вид.')
@@ -127,5 +160,5 @@ const Scenery=(()=>{
    canvas.hidden=true;canvas.dataset.done='yes';
    if(canvas.width!==1||canvas.height!==1)canvas.width=canvas.height=1
  }
- return {choices,onMap,leaveMap,render,release,current,exterior,roomFile,greenhouse,native:()=>current()===original[look],title:()=>names[current()]}
+ return {choices,onMap,leaveMap,show,detail,render,release,current,exterior,roomFile,greenhouse,native:()=>current()===original[look],title:()=>names[current()]}
 })();

@@ -439,6 +439,7 @@ let productsView=false;
 let recipeOverrides={};
 const baseRecipeIndex=new Map(recipes.map(recipe=>[String(recipe.id),recipe]));
 let catalogRecipeCache=null;
+let pantryTagCache=new WeakMap();
 let catalogCountryCache=null;
 const RECIPE_DETAILS_VERSION='20260828-lazy-details';
 const RECIPE_SEARCH_VERSION='20260828-lazy-index';
@@ -830,7 +831,11 @@ function vibe(ms=12){try{if(navigator.vibrate) navigator.vibrate(ms)}catch(e){}}
 function theme(name){return cuisineThemes[name]||{emoji:"book",accent:"#b99a5d",bg:"linear-gradient(135deg,#8e714a,#b99a5d)",note:"Коллекция рецептов."}}
 function visual(cat){return typeVisuals[cat]||{icon:"hot",bg:"linear-gradient(135deg,#8e714a,#d2b47d)"}}
 function recipeOverrideFor(id){return recipeOverrides?.[canonicalRecipeId(id,'base')]||null;}
-function invalidateCatalogRecipeCache(){catalogRecipeCache=null;catalogCountryCache=null;}
+function invalidateCatalogRecipeCache(){
+  catalogRecipeCache=null;
+  catalogCountryCache=null;
+  pantryTagCache=new WeakMap();
+}
 function effectiveBaseRecipe(id){
   const canonicalId=canonicalRecipeId(id,'base');
   const original=baseRecipeIndex.get(canonicalId);
@@ -1649,15 +1654,69 @@ function renderCategoryTiles(country){
 function recipeCard(r){const badge=r.healthy?'<span class="recipe-badge">Полезный</span>':''; const origin=originLabel(r); const source=r.source==='custom'?'custom':'base'; return `<article class="recipe-card recipe-card-with-like">${badge}<button class="recipe-open-card" data-open="${esc(r.id)}" data-source="${source}" type="button"><h3>${esc(r.title)}</h3>${origin?`<div class="recipe-origin">${esc(origin)}</div>`:''}<div class="recipe-meta"><span>${esc(r.time||'—')}</span><span>${r.servings||1} порц.</span><span>${esc(r.difficulty||'легко')}</span></div></button>${likeButtonHtml(r.id,source,'')}</article>`}
 const productTagSystem=window.TABLE_BOOK_PRODUCT_TAGS||null;
 function normalizePantryTags(tags){return [...new Set((Array.isArray(tags)?tags:[]).flatMap(value=>String(value||'').split(/[,;\n]+/)).map(value=>productTagSystem?.resolve(value)||normalizePortionName(value)).filter(value=>value.length>1))].slice(0,12);}
-function pantryRecipeScore(recipe,tags){
-  if(productTagSystem){const result=productTagSystem.recipeMatches(recipe,tags); return {matched:result.matched.length,all:result.all,tags:result.tags};}
+function pantryRecipeScore(recipe,tags,cacheable){
+  if(productTagSystem){
+    let names=cacheable&&pantryTagCache.get(recipe);
+    if(!names){
+      names=productTagSystem.tagSetForRecipe?.(recipe)??new Set(productTagSystem.tagsForRecipe(recipe));
+      if(cacheable) pantryTagCache.set(recipe,names);
+    }
+    let matched=0;
+    for(const tag of tags) if(names.has(tag)) matched++;
+    return {matched,all:tags.length>0&&matched===tags.length};
+  }
   const ingredients=[...(Array.isArray(recipe?.ingredientSearch)?recipe.ingredientSearch:[]),...(Array.isArray(recipe?.ingredients)?recipe.ingredients:[]),...(Array.isArray(recipe?.ingredientNutrition)?recipe.ingredientNutrition.map(item=>item?.name||''):[])].map(normalizePortionName);
   const matched=tags.filter(tag=>ingredients.some(name=>name===tag));
   return {matched:matched.length,all:tags.length>0&&matched.length===tags.length};
 }
 function addPantryTags(value){const next=normalizePantryTags([...(state.pantryTags||[]),value]); state.pantryTags=next; const input=$('#pantryInput'); if(input) input.value=''; saveState({sync:false}); renderPantryFinder();}
 let pantryRenderSequence=0;
-async function renderPantryFinder(){const sequence=++pantryRenderSequence; const tagsBox=$('#pantryTags'),results=$('#pantryResults'),note=$('#pantryNote'); if(!tagsBox||!results) return; const tags=normalizePantryTags(state.pantryTags); state.pantryTags=tags; tagsBox.hidden=!tags.length; results.hidden=!tags.length; if(note) note.hidden=!tags.length; tagsBox.innerHTML=tags.map(tag=>`<button class="pantry-tag" type="button" data-remove-pantry="${esc(tag)}"><span>${esc(tag)}</span><b aria-hidden="true">×</b></button>`).join(''); tagsBox.querySelectorAll('[data-remove-pantry]').forEach(btn=>btn.onclick=()=>{state.pantryTags=tags.filter(tag=>tag!==btn.dataset.removePantry);saveState({sync:false});renderPantryFinder();}); if(!tags.length){results.innerHTML='';if(note) note.textContent='';return;} await ensureRecipeSearchIndex(); if(sequence!==pantryRenderSequence) return; const ranked=allRecipeOptions().map(recipe=>({recipe,...pantryRecipeScore(recipe,tags)})).filter(item=>item.matched>0).sort((a,b)=>Number(b.all)-Number(a.all)||b.matched-a.matched||(a.recipe.title||'').localeCompare(b.recipe.title||'','ru')); const exact=ranked.filter(item=>item.all),shown=(exact.length?exact:ranked).slice(0,12); if(note) note.textContent=exact.length?`Найдено ${exact.length} ${plural(exact.length,['блюдо','блюда','блюд'])} со всеми выбранными продуктами.`:ranked.length?'Точного совпадения нет — показаны ближайшие варианты.':'По выбранным продуктам совпадений пока нет.'; results.innerHTML=shown.map(item=>recipeCard(item.recipe)).join(''); renderRecipeInteractions(results);}
+function rankedPantryRecipes(tags){
+  // Resolve aliases once per search. Only immutable public entries share a tag set.
+  const queries=productTagSystem?[...new Set(tags.map(productTagSystem.resolve).filter(Boolean))]:tags;
+  const ranked=[];
+  function collect(list,source){
+    for(const recipe of list){
+      const cacheable=source==='base'&&!recipe.userEdited;
+      const score=pantryRecipeScore(recipe,queries,cacheable);
+      if(score.matched) ranked.push({recipe:{source,...recipe},...score});
+    }
+  }
+  collect(catalogRecipes(),'base');
+  collect(myRecipes,'custom');
+  // Preserve the category tie-break used by allRecipeOptions for identical titles.
+  return ranked.sort((a,b)=>Number(b.all)-Number(a.all)||b.matched-a.matched||
+    (a.recipe.title||'').localeCompare(b.recipe.title||'','ru')||
+    (a.recipe.category||'').localeCompare(b.recipe.category||'','ru'));
+}
+async function renderPantryFinder(){
+  const sequence=++pantryRenderSequence;
+  const tagsBox=$('#pantryTags'),results=$('#pantryResults'),note=$('#pantryNote');
+  if(!tagsBox||!results) return;
+  const tags=normalizePantryTags(state.pantryTags);
+  state.pantryTags=tags;
+  tagsBox.hidden=results.hidden=!tags.length;
+  if(note) note.hidden=!tags.length;
+  tagsBox.innerHTML=tags.map(tag=>`<button class="pantry-tag" type="button" data-remove-pantry="${esc(tag)}"><span>${esc(tag)}</span><b aria-hidden="true">×</b></button>`).join('');
+  tagsBox.querySelectorAll('[data-remove-pantry]').forEach(btn=>btn.onclick=()=>{
+    state.pantryTags=tags.filter(tag=>tag!==btn.dataset.removePantry);
+    saveState({sync:false});
+    renderPantryFinder();
+  });
+  if(!tags.length){
+    results.innerHTML='';
+    if(note) note.textContent='';
+    return;
+  }
+  await ensureRecipeSearchIndex();
+  if(sequence!==pantryRenderSequence) return;
+  const ranked=rankedPantryRecipes(tags);
+  const exact=ranked.filter(item=>item.all),shown=(exact.length?exact:ranked).slice(0,12);
+  if(note) note.textContent=exact.length?`Найдено ${exact.length} ${plural(exact.length,['блюдо','блюда','блюд'])} со всеми выбранными продуктами.`:
+    ranked.length?'Точного совпадения нет — показаны ближайшие варианты.':'По выбранным продуктам совпадений пока нет.';
+  results.innerHTML=shown.map(item=>recipeCard(item.recipe)).join('');
+  renderRecipeInteractions(results);
+}
 function normalizePantryFinderMarkup(){let finder=$('#pantryFinder'); if(finder?.tagName==='DETAILS'){const section=document.createElement('section'),body=finder.querySelector('.pantry-finder-body'); section.className='pantry-finder'; section.id='pantryFinder'; section.setAttribute('aria-label','Что приготовить из продуктов'); ['.pantry-entry','#pantryTags','#pantryNote','#pantryResults'].forEach(selector=>{const node=body?.querySelector(selector);if(node)section.appendChild(node);}); finder.replaceWith(section); finder=section;} const input=$('#pantryInput'); if(input){input.removeAttribute('list');input.type='text';input.inputMode='search';input.autocomplete='off';input.setAttribute('aria-autocomplete','none');} $('#pantryProductTagOptions')?.remove(); return finder;}
 function bindPantryFinder(){normalizePantryFinderMarkup(); const input=$('#pantryInput'),add=$('#pantryAdd'); if(add){add.textContent='Найти';add.onclick=()=>addPantryTags(input?.value||'');} if(input) input.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();addPantryTags(input.value);}}; renderPantryFinder();}
 function ingredientGroupedRecipeCards(items){return recipesByIngredientGroup(items).map(({group,recipes:groupRecipes})=>`<section class="ingredient-group-block"><div class="ingredient-group-head"><h3>${esc(group)}</h3><span>${groupRecipes.length} ${plural(groupRecipes.length,['блюдо','блюда','блюд'])}</span></div><div class="recipe-grid">${groupRecipes.map(recipeCard).join('')}</div></section>`).join('');}
@@ -3327,7 +3386,7 @@ function setCloudUser(user){
     }
   }
   cloudUser=user||null;
-  if(prevId!==cloudUser?.id){
+  if(prevId!==(cloudUser?.id||null)){
     window.tableBookKitchen?.reset();
     window.productCatalog?.reset();
     cloudAutoSyncDoneForUser=null;
@@ -4344,7 +4403,10 @@ async function initCloudAuth(){
         cloudStatus('Войдите в аккаунт, чтобы загрузить свои рецепты и календарь.');
       }
     }
+    const initiallyGuest=!data.session;
     cloud.auth.onAuthStateChange((_event,session)=>{
+      // The guest UI and local cleanup already ran after getSession().
+      if(_event==='INITIAL_SESSION'&&initiallyGuest&&!session&&!cloudUser) return;
       setCloudUser(session?.user||null);
       renderCloudUi();
       if(cloudUser && cloudAutoSyncDoneForUser!==cloudUser.id){
